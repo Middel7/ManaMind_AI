@@ -568,8 +568,8 @@
           href: '/collection/import', icon: 'upload' },
         { key: 'buylist', label: 'Ma buylist : les cartes à acheter pour mes decks',
           href: '/collection/buylist', icon: 'coin' },
-        { key: 'boosters', label: "Sélectionner les extensions que j'ai ouvertes",
-          href: '/collection/boosters', icon: 'booster' },
+        // Les extensions ouvertes se choisissent depuis la collection, par un
+        // bouton en tete de page : le menu n'en porte plus l'entree.
         // En essai : reserve a l'administrateur, comme ses donnees.
         { key: 'themes', label: 'Mes collections à thème',
           href: '/collection/themes', icon: 'collection', admin: true },
