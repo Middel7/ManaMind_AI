@@ -116,6 +116,12 @@
   }
   .results-scope__note { flex: 1 1 260px; min-width: 0; }
 
+  /* Quatre onglets depuis « Nouveautes » : a 420 px, le dernier sortait de
+     l'ecran de 21 px. Resserrer leurs marges les garde tous visibles. */
+  @media (max-width: 420px) {
+    .results-tabbar .view-tab { gap: var(--sp-1); padding-inline: var(--sp-1); }
+  }
+
   @media (max-width: 1400px) {
     .results-tabbar { flex-direction: column; align-items: stretch; gap: var(--sp-3); border-bottom: 0; }
     .results-tabbar .view-tabs { border-bottom: 1px solid var(--line); }
@@ -258,9 +264,13 @@
   // retour du navigateur ne fait pas quitter les resultats.
   // L'analyse vient en premier, et s'ouvre d'emblee : elle dit ce que fait le
   // deck avant que l'on choisisse quoi y ajouter ou en retirer.
+  // « Nouveautes » n'existe que pour l'analyse par popularite : elle vient
+  // des memes statistiques par commandant, que le moteur ne lit pas.
   const TABS = [
     { id: 'deep', hash: 'analyse', label: 'Analyse', short: 'Analyse' },
     { id: 'add', hash: 'ajouter', label: 'Cartes à ajouter', short: 'À ajouter' },
+    ...(algo === 'hybrid' ? []
+      : [{ id: 'new', hash: 'nouveautes', label: 'Nouveautés', short: 'Nouveautés' }]),
     { id: 'cut', hash: 'retirer', label: 'Cartes à retirer', short: 'À retirer' },
   ];
 
@@ -628,8 +638,22 @@
 
   if (commander && !deckInfo.commander) deckInfo.commander = commander.name;
 
+  // Nouvelles cartes jouees avec ce commandant : premiere impression de moins
+  // de trois mois. Sans reponse, l'onglet dit seulement qu'il n'en a pas.
+  let newCards = [];
+  let newInfo = { months: 3, min_decks: 3 };
+  if (deckInfo.commander) {
+    try {
+      const data = await MM.api.get('/api/commander-new-cards'
+        + MM.api.qs({ commander: deckInfo.commander }));
+      newCards = data.cards || [];
+      newInfo = data;
+    } catch { /* onglet vide, le reste de l'analyse n'en depend pas */ }
+  }
+
   const resolved = await MM.resolveCards(
     [...additions, ...removals].map((row) => row.name).concat(
+      newCards.map((card) => card.card_name),
       commander ? [commander.name] : []));
 
   if (!deckInfo.scryfall_id && commander && resolved[commander.name]) {
@@ -649,17 +673,29 @@
 
   await deckLoad;
 
+  // Une nouveaute deja dans le deck n'est plus une piste : elle est ecartee
+  // a l'arrivee, comme les ajouts. Ajoutee depuis l'onglet, elle y reste
+  // jusqu'au prochain affichage, avec sa quantite.
+  const newRows = newCards.filter((card) => !inDeck(card.card_name)).map((card) => ({
+    name: card.card_name,
+    // Trois mentions tenaient sur trois lignes dans une vignette etroite : le
+    // multiple se lit seul, l'intro de l'onglet dit ce qu'il mesure.
+    note: `${MM.fmt.dec(card.inclusion_rate, 1)} % des decks (${MM.fmt.int(card.decks)})`
+      + (card.lift ? ` · ×${MM.fmt.dec(card.lift, 1)}` : ''),
+  }));
+
   const tile = (row, kind) => MM.cardTile(
     { ...(resolved[row.name] || {}), card_name: row.name },
     {
       context: canEdit ? 'deck' : null,
-      buylist: kind === 'add' ? pinned.has(row.name.toLowerCase()) : null,
+      buylist: kind !== 'cut' ? pinned.has(row.name.toLowerCase()) : null,
       // Un retrait porte sur une carte du deck : au moins un exemplaire, meme
       // si le contenu du deck n'a pas pu etre lu.
-      deckQty: kind === 'add' ? inDeck(row.name) : Math.max(1, inDeck(row.name)),
-      note: row.frequency
+      deckQty: kind !== 'cut' ? inDeck(row.name) : Math.max(1, inDeck(row.name)),
+      // La note d'une nouveaute n'est faite que de nombres formates ici.
+      note: row.note || (row.frequency
         ? `${MM.esc(row.frequency)} % des decks`
-        : (row.score ? `score ${MM.esc(row.score)}` : ''),
+        : (row.score ? `score ${MM.esc(row.score)}` : '')),
     });
 
   const grid = (list, kind, empty) => list.length
@@ -762,7 +798,8 @@
   };
 
   mountTabs({
-    counts: { add: Math.min(ADD_SHOWN, additions.length), cut: removals.length },
+    counts: { add: Math.min(ADD_SHOWN, additions.length), new: newRows.length,
+      cut: removals.length },
     // Le choix des cartes proposees est un etat de la liste, pas un filtre
     // parmi d'autres : il prend sa propre ligne, sous les onglets, en
     // interrupteur a deux positions.
@@ -830,6 +867,7 @@
     MM.el('#scopeNote').textContent = SCOPE_NOTES[ownOnly ? ownKind : 'everything'];
     if (ownOnly && ownKind === 'free' && freeRows === null) {
       MM.el('#panel-add').innerHTML = `<div class="card-grid">${MM.cardSkeletons(6)}</div>`;
+      renderNew();
       return renderCut(shownCut);
     }
     const emptyAdd = ownOnly
@@ -838,7 +876,27 @@
       : (priceCap ? `Aucun ajout proposé à ${priceCap} € ou moins.`
         : 'Aucun ajout proposé pour ce deck.');
     MM.el('#panel-add').innerHTML = grid(shownAdd, 'add', emptyAdd);
+    renderNew();
     renderCut(shownCut);
+  }
+
+  /** Nouveautes : seul le plafond de prix s'y applique ; les autres filtres
+   *  portent sur la liste des ajouts. */
+  function renderNew() {
+    const shownNew = newRows.filter(underCap);
+    MM.el('#count-new').textContent = MM.fmt.int(shownNew.length);
+    const intro = `<p class="small muted">Cartes imprimées pour la première fois il y a
+      moins de ${MM.fmt.int(newInfo.months)} mois, déjà jouées par au moins
+      ${MM.fmt.int(newInfo.min_decks)} decks du même commandant. Le multiple dit
+      combien de fois elles y sont plus présentes que dans l’ensemble des decks.</p>`;
+    MM.el('#panel-new').innerHTML = `<div class="stack-4">${intro}${shownNew.length
+      ? `<div class="card-grid">${shownNew.map((row) => tile(row, 'new')).join('')}</div>`
+      : MM.empty({
+        icon: 'sparkle', title: 'Aucune nouveauté',
+        text: priceCap
+          ? `Aucune nouvelle carte à ${priceCap} € ou moins pour ce commandant.`
+          : 'Aucune carte récente ne s’est encore fait une place dans les decks de ce commandant.',
+      })}</div>`;
   }
 
   function renderCut(shownCut) {
@@ -908,7 +966,7 @@
 
   // Ajout a la buylist, et retrait au second clic : une carte ajoutee par
   // erreur se reprend sans quitter l'analyse.
-  MM.el('#panel-add').addEventListener('click', async (event) => {
+  const onBuylist = async (event) => {
     const button = event.target.closest('[data-act="buylist"]');
     if (!button) return;
     const name = button.dataset.card;
@@ -934,7 +992,9 @@
     } finally {
       button.disabled = false;
     }
-  });
+  };
+  MM.el('#panel-add').addEventListener('click', onBuylist);
+  MM.el('#panel-new').addEventListener('click', onBuylist);
 })();
 </script>
 </body>
