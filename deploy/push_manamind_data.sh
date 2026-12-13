@@ -30,6 +30,7 @@ PUBLISHED_TABLES=(
   deck_stat_commander
   deck_stat_global
   deck_stat_commander_curve
+  deck_stat_commander_daily
   commanders
   commander_clusters
   commander_cluster_meta

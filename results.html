@@ -641,7 +641,7 @@
   // Nouvelles cartes jouees avec ce commandant : premiere impression de moins
   // de trois mois. Sans reponse, l'onglet dit seulement qu'il n'en a pas.
   let newCards = [];
-  let newInfo = { months: 3, min_decks: 3 };
+  let newInfo = { months: 6, min_inclusion: 1 };
   if (deckInfo.commander) {
     try {
       const data = await MM.api.get('/api/commander-new-cards'
@@ -679,7 +679,8 @@
   const newRows = newCards.filter((card) => !inDeck(card.card_name)).map((card) => ({
     name: card.card_name,
     // Trois mentions tenaient sur trois lignes dans une vignette etroite : le
-    // multiple se lit seul, l'intro de l'onglet dit ce qu'il mesure.
+    // multiple se lit seul. Inclusion et multiple portent sur les decks
+    // modifies depuis la sortie de la carte, les seuls qui pouvaient la jouer.
     note: `${MM.fmt.dec(card.inclusion_rate, 1)} % des decks (${MM.fmt.int(card.decks)})`
       + (card.lift ? ` · ×${MM.fmt.dec(card.lift, 1)}` : ''),
   }));
@@ -885,18 +886,15 @@
   function renderNew() {
     const shownNew = newRows.filter(underCap);
     MM.el('#count-new').textContent = MM.fmt.int(shownNew.length);
-    const intro = `<p class="small muted">Cartes imprimées pour la première fois il y a
-      moins de ${MM.fmt.int(newInfo.months)} mois, déjà jouées par au moins
-      ${MM.fmt.int(newInfo.min_decks)} decks du même commandant. Le multiple dit
-      combien de fois elles y sont plus présentes que dans l’ensemble des decks.</p>`;
-    MM.el('#panel-new').innerHTML = `<div class="stack-4">${intro}${shownNew.length
+    MM.el('#panel-new').innerHTML = shownNew.length
       ? `<div class="card-grid">${shownNew.map((row) => tile(row, 'new')).join('')}</div>`
       : MM.empty({
         icon: 'sparkle', title: 'Aucune nouveauté',
         text: priceCap
           ? `Aucune nouvelle carte à ${priceCap} € ou moins pour ce commandant.`
-          : 'Aucune carte récente ne s’est encore fait une place dans les decks de ce commandant.',
-      })}</div>`;
+          : `Aucune carte sortie depuis ${newInfo.months} mois n’est jouée par plus de `
+            + `${MM.fmt.int(newInfo.min_inclusion)} % des decks récents de ce commandant.`,
+      });
   }
 
   function renderCut(shownCut) {

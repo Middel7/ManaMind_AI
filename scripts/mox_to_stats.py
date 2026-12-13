@@ -35,6 +35,7 @@ from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.orm import sessionmaker, Session  # noqa: E402
 
 from manamind import commander_curve  # noqa: E402
+from manamind import nouveautes  # noqa: E402
 from manamind.commanders import commander_keys  # noqa: E402
 from manamind.precons import card_key, commander_precons, deck_weights  # noqa: E402
 
@@ -77,6 +78,9 @@ def project_commander(commander: str, session: object) -> dict:
     # La courbe de reference suit le meme sort que les taux d'inclusion : elle
     # est reecrite depuis les decks du moment, ou effacee s'il n'en reste aucun.
     commander_curve.refresh(session, commander)
+    # Les decks par jour de modification : les nouveautes ne se mesurent que
+    # sur les decks touches depuis la sortie d'une carte.
+    nouveautes.refresh_daily(session, commander)
 
     if total_decks == 0:
         session.commit()
@@ -239,6 +243,7 @@ def main() -> None:
         if not args.commander:
             session.execute(text("TRUNCATE TABLE deck_stat_commander"))
             session.execute(text("TRUNCATE TABLE deck_stat_commander_curve"))
+            session.execute(text("TRUNCATE TABLE deck_stat_commander_daily"))
             session.commit()
 
         t0 = time.time()
