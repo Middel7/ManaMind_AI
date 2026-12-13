@@ -26,6 +26,9 @@
     background: var(--surface);
   }
   .summary b { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+  /* Le choix des extensions ouvertes a quitte le menu : il se place au bout
+     du resume, a droite, ou il se voit des l'arrivee sur la collection. */
+  .summary .summary__boosters { margin-left: auto; align-self: center; }
 
   .filters {
     display: flex; flex-direction: column; gap: var(--sp-4);
@@ -544,7 +547,8 @@
         <span><b>${MM.fmt.eur(stats.value_eur, { compact: true })}</b>
           <span class="muted small">de valeur estimée</span></span>
         <span><b>${MM.fmt.int(stats.dormant)}</b>
-          <span class="muted small">inutilisées</span></span>` : ''}`;
+          <span class="muted small">inutilisées</span></span>` : ''}
+      <a class="btn btn--primary summary__boosters" href="/collection/boosters">${MM.icons.booster} Sélectionner les extensions que j’ai ouvertes</a>`;
   }
 
   let stats = null;

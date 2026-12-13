@@ -99,7 +99,8 @@
 
   const user = await MM.boot({
     title: "Sélectionner les extensions que j'ai ouvertes",
-    nav: 'boosters',
+    nav: 'collection',
+    back: '/collection',
   });
   if (!user) return;
 
