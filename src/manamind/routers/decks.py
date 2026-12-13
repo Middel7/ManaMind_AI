@@ -281,3 +281,22 @@ async def api_deck_freq(request: Request) -> JSONResponse:
 
     rates = {r.card_name: float(r.pct) for r in rows}
     return _json_response({"rates": rates})
+
+
+@router.get("/api/commander-new-cards")
+async def api_commander_new_cards(commander: str = Query(default="")) -> JSONResponse:
+    """Nouvelles cartes (première impression de moins de trois mois) jouées
+    avec ce commandant, de la plus incluse à la moins incluse.
+
+    Réponse : { "cards": [{card_name, decks, total_decks, inclusion_rate, lift}],
+                "months": 3, "min_decks": 3 }
+    """
+    from manamind.db.engine import SessionLocal
+    from manamind.nouveautes import DECKS_MIN, FENETRE_MOIS, nouvelles_cartes
+
+    commander = commander.strip()
+    cards = []
+    if commander:
+        with SessionLocal() as sess:
+            cards = nouvelles_cartes(sess, commander)
+    return _json_response({"cards": cards, "months": FENETRE_MOIS, "min_decks": DECKS_MIN})
