@@ -286,7 +286,7 @@ async def api_deck_freq(request: Request) -> JSONResponse:
 @router.get("/api/commander-new-cards")
 async def api_commander_new_cards(commander: str = Query(default="")) -> JSONResponse:
     """Nouvelles cartes (première impression de moins de six mois) jouées par
-    plus de 1 % des decks récents de ce commandant.
+    plus de 1 % des decks de ce commandant.
 
     Réponse : { "cards": [{card_name, decks, inclusion_rate, lift, released_at}],
                 "months": 6, "min_inclusion": 1.0 }

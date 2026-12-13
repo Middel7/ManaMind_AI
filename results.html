@@ -679,8 +679,7 @@
   const newRows = newCards.filter((card) => !inDeck(card.card_name)).map((card) => ({
     name: card.card_name,
     // Trois mentions tenaient sur trois lignes dans une vignette etroite : le
-    // multiple se lit seul. Inclusion et multiple portent sur les decks
-    // modifies depuis la sortie de la carte, les seuls qui pouvaient la jouer.
+    // multiple se lit seul.
     note: `${MM.fmt.dec(card.inclusion_rate, 1)} % des decks (${MM.fmt.int(card.decks)})`
       + (card.lift ? ` · ×${MM.fmt.dec(card.lift, 1)}` : ''),
   }));
@@ -893,7 +892,7 @@
         text: priceCap
           ? `Aucune nouvelle carte à ${priceCap} € ou moins pour ce commandant.`
           : `Aucune carte sortie depuis ${newInfo.months} mois n’est jouée par plus de `
-            + `${MM.fmt.int(newInfo.min_inclusion)} % des decks récents de ce commandant.`,
+            + `${MM.fmt.int(newInfo.min_inclusion)} % des decks de ce commandant.`,
       });
   }
 
