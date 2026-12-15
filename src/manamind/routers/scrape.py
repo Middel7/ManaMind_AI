@@ -681,8 +681,13 @@ def sync_commanders(_user: dict = Depends(require_admin)):
 _ML_SCRIPT_STEPS = {
     "stats": ("Calcul des statistiques", "mox_to_stats.py"),
     "tfidf": ("Calcul TF-IDF",           "compute_commander_tfidf.py"),
+    "models": ("Réentraînement des modèles", "retrain_models.py"),
 }
-_ML_ALL_STEPS = ["stats", "tfidf", "reload", "publish"]
+_ML_ALL_STEPS = ["stats", "tfidf", "models", "reload", "publish"]
+# Code de sortie de retrain_models.py quand le garde-fou refuse le modèle
+# (trop gros pour le serveur, ou moins bon) : l'ancien reste en place, et les
+# statistiques fraîchement calculées partent quand même en ligne.
+_MODEL_REFUSED = 2
 
 
 def _git_bash() -> str | None:
@@ -748,6 +753,10 @@ def _run_ml_retrain(job_id: str, steps: list) -> None:
                     if line:
                         log_fn(line)
                 proc.wait()
+                if step_key == "models" and proc.returncode == _MODEL_REFUSED:
+                    log_fn("⚠ Nouveau modèle refusé par le garde-fou : l'ancien reste "
+                           "en place. Les autres étapes continuent.")
+                    continue
                 if proc.returncode != 0:
                     _JOBS[job_id].update(
                         status="error",

@@ -621,6 +621,10 @@ td.n-num { font-variant-numeric: tabular-nums; text-align: right; }
         <span>Calcul TF-IDF <em class="step-hint">(compute_commander_tfidf)</em></span>
       </label>
       <label class="step-item">
+        <input type="checkbox" id="mlStepModels" checked />
+        <span>Réentraînement des modèles <em class="step-hint">(retrain_models, environ 1 h : embeddings, familles de cartes, XGBoost)</em></span>
+      </label>
+      <label class="step-item">
         <input type="checkbox" id="mlStepReload" checked />
         <span>Rechargement du moteur IA</span>
       </label>
@@ -1451,8 +1455,8 @@ td.n-num { font-variant-numeric: tabular-nums; text-align: right; }
   function reportMl(s) {
     return `<div class="report-row"><span class="report-label">Étapes complétées</span><span class="report-val v-green">${(s?.steps_completed ?? 0)}</span></div>`;
   }
-  const _mlStepIds = ['mlStepStats', 'mlStepTfidf', 'mlStepReload', 'mlStepPublish'];
-  const _mlStepKeys = { mlStepStats: 'stats', mlStepTfidf: 'tfidf', mlStepReload: 'reload',
+  const _mlStepIds = ['mlStepStats', 'mlStepTfidf', 'mlStepModels', 'mlStepReload', 'mlStepPublish'];
+  const _mlStepKeys = { mlStepStats: 'stats', mlStepTfidf: 'tfidf', mlStepModels: 'models', mlStepReload: 'reload',
                         mlStepPublish: 'publish' };
 
   function _mlUpdateBtn() {
