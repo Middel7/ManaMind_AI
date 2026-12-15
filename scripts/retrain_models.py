@@ -160,6 +160,19 @@ def lire_corpus(engine, commandants: list[str] | None) -> list[list[str]]:
 
 def entrainer_card2vec(phrases: list[list[str]]):
     from gensim.models import Word2Vec
+    from gensim.models.callbacks import CallbackAny2Vec
+
+    class Epoques(CallbackAny2Vec):
+        """Une ligne par époque : sans elle, le journal reste muet une heure."""
+        def __init__(self):
+            self.n = 0
+            self.t = time.time()
+
+        def on_epoch_end(self, model):
+            self.n += 1
+            log.info("  Card2Vec : époque %d/%d (%.0f s)", self.n, EPOCHS, time.time() - self.t)
+            self.t = time.time()
+
     t0 = time.time()
     model = Word2Vec(
         vector_size=VECTOR_SIZE, window=WINDOW, min_count=MIN_COUNT,
@@ -168,7 +181,8 @@ def entrainer_card2vec(phrases: list[list[str]]):
     )
     model.build_vocab(phrases)
     log.info("Vocabulaire : %d cartes (vues dans %d decks au moins)", len(model.wv), MIN_COUNT)
-    model.train(phrases, total_examples=model.corpus_count, epochs=EPOCHS, report_delay=60)
+    model.train(phrases, total_examples=model.corpus_count, epochs=EPOCHS, report_delay=60,
+                callbacks=[Epoques()])
     log.info("Card2Vec entraîné (%.0f s)", time.time() - t0)
     return model
 
