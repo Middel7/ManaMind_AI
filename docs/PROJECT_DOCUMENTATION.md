@@ -592,16 +592,38 @@ Produit un vecteur par commandant dans le même espace que les cartes — permet
 
 ### Pipeline complet (ordre d'exécution)
 
+Le bouton « Lancer le réentraînement » de la page Administration enchaîne tout,
+sur le poste de travail :
+
 ```powershell
-# 1. Stats brutes → PostgreSQL
-uv run python scripts/compute_deck_stats.py
+# 1. Statistiques par commandant et globales (deck_cards → deck_stat_*)
+.venv\Scripts\python.exe scripts/mox_to_stats.py
 
 # 2. Profils TF-IDF (lit la DB)
-uv run python scripts/compute_commander_tfidf.py
+.venv\Scripts\python.exe scripts/compute_commander_tfidf.py
 
-# 3. Card2Vec + Commander Embeddings (lit les decklists + commander_tfidf.csv)
-uv run python scripts/build_card2vec.py
+# 3. Modèles : Card2Vec, voisins, commandants, familles de cartes, XGBoost
+#    (lit deck_cards, ~1 h ; --commanders 30 --dry-run pour un essai rapide)
+.venv\Scripts\python.exe scripts/retrain_models.py
+
+# 4. Publication (tables + modèles modifiés)
+bash deploy/publier.sh --yes
 ```
+
+`retrain_models.py` calcule tout dans `data/retrain_work/` et ne remplace rien
+avant la fin. Il refuse un modèle trop gros pour le serveur en ligne (plus de
+80 000 cartes, 10 000 commandants ou 150 Mo de fichiers chargés) ou moins bon
+(R² sous 0,5 sur des commandants non vus) : l'ancien reste alors en place. Ce
+qu'il remplace est sauvegardé dans `data/models_backup/<date>/`, tables
+`card_clusters_global` et `card_neighbors` comprises.
+
+Les familles de cartes (`cluster_annotations.json`, `cluster_taxonomy.json`)
+gardent leurs numéros et leurs noms : leur centre est recalculé dans le nouvel
+espace et les cartes nouvelles y sont rangées. Refaire les familles elles-mêmes
+(`cluster_cards.py`, puis annotation) reste un travail manuel.
+
+`build_card2vec.py`, `build_ml_dataset.py` et `evaluate_models.py` lisent
+l'ancien corpus CSV et servent à l'analyse, plus à la production.
 
 ---
 
