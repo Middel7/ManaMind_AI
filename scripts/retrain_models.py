@@ -81,12 +81,16 @@ SAMPLE = 1e-4
 SEED = 42
 TOP_VOISINS = 20
 
+# Moitié des cœurs : l'entraînement dure une heure sur le poste de travail,
+# qui doit rester utilisable pendant ce temps.
+COEURS = max(1, (os.cpu_count() or 4) // 2)
+
 # XGBoost : ceux du modèle d'origine (evaluate_models.py).
 XGB_PARAMS = dict(
     n_estimators=500, max_depth=6, learning_rate=0.05, subsample=0.8,
     colsample_bytree=0.8, min_child_weight=5, objective="reg:squarederror",
     eval_metric="rmse", early_stopping_rounds=30, random_state=42,
-    n_jobs=-1, tree_method="hist",
+    n_jobs=COEURS, tree_method="hist",
 )
 FEATURES = ["tfidf_norm", "global_frequency", "idf", "mana_value",
             "color_identity_compat", "cosine_similarity"]
@@ -156,15 +160,29 @@ def lire_corpus(engine, commandants: list[str] | None) -> list[list[str]]:
 
 def entrainer_card2vec(phrases: list[list[str]]):
     from gensim.models import Word2Vec
+    from gensim.models.callbacks import CallbackAny2Vec
+
+    class Epoques(CallbackAny2Vec):
+        """Une ligne par époque : sans elle, le journal reste muet une heure."""
+        def __init__(self):
+            self.n = 0
+            self.t = time.time()
+
+        def on_epoch_end(self, model):
+            self.n += 1
+            log.info("  Card2Vec : époque %d/%d (%.0f s)", self.n, EPOCHS, time.time() - self.t)
+            self.t = time.time()
+
     t0 = time.time()
     model = Word2Vec(
         vector_size=VECTOR_SIZE, window=WINDOW, min_count=MIN_COUNT,
-        workers=max(1, (os.cpu_count() or 4) - 2), seed=SEED,
+        workers=COEURS, seed=SEED,
         sg=1, hs=0, negative=NEGATIVE, sample=SAMPLE,
     )
     model.build_vocab(phrases)
     log.info("Vocabulaire : %d cartes (vues dans %d decks au moins)", len(model.wv), MIN_COUNT)
-    model.train(phrases, total_examples=model.corpus_count, epochs=EPOCHS, report_delay=60)
+    model.train(phrases, total_examples=model.corpus_count, epochs=EPOCHS, report_delay=60,
+                callbacks=[Epoques()])
     log.info("Card2Vec entraîné (%.0f s)", time.time() - t0)
     return model
 
@@ -339,6 +357,20 @@ def poser(engine, travail: Path, voisins_lignes, familles_lignes) -> Path:
 
 # ── Point d'entrée ───────────────────────────────────────────────────────────
 
+def priorite_basse() -> None:
+    """Passe le processus en priorité basse : le poste garde la main."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            BELOW_NORMAL = 0x4000
+            ctypes.windll.kernel32.SetPriorityClass(
+                ctypes.windll.kernel32.GetCurrentProcess(), BELOW_NORMAL)
+        else:
+            os.nice(10)
+    except Exception as exc:  # la priorité est un confort, pas une condition
+        log.warning("Priorité basse non appliquée : %s", exc)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Réentraîne les modèles du moteur IA sur la base.")
     p.add_argument("--commanders", type=int, default=0,
@@ -348,6 +380,7 @@ def main() -> None:
     p.add_argument("--work-dir", default=str(DATA / "retrain_work"),
                    help="Dossier de travail (défaut : data/retrain_work)")
     args = p.parse_args()
+    priorite_basse()
 
     t_debut = time.time()
     engine = create_engine(os.environ["DATABASE_URL"])
