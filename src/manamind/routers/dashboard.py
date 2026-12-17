@@ -193,11 +193,10 @@ def api_dashboard(request: Request) -> Response:
 
 @router.get("/api/dashboard/highlights")
 def api_highlights(request: Request, limit: int = Query(8, ge=1, le=30)) -> Response:
-    """Cartes a mettre en avant : dormantes de valeur, puis ajouts recents."""
+    """Cartes à mettre en avant : les rares et mythiques qui dorment."""
     user = _user(request)
     return _json_response({
         "dormant": store.dormant_items(user["id"], limit),
-        "recent": store.recent_items(user["id"], limit),
     })
 
 

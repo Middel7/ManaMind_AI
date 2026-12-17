@@ -92,16 +92,6 @@
     </p>
     <div class="card-grid" id="dormantGrid"></div>
   </section>
-
-  <section class="section" id="recentSection" hidden>
-    <div class="section-head">
-      <div class="section-head__title">
-        <h2 class="h2">Dernière carte ajoutée à ma collection</h2>
-      </div>
-      <a class="btn btn--sm" href="/collection?sort=recent">Voir la collection</a>
-    </div>
-    <div class="card-grid" id="recentGrid"></div>
-  </section>
 </div>
 
 <script src="/static/js/mm.js"></script>
@@ -269,12 +259,6 @@
 
     }
 
-    if (highlights.recent.length) {
-      MM.el('#recentSection').hidden = false;
-      MM.el('#recentGrid').innerHTML =
-        highlights.recent.map((item) => MM.cardTile(item,
-          { context: 'collection' })).join('');
-    }
   } catch { /* les mises en avant sont secondaires */ }
 })();
 </script>
