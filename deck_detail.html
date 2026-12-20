@@ -27,6 +27,15 @@
   /* La chance de piocher la categorie se lit en bout de ligne, loin du titre :
      c'est une information de second plan. */
   .type-group__chance { margin-left: auto; text-align: right; }
+  /* Les Game Changers se lisent des la premiere ligne de la liste, sans ouvrir
+     la fenetre du bandeau ; sur telephone, la liste passe sous le titre plutot
+     que de deborder. */
+  .type-group__head { flex-wrap: wrap; }
+  .type-group__gc {
+    margin-left: auto; min-width: 0;
+    white-space: normal; text-align: right;
+  }
+  .type-group__gc b { color: var(--text); font-weight: 500; }
 
 
   /* La courbe de mana tient dans le bandeau, sous les chiffres du deck */
@@ -563,7 +572,8 @@
     // que l'on pioche, quelles que soient les cartes affichees.
     const library = copiesOf(cards.filter((card) => !MM.isCommander(deck.commander, card.card_name)));
     const groups = groupMode === 'cost' ? groupByCost(shown) : group(shown);
-    return groups.map(([label, list]) => {
+    const gameChangers = deck.bracket?.game_changers || [];
+    return groups.map(([label, list], index) => {
       const copies = copiesOf(list);
       const inLibrary = !label.startsWith('Commandant');
       const chance = inLibrary ? seenChance(copies, library) : null;
@@ -575,6 +585,10 @@
             ${chance !== null ? `<span class="xs muted type-group__chance"
                 title="Chance d'avoir au moins une de ces cartes parmi les ${SEEN_CARDS} premières : main de départ et première pioche">
                 ${MM.fmt.pct(chance * 100, 0)} dans les ${SEEN_CARDS} premières cartes</span>` : ''}
+            ${index === 0 && gameChangers.length ? `<button
+                class="btn btn--ghost btn--sm type-group__gc" data-game-changers
+                title="Voir les Game Changers de ce deck">
+                Game Changers : <b>${gameChangers.map(MM.esc).join(', ')}</b></button>` : ''}
           </div>
           <div class="card-grid">
             ${list.map((card) => MM.cardTile(card, {
@@ -844,6 +858,10 @@
       // Redessiner tout le panneau, et pas seulement son corps : l'en-tete
       // change avec l'onglet — les boutons d'export ne visent que les cartes.
       render();
+    });
+
+    MM.el('#cardList').addEventListener('click', (event) => {
+      if (event.target.closest('[data-game-changers]')) openGameChangers();
     });
 
     MM.el('#cardList').addEventListener('click', (event) => {
