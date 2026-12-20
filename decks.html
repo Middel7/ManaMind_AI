@@ -59,6 +59,14 @@
   /* La carte trouvee s'intercale entre la jauge et le decompte : sans marge,
      les deux lignes de meme taille se confondaient. */
   .deck-tile__hit { margin-bottom: var(--sp-2); }
+
+  /* Le bracket se lisait en fin de ligne, apres le decompte des cartes : on le
+     cherchait. Pose dans le coin de l'illustration, il se compare d'un deck a
+     l'autre d'un coup d'oeil. */
+  .deck-tile__bracket {
+    position: absolute; top: var(--sp-3); right: var(--sp-3);
+    background: var(--bg-raised);
+  }
 </style>
 </head>
 <body>
@@ -166,6 +174,11 @@
       return `
         <article class="deck-tile">
           ${art ? `<div class="deck-tile__art" style="background-image:url('${MM.esc(art)}')"></div>` : ''}
+          ${deck.bracket ? `<span class="badge ${deck.bracket.manual ? 'badge--warn' : ''} deck-tile__bracket"
+               title="${deck.bracket.manual
+                 ? `Bracket choisi à la main (calcul : ${deck.bracket.computed})`
+                 : 'Bracket calculé d’après les cartes du deck'}">
+               Bracket ${deck.bracket.value} · ${MM.esc(deck.bracket.name)}</span>` : ''}
           <a class="deck-tile__body" href="/decks/${encodeURIComponent(deck.deck_id)}">
             <p class="h3 truncate deck-tile__name" data-rename="${MM.esc(deck.deck_id)}"
                title="Double-cliquez pour renommer ce deck">${MM.esc(deck.name)}</p>
@@ -184,10 +197,6 @@
               ${MM.fmt.int(deck.card_count)} cartes ·
               <span class="${missing ? 'accent' : ''}">${percent} % en collection</span>
               ${missing ? `· ${MM.fmt.int(missing)} manquantes` : ''}
-              ${deck.bracket ? `· <span title="${deck.bracket.manual
-                  ? `Bracket choisi à la main (calcul : ${deck.bracket.computed})`
-                  : 'Bracket calculé d’après les cartes du deck'}">bracket ${
-                  deck.bracket.value}</span>` : ''}
             </p>
           </a>
           <div class="deck-tile__actions">

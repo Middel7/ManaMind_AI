@@ -1,32 +1,52 @@
 """Bracket Commander d'un deck : plancher calculé, et choix du joueur.
 
-Le système officiel range un deck de 1 (Exhibition) à 5 (cEDH). Ses règles
+Règles de la mise à jour du 14 décembre 2026 (brackets toujours en bêta) :
+1 Exhibition, 2 Battlecruiser, 3 Clash, 4 High-Power, 5 Unlimited. Elles
 fixent un plancher — une carte interdite en dessous d'un niveau y fait monter
 le deck — mais pas le niveau lui-même, qui dépend aussi de l'intention du
 joueur. Le calcul ne donne donc que ce plancher, en partant du bracket 2 : le
-1 et le 5 ne se déduisent pas d'une liste, seul le joueur peut les choisir.
+1 ne se déduit pas d'une liste, seul le joueur peut le choisir.
 
-Trois critères sont tenus :
-- les Game Changers (indicateur Scryfall `game_changer`) : 1 à 3 → 3, au-delà → 4 ;
-- la destruction massive de terrains : une seule carte → 4 ;
-- les tours supplémentaires : à partir de trois cartes, on les tient pour
-  enchaînables → 4.
+Critères tenus :
+- Game Changers (indicateur Scryfall `game_changer`) : 1 à 3 → 3, 4 à 6 → 4,
+  au-delà → 5 ;
+- mana rapide permanent, une catégorie des Game Changers : interdit en 3,
+  1 à 3 cartes → 4, au-delà → 5 ;
+- destruction massive de terrains : interdite jusqu'au 4, une carte → 5 ;
+- tours supplémentaires : la règle parle d'intention d'en prendre plusieurs ;
+  comme Wizards, on la lit « une carte au plus » jusqu'au 3, deux cartes → 4.
 
-Les combos infinies à deux cartes ne sont pas évaluées : aucune base de combos
-n'est disponible. Le choix manuel couvre ce cas.
+Les combos à deux cartes, interdites jusqu'au 3, ne sont pas évaluées : aucune
+base de combos n'est disponible. Le choix manuel couvre ce cas.
 """
 
 from __future__ import annotations
+
+import time
 
 from sqlalchemy import text
 
 BRACKETS = (1, 2, 3, 4, 5)
 
-# Au-delà de ce nombre de Game Changers, le bracket 3 ne suffit plus.
+BRACKET_NAMES = {
+    1: "Exhibition", 2: "Battlecruiser", 3: "Clash", 4: "High-Power", 5: "Unlimited",
+}
+
+# Game Changers admis : 3 au bracket 3, 6 au bracket 4.
 MAX_GAME_CHANGERS_B3 = 3
-# Nombre de cartes de tours supplémentaires à partir duquel on les suppose
-# enchaînées : la liste seule ne dit pas si elles se rejouent.
-EXTRA_TURNS_B4 = 3
+MAX_GAME_CHANGERS_B4 = 6
+# Mana rapide permanent admis au bracket 4 ; le 3 n'en admet aucun.
+MAX_FAST_MANA_B4 = 3
+# Au-delà d'une carte de tour supplémentaire, on suppose l'intention d'en
+# prendre plusieurs : la liste seule ne dit pas si elles s'enchaînent.
+MAX_EXTRA_TURNS_B3 = 1
+
+# Catégorie « Permanent Fast Mana » de la liste officielle des Game Changers.
+FAST_MANA = frozenset(name.lower() for name in (
+    "Ancient Tomb", "Chrome Mox", "Gaea's Cradle", "Gemstone Caverns",
+    "Grim Monolith", "Lion's Eye Diamond", "Mana Vault", "Mishra's Workshop",
+    "Mox Amber", "Mox Diamond", "Mox Opal", "Serra's Sanctum",
+))
 
 # Destruction massive de terrains, au sens du système de brackets : détruire,
 # exiler ou renvoyer la plupart des terrains, ou empêcher durablement qu'ils se
@@ -52,25 +72,44 @@ MASS_LAND_DENIAL = frozenset(name.lower() for name in (
 # disponible pour tout le catalogue. « Players can't take extra turns »
 # (Stranglehold) n'y répond pas : il y faut un article avant « extra ».
 _EXTRA_TURN_RE = r"takes? (an|one|two|three|x|that many) extra turns?"
+# Cartes dont le texte répond au motif sans donner de tour à leur joueur :
+# le tour revient à un adversaire, ou la carte est un plan, hors deck.
+EXTRA_TURN_EXCLUDED = frozenset(name.lower() for name in (
+    "Eon Frolicker", "Emrakul, the Promised End", "Otaria",
+))
+
+FLAG_KEYS = ("game_changers", "fast_mana", "mass_land_denial", "extra_turns")
 
 
-def computed_bracket(game_changers: int, mass_land_denial: int,
+def computed_bracket(game_changers: int, fast_mana: int, mass_land_denial: int,
                      extra_turns: int) -> int:
-    """Plancher de bracket d'après les comptes de cartes sensibles."""
-    if (game_changers > MAX_GAME_CHANGERS_B3 or mass_land_denial
-            or extra_turns >= EXTRA_TURNS_B4):
+    """Plancher de bracket d'après les comptes de cartes sensibles.
+
+    Le mana rapide permanent fait partie des Game Changers : une carte de
+    cette catégorie compte dans les deux.
+    """
+    if (mass_land_denial or game_changers > MAX_GAME_CHANGERS_B4
+            or fast_mana > MAX_FAST_MANA_B4):
+        return 5
+    if (game_changers > MAX_GAME_CHANGERS_B3 or fast_mana
+            or extra_turns > MAX_EXTRA_TURNS_B3):
         return 4
     if game_changers:
         return 3
     return 2
 
 
+def _front(name: str) -> str:
+    return name.split(" // ", 1)[0].lower()
+
+
 def deck_flags(session, user_id: int, deck_id: str | None = None) -> dict[str, dict]:
     """Cartes sensibles de chaque deck de l'utilisateur, ou d'un seul.
 
     Renvoie, par deck, les noms de ses Game Changers, de ses cartes de
-    destruction massive de terrains et de ses tours supplémentaires. Un deck
-    sans aucune de ces cartes est absent du résultat.
+    mana rapide permanent, de ses cartes de destruction massive de terrains
+    et de ses tours supplémentaires. Un deck sans aucune de ces cartes est
+    absent du résultat.
     """
     # Les noms du deck sont normalisés une seule fois dans le CTE : la jointure
     # sur la colonne normalized_name reste alors un hash join.
@@ -98,13 +137,18 @@ def deck_flags(session, user_id: int, deck_id: str | None = None) -> dict[str, d
 
     flags: dict[str, dict] = {}
     for row in rows:
-        entry = flags.setdefault(row.deck_id, {
-            "game_changers": [], "mass_land_denial": [], "extra_turns": []})
+        front = _front(row.card_name)
+        extra = row.extra_turn and front not in EXTRA_TURN_EXCLUDED
+        if not (row.game_changer or row.land_denial or extra):
+            continue
+        entry = flags.setdefault(row.deck_id, {key: [] for key in FLAG_KEYS})
         if row.game_changer:
             entry["game_changers"].append(row.card_name)
+            if front in FAST_MANA:
+                entry["fast_mana"].append(row.card_name)
         if row.land_denial:
             entry["mass_land_denial"].append(row.card_name)
-        if row.extra_turn:
+        if extra:
             entry["extra_turns"].append(row.card_name)
     return flags
 
@@ -120,15 +164,74 @@ def manual_brackets(session, user_id: int) -> dict[str, int]:
 def bracket_summary(flags: dict | None, manual: int | None, *,
                     detail: bool = False) -> dict:
     """Bracket retenu pour un deck : le choix du joueur, sinon le calcul."""
-    flags = flags or {"game_changers": [], "mass_land_denial": [], "extra_turns": []}
-    computed = computed_bracket(len(flags["game_changers"]),
-                                len(flags["mass_land_denial"]),
-                                len(flags["extra_turns"]))
+    flags = flags or {key: [] for key in FLAG_KEYS}
+    computed = computed_bracket(*(len(flags.get(key, [])) for key in FLAG_KEYS))
+    value = manual or computed
     summary = {
-        "value": manual or computed,
+        "value": value,
+        "name": BRACKET_NAMES[value],
         "computed": computed,
         "manual": manual is not None,
     }
     if detail:
-        summary.update(flags)
+        summary.update({key: flags.get(key, []) for key in FLAG_KEYS})
     return summary
+
+
+# ── Decks récupérés en masse ──────────────────────────────────────────────────
+
+def sensitive_cards(conn) -> dict[str, frozenset[str]]:
+    """Cartes sensibles du catalogue : nom en minuscules → critères touchés.
+
+    Chaque carte paraît sous son nom complet et sous sa face avant, les deux
+    formes que prennent les listes de decks. Sert aux decks récupérés, trop
+    nombreux pour la requête par utilisateur de `deck_flags`.
+    """
+    rows = conn.execute(text("""
+        SELECT name, bool_or(COALESCE(game_changer, false)) AS game_changer,
+               bool_or(COALESCE(oracle_text, '') ~* :extra) AS extra_turn
+        FROM scryfall_cards
+        WHERE COALESCE(game_changer, false) OR COALESCE(oracle_text, '') ~* :extra
+        GROUP BY name
+    """), {"extra": _EXTRA_TURN_RE}).fetchall()
+    cards: dict[str, set[str]] = {}
+    for row in rows:
+        keys: set[str] = set()
+        if row.game_changer:
+            keys.add("game_changers")
+            if _front(row.name) in FAST_MANA:
+                keys.add("fast_mana")
+        if row.extra_turn and _front(row.name) not in EXTRA_TURN_EXCLUDED:
+            keys.add("extra_turns")
+        if keys:
+            for name in {row.name.lower(), _front(row.name)}:
+                cards.setdefault(name, set()).update(keys)
+    for name in MASS_LAND_DENIAL:
+        cards.setdefault(name, set()).add("mass_land_denial")
+    return {name: frozenset(keys) for name, keys in cards.items()}
+
+
+def bracket_from_names(names, sensitive: dict[str, frozenset[str]]) -> int:
+    """Plancher de bracket d'une liste de noms de cartes."""
+    counts = dict.fromkeys(FLAG_KEYS, 0)
+    for name in {n.lower() for n in names}:
+        for key in sensitive.get(name, ()):
+            counts[key] += 1
+    return computed_bracket(*(counts[key] for key in FLAG_KEYS))
+
+
+_CACHE: dict = {}
+_CACHE_TTL_S = 6 * 3600
+
+
+def cached_sensitive_cards(engine) -> dict[str, frozenset[str]] | None:
+    """`sensitive_cards`, relue toutes les six heures ; None sans catalogue."""
+    if _CACHE and time.monotonic() - _CACHE["at"] < _CACHE_TTL_S:
+        return _CACHE["cards"]
+    try:
+        with engine.connect() as conn:
+            cards = sensitive_cards(conn)
+    except Exception:
+        return None
+    _CACHE.update(cards=cards, at=time.monotonic())
+    return cards
