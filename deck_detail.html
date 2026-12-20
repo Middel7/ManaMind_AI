@@ -713,7 +713,7 @@
   /* ── Bracket ──────────────────────────────────────────────────────────── */
 
   const BRACKET_NAMES = {
-    1: 'Exhibition', 2: 'Core', 3: 'Upgraded', 4: 'Optimized', 5: 'cEDH',
+    1: 'Exhibition', 2: 'Battlecruiser', 3: 'Clash', 4: 'High-Power', 5: 'Unlimited',
   };
 
   /** Une ligne du detail : le critere, puis les cartes qui le declenchent. */
@@ -728,6 +728,7 @@
     const bracket = deck.bracket;
     const reasons = [
       bracketReason('Game Changers', bracket.game_changers),
+      bracketReason('dont mana rapide permanent', bracket.fast_mana),
       bracketReason('Destruction massive de terrains', bracket.mass_land_denial),
       bracketReason('Tours supplémentaires', bracket.extra_turns),
     ].join('');
@@ -739,10 +740,13 @@
           · ${BRACKET_NAMES[bracket.computed]}</b></p>
         ${reasons || `<p class="small muted">Aucun Game Changer, aucune destruction
           massive de terrains, aucun tour supplémentaire.</p>`}
-        <p class="small muted">Le calcul donne un minimum. Il ne voit pas les combos
-          infinies à deux cartes, ni l'intention du deck : le bracket 1 et le 5 ne
-          se choisissent qu'à la main. Les tours supplémentaires ne comptent qu'à
-          partir de trois cartes.</p>
+        <p class="small muted">Règles du 14 décembre 2026 : 1 à 3 Game Changers
+          sans mana rapide permanent pour le bracket 3 ; jusqu'à 6, dont 3 de mana
+          rapide, pour le 4 ; au-delà, ou avec une destruction massive de terrains,
+          le 5. Plus d'une carte de tour supplémentaire mène au 4.</p>
+        <p class="small muted">Le calcul donne un minimum. Il ne voit ni les combos
+          à deux cartes, interdites jusqu'au bracket 3, ni l'intention du deck :
+          le bracket 1 ne se choisit qu'à la main.</p>
         <div class="chips" role="group" aria-label="Choisir le bracket">
           ${Object.entries(BRACKET_NAMES).map(([level, name]) => `
             <button class="chip" data-bracket="${level}"

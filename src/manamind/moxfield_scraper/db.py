@@ -78,6 +78,11 @@ def upsert_decks(engine: Engine, batch: Iterable[Deck]) -> tuple[int, int]:
 
     deck_ids = [d.deck_id for d in batch]
     now = datetime.now(UTC)
+    # Le bracket affiché par le site d'origine est remplacé par celui que
+    # l'application calcule, pour que tous les decks suivent les mêmes règles.
+    # Sans catalogue (base de test), celui d'origine reste.
+    from manamind.deck_bracket import bracket_from_names, cached_sensitive_cards
+    sensitive = cached_sensitive_cards(engine)
 
     with engine.begin() as conn:
         # Récupérer first_scraped_at et présence pour les decks déjà en base
@@ -104,6 +109,8 @@ def upsert_decks(engine: Engine, batch: Iterable[Deck]) -> tuple[int, int]:
         card_rows: list[tuple] = []
         for d in batch:
             first_scraped_at = existing.get(d.deck_id) or now
+            bracket = (bracket_from_names((c.name for c in d.cards), sensitive)
+                       if sensitive is not None else d.bracket)
             for c in d.cards:
                 card_rows.append((
                     d.deck_id,
@@ -111,7 +118,7 @@ def upsert_decks(engine: Engine, batch: Iterable[Deck]) -> tuple[int, int]:
                     c.name,
                     c.is_commander,
                     c.quantity,
-                    d.bracket,
+                    bracket,
                     float(d.price) if d.price is not None else None,
                     d.currency,
                     d.deck_type,
