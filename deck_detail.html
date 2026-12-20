@@ -128,6 +128,7 @@
             <b>${deck.bracket.value}</b>
             <span class="muted small">bracket ${deck.bracket.manual ? 'choisi' : 'calculé'}</span>
             ${MM.icons.edit}</button>` : ''}
+          ${deck.bracket ? gameChangerStat(deck.bracket.game_changers || []) : ''}
         </div>
         <div class="hero__actions">
           <a class="btn btn--primary"
@@ -723,6 +724,38 @@
       <b>${names.map(MM.esc).join(', ')}</b></p>`;
   }
 
+  /** Nombre de Game Changers ; un clic ouvre leur liste quand il y en a. */
+  function gameChangerStat(names) {
+    const label = `<b>${MM.fmt.int(names.length)}</b>
+      <span class="muted small">game changer${names.length > 1 ? 's' : ''}</span>`;
+    if (!names.length) return `<span class="hero__stat">${label}</span>`;
+    return `<button class="hero__stat deck-bracket" id="gameChangerStat"
+        title="Voir les Game Changers de ce deck">${label}</button>`;
+  }
+
+  /** Les Game Changers du deck en vignettes, le mana rapide signale. */
+  function openGameChangers() {
+    const bracket = deck.bracket;
+    const wanted = new Set(bracket.game_changers || []);
+    const fast = new Set(bracket.fast_mana || []);
+    const list = cards.filter((card) => wanted.has(card.card_name));
+    MM.modal({
+      title: `Game Changers du deck (${MM.fmt.int(list.length)})`, wide: 'xl',
+      body: `<div class="stack">
+        <p class="small muted">Jusqu'à 3 Game Changers, sans mana rapide permanent,
+          pour le bracket 3 ; jusqu'à 6, dont 3 de mana rapide, pour le 4.</p>
+        <div class="card-grid">
+          ${list.map((card) => MM.cardTile(card, {
+            context: 'deck',
+            deckQty: card.quantity,
+            ...(fast.has(card.card_name) ? { flag: 'Mana rapide',
+              flagTitle: 'Mana rapide permanent : interdit en bracket 3' } : {}),
+          })).join('')}
+        </div>
+      </div>`,
+    });
+  }
+
   /** Detail du calcul et choix manuel : un clic sur un niveau l'enregistre. */
   function openBracketDialog() {
     const bracket = deck.bracket;
@@ -791,6 +824,7 @@
   // reste sur son conteneur, qui ne change pas.
   MM.el('#hero').addEventListener('click', (event) => {
     if (event.target.closest('#bracketStat')) openBracketDialog();
+    if (event.target.closest('#gameChangerStat')) openGameChangers();
   });
 
   // Les reglages « dans le deck » des vignettes visent ce deck.
