@@ -797,6 +797,7 @@
 
     const sidebar = el('#mmSidebar', shell);
     sidebar.innerHTML = renderSidebar(nav, user);
+    MM.cardZoom.mount(sidebar);
 
     // ── Tiroir sur petit ecran ────────────────────────────────────────────
     //
@@ -894,6 +895,7 @@
     if (fresh && (!user || fresh.display_name !== user.display_name || fresh.role !== user.role)) {
       sidebar.innerHTML = renderSidebar(nav, fresh);
       bindLogout();
+      MM.cardZoom.mount(sidebar);
     }
     if (fresh) MM.decorateAvatar(fresh);
     return fresh;
@@ -901,6 +903,93 @@
 
   /** Numero de version, en haut a droite : dit d'un coup d'oeil si la page
    *  qu'on regarde vient bien du dernier deploiement. */
+  /** Coin haut droit, partage par le zoom et le numero de version. */
+  function corner() {
+    let host = el('#mmCorner');
+    if (!host) {
+      host = node('<div class="corner" id="mmCorner"></div>');
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+
+  /* ══ Zoom des cartes ═══════════════════════════════════════════════════ */
+
+  // Le reglage agrandit ou reduit les vignettes de toutes les grilles de
+  // cartes, par la variable --card-zoom. Il est retenu dans le profil, et
+  // recopie sur l'appareil : la page s'affiche d'emblee a la bonne taille,
+  // sans attendre la reponse du serveur.
+  const ZOOM_KEY = '_mm_card_zoom';
+  const ZOOM_MIN = 50;
+  const ZOOM_MAX = 200;
+  const ZOOM_STEP = 10;
+  let zoomSave = null;
+
+  MM.cardZoom = {
+    value: 100,
+
+    apply(value) {
+      const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN,
+        Math.round((Number(value) || 100) / ZOOM_STEP) * ZOOM_STEP));
+      this.value = zoom;
+      document.documentElement.style.setProperty('--card-zoom', String(zoom / 100));
+      try { localStorage.setItem(ZOOM_KEY, String(zoom)); } catch { /* sans stockage */ }
+      document.querySelectorAll('[data-zoom-value]').forEach((label) => {
+        label.textContent = `Zoom ${zoom} %`;
+      });
+      document.querySelectorAll('[data-zoom]').forEach((button) => {
+        button.disabled = button.dataset.zoom === '-' ? zoom <= ZOOM_MIN : zoom >= ZOOM_MAX;
+      });
+      return zoom;
+    },
+
+    /** Un cran de plus ou de moins, enregistre apres une courte pause : une
+     *  rafale de clics ne part qu'en une seule ecriture. */
+    step(direction) {
+      const zoom = this.apply(this.value + direction * ZOOM_STEP);
+      clearTimeout(zoomSave);
+      zoomSave = setTimeout(() => {
+        MM.api.put('/api/profile/card-zoom', { zoom })
+          .catch((err) => MM.toast.error(err.message));
+      }, 400);
+    },
+
+    control() {
+      return `<div class="zoom" role="group" aria-label="Taille des cartes">
+        <button class="zoom__btn" type="button" data-zoom="-"
+                aria-label="Réduire les cartes">−</button>
+        <span class="zoom__label" data-zoom-value aria-live="polite">Zoom ${this.value} %</span>
+        <button class="zoom__btn" type="button" data-zoom="+"
+                aria-label="Agrandir les cartes">+</button>
+      </div>`;
+    },
+
+    /** Pose le reglage dans le coin haut droit et dans le menu lateral, puis
+     *  reprend la valeur du profil, qui fait foi d'un appareil a l'autre. */
+    mount(sidebar) {
+      const host = corner();
+      if (!el('.zoom', host)) host.insertAdjacentHTML('afterbegin', this.control());
+      if (sidebar && !el('.zoom', sidebar)) {
+        el('.sidebar__foot', sidebar)?.insertAdjacentHTML('afterbegin', this.control());
+      }
+      if (!this.bound) {
+        this.bound = true;
+        document.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-zoom]');
+          if (button) this.step(button.dataset.zoom === '+' ? 1 : -1);
+        });
+      }
+      this.apply(this.value);
+      MM.api.get('/api/profile/card-zoom')
+        .then((data) => { if (!zoomSave) this.apply(data.zoom); })
+        .catch(() => { /* la valeur de l'appareil reste */ });
+    },
+  };
+
+  try {
+    MM.cardZoom.apply(localStorage.getItem(ZOOM_KEY) || 100);
+  } catch { MM.cardZoom.apply(100); }
+
   MM.showVersion = async function () {
     if (el('#mmVersion')) return;
     try {
@@ -909,7 +998,7 @@
         target="_blank" rel="noopener"
         title="${esc(v.subject || '')} — ${esc(v.sha || '')} du ${esc((v.date || '').slice(0, 10))}"
         >v${v.build}</a>`);
-      document.body.appendChild(tag);
+      corner().appendChild(tag);
     } catch { /* l'absence de version n'empeche rien */ }
   };
 

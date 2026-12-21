@@ -291,11 +291,16 @@ button.nav__item { width: 100%; }
 
 /* Numero de version, ancre en haut a droite de la fenetre. Discret par
    defaut, lisible au survol : il sert a verifier, pas a etre lu sans cesse. */
-.version-tag {
-  /* Au-dessus de tout : le numero doit rester lisible meme sur une modale,
-     puisqu'il sert justement a verifier qu'on regarde la bonne version. */
+/* Coin haut droit : le zoom des cartes et le numero de version, alignes par un
+   conteneur plutot que deux ancrages fixes calcules l'un d'apres l'autre.
+   Au-dessus de tout : le numero doit rester lisible meme sur une modale,
+   puisqu'il sert justement a verifier qu'on regarde la bonne version. */
+.corner {
   position: fixed; top: 6px; right: 10px;
   z-index: var(--z-toast);
+  display: flex; align-items: center; gap: var(--sp-2);
+}
+.version-tag {
   padding: 1px 7px;
   border-radius: var(--r-full);
   background: var(--overlay);
@@ -308,6 +313,35 @@ button.nav__item { width: 100%; }
   transition: opacity var(--dur) var(--ease);
 }
 .version-tag:hover { opacity: 1; color: var(--text-1); }
+
+/* Reglage du zoom des cartes : moins, pourcentage, plus. Meme pastille que le
+   numero de version voisin, pour que le coin reste d'un seul tenant. */
+.zoom {
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  padding: 1px var(--sp-1);
+  border-radius: var(--r-full);
+  background: var(--overlay);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.zoom__label { padding-inline: var(--sp-1); white-space: nowrap; }
+.zoom__btn {
+  /* 20 px : la pastille garde la hauteur du numero de version */
+  width: 20px; height: 20px;
+  display: inline-grid; place-items: center;
+  border-radius: var(--r-full);
+  border: 0; background: transparent; color: var(--text-2);
+  font: inherit; font-size: var(--text-sm); line-height: 1;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.zoom__btn:hover:not(:disabled) { background: var(--surface-2); color: var(--accent); }
+.zoom__btn:disabled { opacity: 0.35; cursor: default; }
+/* Le reglage du menu lateral ne sert que sur telephone, ou le coin haut droit
+   est deja occupe par la barre du haut. */
+.sidebar .zoom { display: none; align-self: flex-start; margin: var(--sp-2) var(--sp-3); }
 
 /* Deux pastilles partagent desormais le coin bas droit : l'appel a retour et
    le lien de soutien. Un conteneur les aligne, plutot que deux ancrages fixes
@@ -351,6 +385,8 @@ button.nav__item { width: 100%; }
    Elles montent dans la barre du haut, a droite du burger — MM.boot les y
    deplace reellement, une barre d'en-tete ne se simule pas en position fixe. */
 @media (max-width: 860px) {
+  .corner .zoom { display: none; }
+  .sidebar .zoom { display: inline-flex; }
   .topbar .dock {
     position: static;
     margin-left: auto;
@@ -1036,7 +1072,11 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 158px), 1fr));
+  /* --card-zoom vient du reglage « Zoom » du coin haut droit, retenu dans le
+     profil. Le min(100%) garde une seule colonne entiere quand une carte
+     zoomee depasserait la largeur de son conteneur. */
+  grid-template-columns: repeat(auto-fill,
+    minmax(min(100%, calc(var(--card-min, 158px) * var(--card-zoom, 1))), 1fr));
   gap: var(--sp-4);
 }
 

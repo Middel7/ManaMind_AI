@@ -295,6 +295,42 @@ async def api_delete_account(request: Request) -> Response:
     return resp
 
 
+# Zoom des cartes, en pourcentage : bornes et pas du réglage de l'interface.
+CARD_ZOOM_MIN, CARD_ZOOM_MAX, CARD_ZOOM_STEP = 50, 200, 10
+
+
+@router.get("/api/profile/card-zoom")
+def api_get_card_zoom(request: Request) -> Response:
+    """Zoom des vignettes de cartes de l'utilisateur, 100 par défaut."""
+    user = _user(request)
+    with SessionLocal() as session:
+        zoom = session.execute(text(
+            "SELECT card_zoom FROM user_profiles WHERE user_id = :uid"
+        ), {"uid": user["id"]}).scalar()
+    return _json_response({"zoom": int(zoom or 100)})
+
+
+@router.put("/api/profile/card-zoom")
+async def api_set_card_zoom(request: Request) -> Response:
+    """Enregistre le zoom des vignettes, entre 50 et 200 %, par pas de 10."""
+    user = _user(request)
+    try:
+        zoom = int((await request.json()).get("zoom"))
+    except (TypeError, ValueError):
+        return _json_response({"error": "Zoom invalide"}, status_code=400)
+    if (not CARD_ZOOM_MIN <= zoom <= CARD_ZOOM_MAX) or zoom % CARD_ZOOM_STEP:
+        return _json_response(
+            {"error": f"Le zoom va de {CARD_ZOOM_MIN} à {CARD_ZOOM_MAX} %, "
+                      f"par pas de {CARD_ZOOM_STEP}."}, status_code=400)
+    with SessionLocal() as session:
+        session.execute(text("""
+            INSERT INTO user_profiles (user_id, card_zoom) VALUES (:uid, :zoom)
+            ON CONFLICT (user_id) DO UPDATE SET card_zoom = EXCLUDED.card_zoom
+        """), {"uid": user["id"], "zoom": zoom})
+        session.commit()
+    return _json_response({"zoom": zoom})
+
+
 @router.post("/api/profile/collection-checked")
 def api_mark_checked(request: Request) -> Response:
     """L'utilisateur declare sa collection a jour : remet le compteur a zero."""
