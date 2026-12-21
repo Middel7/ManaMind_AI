@@ -18,7 +18,9 @@ from manamind import deck_categories
 from manamind.commander_curve import reference_for
 from manamind.commanders import MAX_COMMANDERS, join_commanders, split_commanders
 from manamind.db.engine import SessionLocal
-from manamind.deck_bracket import BRACKETS, bracket_summary, deck_flags, manual_brackets
+from manamind.deck_bracket import (
+    BRACKETS, bracket_summary, compatible_game_changers, deck_flags, manual_brackets,
+)
 
 from ._shared import _json_response
 
@@ -405,6 +407,20 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
         },
         "cards": cards,
     })
+
+
+@router.get("/api/v2/game-changers")
+def api_game_changers(request: Request, identity: str = Query(""),
+                      commander: str = Query("")) -> Response:
+    """Game Changers compatibles avec une identité de couleur (« WUB »).
+
+    Classés par taux d'inclusion avec le commandant quand il est donné.
+    """
+    _user(request)
+    colors = [c for c in identity.upper() if c in "WUBRG"]
+    with SessionLocal() as session:
+        cards = compatible_game_changers(session, colors, commander or None)
+    return _json_response({"cards": cards})
 
 
 @router.get("/api/v2/decks/{deck_id}/categories")
