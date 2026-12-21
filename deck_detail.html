@@ -767,47 +767,95 @@
             ...(fast.has(card.card_name) ? fastFlag : {}),
           })).join('')}
         </div>
-        <div class="stack">
-          <h3 class="h4">Compatibles avec le commandant, absents du deck</h3>
-          <div id="gcOthers"><div class="card-grid">${MM.cardSkeletons(6)}</div></div>
+        <div id="gcOthers" class="stack">
+          <div class="card-grid">${MM.cardSkeletons(6)}</div>
         </div>
       </div>`,
     });
     loadOtherGameChangers(dialog, fastFlag);
   }
 
-  /** Game Changers de l'identite du commandant que le deck ne joue pas,
-   *  les plus joues avec ce commandant d'abord. */
+  /** Game Changers de l'identite du commandant que le deck ne joue pas :
+   *  d'abord ceux de la buylist, a acheter, puis les autres possibles, les
+   *  plus joues avec ce commandant en tete. Ajouter une carte a la buylist
+   *  la fait passer d'une section a l'autre. */
   async function loadOtherGameChangers(dialog, fastFlag) {
     const host = MM.el('#gcOthers', dialog.root);
     const identity = [...new Set(cards
       .filter((card) => MM.isCommander(deck.commander, card.card_name))
       .flatMap((card) => card.color_identity || []))].join('');
     const inDeck = new Set(cards.map((card) => card.card_name.toLowerCase()));
+    let others;
+    let resolved;
+    const pinned = new Set();
     try {
-      const data = await MM.api.get(`/api/v2/game-changers?identity=${
-        encodeURIComponent(identity)}&commander=${encodeURIComponent(deck.commander || '')}`);
-      const others = data.cards.filter((card) => !inDeck.has(card.card_name.toLowerCase()));
-      if (!others.length) {
-        host.innerHTML = MM.empty({ icon: 'check', title: 'Aucun autre Game Changer',
-          text: 'Le deck joue déjà tous ceux que ses couleurs permettent.' });
-        return;
-      }
-      const resolved = await MM.resolveCards(others.map((card) => card.card_name));
-      host.innerHTML = `<div class="card-grid">${others.map((card) => MM.cardTile(
-        { ...(resolved[card.card_name] || {}), card_name: card.card_name },
-        {
-          context: 'deck',
-          deckQty: 0,
-          // La note n'est faite que d'un nombre formate ici.
-          note: card.inclusion_rate != null
-            ? `${MM.fmt.dec(card.inclusion_rate, 1)} % des decks de ce commandant` : '',
-          ...(card.fast_mana ? fastFlag : {}),
-        })).join('')}</div>`;
+      const [data, pins] = await Promise.all([
+        MM.api.get(`/api/v2/game-changers?identity=${encodeURIComponent(identity)
+          }&commander=${encodeURIComponent(deck.commander || '')}`),
+        // Sans buylist lisible, tout reste dans les possibles.
+        MM.api.get('/api/v2/buylist/pinned').catch(() => ({ cards: [] })),
+      ]);
+      pins.cards.forEach((name) => pinned.add(name.toLowerCase()));
+      others = data.cards.filter((card) => !inDeck.has(card.card_name.toLowerCase()));
+      resolved = others.length
+        ? await MM.resolveCards(others.map((card) => card.card_name)) : {};
     } catch (err) {
       host.innerHTML = MM.empty({ icon: 'warning', title: 'Liste indisponible',
         text: err.message });
+      return;
     }
+
+    const tile = (card) => MM.cardTile(
+      { ...(resolved[card.card_name] || {}), card_name: card.card_name },
+      {
+        context: 'deck',
+        deckQty: 0,
+        buylist: pinned.has(card.card_name.toLowerCase()),
+        // La note n'est faite que d'un nombre formate ici ; courte, elle laisse
+        // lire le code d'edition qui partage sa ligne.
+        note: card.inclusion_rate != null
+          ? `${MM.fmt.dec(card.inclusion_rate, 1)} % des decks` : '',
+        ...(card.fast_mana ? fastFlag : {}),
+      });
+
+    function render() {
+      const wish = others.filter((card) => pinned.has(card.card_name.toLowerCase()));
+      const rest = others.filter((card) => !pinned.has(card.card_name.toLowerCase()));
+      host.innerHTML = `
+        <h3 class="h4">À acheter (${MM.fmt.int(wish.length)})</h3>
+        ${wish.length
+          ? `<div class="card-grid">${wish.map(tile).join('')}</div>`
+          : '<p class="small muted">Ajoutez à votre buylist un Game Changer possible : il se rangera ici.</p>'}
+        <h3 class="h4">Possibles avec ce commandant (${MM.fmt.int(rest.length)})</h3>
+        ${rest.length
+          ? `<div class="card-grid">${rest.map(tile).join('')}</div>`
+          : MM.empty({ icon: 'check', title: 'Aucun autre Game Changer',
+              text: 'Le deck joue ou attend déjà tous ceux que ses couleurs permettent.' })}`;
+    }
+    render();
+
+    host.addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-act="buylist"]');
+      if (!button) return;
+      const name = button.dataset.card;
+      const inList = pinned.has(name.toLowerCase());
+      button.disabled = true;
+      try {
+        if (inList) {
+          await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: name }));
+          pinned.delete(name.toLowerCase());
+          MM.toast.ok(`${name} retirée de votre buylist.`);
+        } else {
+          await MM.api.post('/api/v2/buylist/pinned', { card_name: name });
+          pinned.add(name.toLowerCase());
+          MM.toast.ok(`${name} ajoutée à votre buylist.`);
+        }
+        render();
+      } catch (err) {
+        MM.toast.error(err.message);
+        button.disabled = false;
+      }
+    });
   }
 
   /** Detail du calcul et choix manuel : un clic sur un niveau l'enregistre. */
