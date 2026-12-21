@@ -83,6 +83,7 @@
       <option value="recent">Modifié récemment</option>
       <option value="owned">Taux de possession</option>
       <option value="size">Nombre de cartes</option>
+      <option value="bracket">Bracket</option>
     </select>
     <div class="toolbar__spacer"></div>
     <a class="btn" href="/decks/precons">Ajouter un précon</a>
@@ -122,6 +123,11 @@
         (b.updated_at || '').localeCompare(a.updated_at || ''));
       case 'owned': return copy.sort((a, b) => b.owned_ratio - a.owned_ratio);
       case 'size': return copy.sort((a, b) => b.card_count - a.card_count);
+      // Le plus fort d'abord, et a bracket egal le deck qui vaut le plus :
+      // c'est lui qu'on sort pour une table qui joue a ce niveau.
+      case 'bracket': return copy.sort((a, b) =>
+        ((b.bracket && b.bracket.value) || 0) - ((a.bracket && a.bracket.value) || 0)
+        || (b.value_eur || 0) - (a.value_eur || 0));
       default: return copy.sort((a, b) =>
         (a.name || '').localeCompare(b.name || '', 'fr'));
     }

@@ -117,15 +117,31 @@ def api_decks(request: Request) -> Response:
     with SessionLocal() as session:
         rows = session.execute(text(f"""
             WITH owned_idx AS ({_OWNED_SQL}),
+            -- Prix de reference de chaque nom joue, au meme sens que _PRICE_SQL.
+            -- Les noms sont normalises une fois ici : normalises des deux
+            -- cotes de la jointure, ils imposaient une boucle imbriquee.
+            names AS (
+                SELECT DISTINCT mm_normalize_name(card_name) AS nn
+                FROM user_deck_cards WHERE user_id = :uid
+            ),
+            prices AS (
+                SELECT n.nn, MIN(cmp.price) AS unit_price
+                FROM names n
+                JOIN scryfall_cards c2 ON c2.normalized_name = n.nn
+                JOIN card_min_price cmp ON cmp.card_id = c2.id
+                GROUP BY 1
+            ),
             -- Un seul parcours de user_deck_cards, groupe par commandant :
             -- le LATERAL correle en refaisait un par deck.
             agg AS (
                 SELECT dc.deck_id,
                        SUM(dc.quantity) AS cards,
-                       SUM(dc.quantity) FILTER (WHERE o.key IS NOT NULL) AS owned
+                       SUM(dc.quantity) FILTER (WHERE o.key IS NOT NULL) AS owned,
+                       SUM(COALESCE(dc.quantity, 1) * pr.unit_price) AS value_eur
                 FROM user_deck_cards dc
                 LEFT JOIN owned_idx o
                   ON o.key = split_part(mm_normalize_name(dc.card_name), ' // ', 1)
+                LEFT JOIN prices pr ON pr.nn = mm_normalize_name(dc.card_name)
                 WHERE dc.user_id = :uid
                 GROUP BY 1
             )
@@ -134,6 +150,7 @@ def api_decks(request: Request) -> Response:
                    d.locally_modified,
                    COALESCE(agg.cards, 0)  AS card_count,
                    COALESCE(agg.owned, 0)  AS owned_count,
+                   COALESCE(agg.value_eur, 0) AS value_eur,
                    lead.name AS lead_commander,
                    art.scryfall_id, art.image_small, art.image_normal
             FROM user_moxfield_decks d
@@ -161,6 +178,7 @@ def api_decks(request: Request) -> Response:
             "card_count": cards,
             "owned_count": owned,
             "owned_ratio": round(owned / cards, 3) if cards else 0,
+            "value_eur": round(float(row.value_eur or 0), 2),
             "locally_modified": bool(row.locally_modified),
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             "scryfall_id": row.scryfall_id,
