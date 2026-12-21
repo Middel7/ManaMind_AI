@@ -814,6 +814,13 @@
         context: 'deck',
         deckQty: 0,
         buylist: pinned.has(card.card_name.toLowerCase()),
+        // « Dans ma buylist » ne disait pas qu'un clic retire la carte : le
+        // retrait des achats de ce deck a son bouton, nomme pour ce qu'il fait.
+        actions: pinned.has(card.card_name.toLowerCase())
+          ? [{ label: 'Retirer des achats', act: 'buylist', variant: 'danger',
+               title: `Ne plus acheter ${card.card_name} pour ce deck`
+                 + ' (une quantité en moins dans la buylist)' }]
+          : [],
         // La note n'est faite que d'un nombre formate ici ; courte, elle laisse
         // lire le code d'edition qui partage sa ligne.
         note: card.inclusion_rate != null
