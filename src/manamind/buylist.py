@@ -217,23 +217,39 @@ def set_excluded(user_id: int, deck_ids: list[str]) -> int:
 
 def _pinned(session, user_id: int) -> list[dict]:
     rows = session.execute(text("""
-        SELECT card_key, card_name FROM user_buylist_pinned
-        WHERE user_id = :uid
-        ORDER BY added_at DESC
+        SELECT p.card_key, p.card_name,
+               (SELECT count(*) FROM user_buylist_pinned_decks d
+                WHERE d.user_id = p.user_id AND d.card_key = p.card_key) AS decks
+        FROM user_buylist_pinned p
+        WHERE p.user_id = :uid
+        ORDER BY p.added_at DESC
     """), {"uid": user_id}).fetchall()
-    return [{"key": r.card_key, "card_name": r.card_name} for r in rows]
+    return [{"key": r.card_key, "card_name": r.card_name, "decks": int(r.decks)}
+            for r in rows]
 
 
-def list_pinned(user_id: int) -> list[str]:
+def list_pinned(user_id: int, deck_id: str | None = None) -> list[str]:
     """Noms des cartes ajoutées à la main, pour qu'un écran sache lesquelles
-    il présente déjà comme étant dans la buylist."""
+    il présente déjà comme étant dans la buylist.
+
+    Avec `deck_id`, seules celles qui ont été ajoutées pour ce deck.
+    """
     with SessionLocal() as session:
-        return [entry["card_name"] for entry in _pinned(session, user_id)]
+        if deck_id is None:
+            return [entry["card_name"] for entry in _pinned(session, user_id)]
+        return session.execute(text("""
+            SELECT p.card_name FROM user_buylist_pinned p
+            JOIN user_buylist_pinned_decks d
+              ON d.user_id = p.user_id AND d.card_key = p.card_key
+            WHERE p.user_id = :uid AND d.deck_id = :did
+            ORDER BY d.added_at DESC
+        """), {"uid": user_id, "did": deck_id}).scalars().all()
 
 
-def pin_card(user_id: int, card_name: str) -> str | None:
-    """Ajoute une carte à la main. Renvoie son nom tel que le catalogue l'écrit,
-    ou None si le catalogue ne la connaît pas."""
+def pin_card(user_id: int, card_name: str, deck_id: str | None = None) -> str | None:
+    """Ajoute une carte à la main, pour un deck si `deck_id` est donné.
+    Renvoie son nom tel que le catalogue l'écrit, ou None si le catalogue ne
+    la connaît pas."""
     with SessionLocal() as session:
         # Le nom du catalogue, et non la saisie : c'est lui que l'affichage,
         # l'export et la résolution des illustrations attendent.
@@ -251,16 +267,44 @@ def pin_card(user_id: int, card_name: str) -> str | None:
             VALUES (:uid, :key, :name)
             ON CONFLICT (user_id, card_key) DO NOTHING
         """), {"uid": user_id, "key": _key(name), "name": name})
+        if deck_id:
+            session.execute(text("""
+                INSERT INTO user_buylist_pinned_decks (user_id, card_key, deck_id)
+                VALUES (:uid, :key, :did)
+                ON CONFLICT DO NOTHING
+            """), {"uid": user_id, "key": _key(name), "did": deck_id})
         session.commit()
     return name
 
 
-def unpin_card(user_id: int, card_name: str) -> int:
-    """Retire une carte ajoutée à la main."""
+def unpin_card(user_id: int, card_name: str, deck_id: str | None = None) -> int:
+    """Retire une carte ajoutée à la main.
+
+    Avec `deck_id`, la carte ne quitte que ce deck ; elle ne sort de la
+    buylist que si aucun autre deck ne l'attend plus.
+    """
+    key = _key(card_name)
     with SessionLocal() as session:
+        if deck_id:
+            session.execute(text("""
+                DELETE FROM user_buylist_pinned_decks
+                WHERE user_id = :uid AND card_key = :key AND deck_id = :did
+            """), {"uid": user_id, "key": key, "did": deck_id})
+            remaining = session.execute(text("""
+                SELECT count(*) FROM user_buylist_pinned_decks
+                WHERE user_id = :uid AND card_key = :key
+            """), {"uid": user_id, "key": key}).scalar()
+            if remaining:
+                session.commit()
+                return 0
+        else:
+            session.execute(text("""
+                DELETE FROM user_buylist_pinned_decks
+                WHERE user_id = :uid AND card_key = :key
+            """), {"uid": user_id, "key": key})
         result = session.execute(text("""
             DELETE FROM user_buylist_pinned WHERE user_id = :uid AND card_key = :key
-        """), {"uid": user_id, "key": _key(card_name)})
+        """), {"uid": user_id, "key": key})
         session.commit()
     return result.rowcount
 
@@ -355,7 +399,9 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
             if line else []
         pins.append({
             "card_name": pin["card_name"],
-            "to_buy": max(1, line["to_buy"]) if line else 1,
+            # Un exemplaire par deck pour lequel la carte a été mise de côté,
+            # et au moins autant que l'analyse en réclame.
+            "to_buy": max(1, pin["decks"], line["to_buy"] if line else 0),
             "owned": owned.get(pin["key"], 0),
             "popularity": round(line["popularity"], 1) if line else None,
             "decks": decks_for,

@@ -707,15 +707,15 @@ async def api_buylist_set_decks(request: Request) -> Response:
 
 
 @router.get("/api/v2/buylist/pinned")
-def api_buylist_pinned(request: Request) -> Response:
-    """Cartes ajoutées à la main à la buylist.
+def api_buylist_pinned(request: Request, deck_id: str | None = None) -> Response:
+    """Cartes ajoutées à la main à la buylist, ou seulement pour un deck.
 
     Lecture légère, sans recalcul de la buylist : l'écran d'analyse n'en a
     besoin que pour marquer les cartes déjà ajoutées.
     """
     from manamind.buylist import list_pinned
 
-    return _json_response({"cards": list_pinned(_user(request)["id"])})
+    return _json_response({"cards": list_pinned(_user(request)["id"], deck_id or None)})
 
 
 @router.post("/api/v2/buylist/pinned")
@@ -731,19 +731,21 @@ async def api_buylist_pin(request: Request) -> Response:
     card_name = (body.get("card_name") or "").strip()
     if not card_name:
         return _json_response({"error": "Nom de carte manquant"}, status_code=400)
-    name = pin_card(user["id"], card_name)
+    deck_id = (body.get("deck_id") or "").strip() or None
+    name = pin_card(user["id"], card_name, deck_id)
     if name is None:
         return _json_response({"error": f"Carte inconnue : {card_name}"}, status_code=404)
     return _json_response({"ok": True, "card_name": name})
 
 
 @router.delete("/api/v2/buylist/pinned")
-def api_buylist_unpin(request: Request, card_name: str) -> Response:
-    """Retire de la buylist une carte ajoutée à la main."""
+def api_buylist_unpin(request: Request, card_name: str,
+                      deck_id: str | None = None) -> Response:
+    """Retire de la buylist une carte ajoutée à la main, ou d'un seul deck."""
     from manamind.buylist import unpin_card
 
-    return _json_response({"ok": True,
-                           "removed": unpin_card(_user(request)["id"], card_name)})
+    return _json_response({"ok": True, "removed": unpin_card(
+        _user(request)["id"], card_name, deck_id or None)})
 
 
 @router.get("/api/v2/hidden-moves")

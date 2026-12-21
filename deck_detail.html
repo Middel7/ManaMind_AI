@@ -792,8 +792,11 @@
       const [data, pins] = await Promise.all([
         MM.api.get(`/api/v2/game-changers?identity=${encodeURIComponent(identity)
           }&commander=${encodeURIComponent(deck.commander || '')}`),
-        // Sans buylist lisible, tout reste dans les possibles.
-        MM.api.get('/api/v2/buylist/pinned').catch(() => ({ cards: [] })),
+        // Seules les cartes mises de cote pour ce deck : la buylist est
+        // commune, mais une carte voulue pour un autre deck n'est pas a
+        // acheter pour celui-ci. Sans reponse, tout reste dans les possibles.
+        MM.api.get('/api/v2/buylist/pinned' + MM.api.qs({ deck_id: deckId }))
+          .catch(() => ({ cards: [] })),
       ]);
       pins.cards.forEach((name) => pinned.add(name.toLowerCase()));
       others = data.cards.filter((card) => !inDeck.has(card.card_name.toLowerCase()));
@@ -842,13 +845,14 @@
       button.disabled = true;
       try {
         if (inList) {
-          await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: name }));
+          await MM.api.del('/api/v2/buylist/pinned'
+            + MM.api.qs({ card_name: name, deck_id: deckId }));
           pinned.delete(name.toLowerCase());
-          MM.toast.ok(`${name} retirée de votre buylist.`);
+          MM.toast.ok(`${name} n'est plus à acheter pour ce deck.`);
         } else {
-          await MM.api.post('/api/v2/buylist/pinned', { card_name: name });
+          await MM.api.post('/api/v2/buylist/pinned', { card_name: name, deck_id: deckId });
           pinned.add(name.toLowerCase());
-          MM.toast.ok(`${name} ajoutée à votre buylist.`);
+          MM.toast.ok(`${name} ajoutée à votre buylist pour ce deck.`);
         }
         render();
       } catch (err) {
