@@ -75,3 +75,8 @@ def test_les_noms_d_une_liste_se_comptent_une_fois_et_sans_casse():
 def test_corriger_le_bracket_exige_une_session(client: TestClient):
     r = client.post(f"/api/v2/decks/{DECK}/bracket", json={"bracket": 3})
     assert r.status_code == 401, f"Attendu 401, obtenu {r.status_code}: {r.text}"
+
+
+def test_les_game_changers_compatibles_exigent_une_session(client: TestClient):
+    r = client.get("/api/v2/game-changers?identity=WUB")
+    assert r.status_code == 401, f"Attendu 401, obtenu {r.status_code}: {r.text}"

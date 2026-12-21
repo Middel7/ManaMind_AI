@@ -42,11 +42,12 @@ MAX_FAST_MANA_B4 = 3
 MAX_EXTRA_TURNS_B3 = 1
 
 # Catégorie « Permanent Fast Mana » de la liste officielle des Game Changers.
-FAST_MANA = frozenset(name.lower() for name in (
+_FAST_MANA_NAMES = (
     "Ancient Tomb", "Chrome Mox", "Gaea's Cradle", "Gemstone Caverns",
     "Grim Monolith", "Lion's Eye Diamond", "Mana Vault", "Mishra's Workshop",
     "Mox Amber", "Mox Diamond", "Mox Opal", "Serra's Sanctum",
-))
+)
+FAST_MANA = frozenset(name.lower() for name in _FAST_MANA_NAMES)
 
 # Destruction massive de terrains, au sens du système de brackets : détruire,
 # exiler ou renvoyer la plupart des terrains, ou empêcher durablement qu'ils se
@@ -176,6 +177,33 @@ def bracket_summary(flags: dict | None, manual: int | None, *,
     if detail:
         summary.update({key: flags.get(key, []) for key in FLAG_KEYS})
     return summary
+
+
+def compatible_game_changers(session, identity: list[str],
+                             commander: str | None = None) -> list[dict]:
+    """Game Changers jouables sous cette identité de couleur.
+
+    Triés par taux d'inclusion avec ce commandant quand il est connu, puis
+    par nom : les plus joués à ses côtés d'abord.
+    """
+    rows = session.execute(text("""
+        WITH gc AS (
+            SELECT name, bool_or(name = ANY(:fast)) AS fast
+            FROM scryfall_cards
+            WHERE game_changer AND color_identity::text[] <@ CAST(:identity AS text[])
+            GROUP BY name
+        )
+        SELECT gc.name, gc.fast, MAX(s.inclusion_rate) AS inclusion_rate
+        FROM gc
+        LEFT JOIN deck_stat_commander s
+          ON s.commander = :commander AND s.card_name = gc.name
+        GROUP BY gc.name, gc.fast
+        ORDER BY MAX(s.inclusion_rate) DESC NULLS LAST, gc.name
+    """), {"identity": [c.upper() for c in identity], "commander": commander or "",
+           "fast": list(_FAST_MANA_NAMES)}).fetchall()
+    return [{"card_name": r.name, "fast_mana": bool(r.fast),
+             "inclusion_rate": float(r.inclusion_rate) if r.inclusion_rate is not None else None}
+            for r in rows]
 
 
 # ── Decks récupérés en masse ──────────────────────────────────────────────────
