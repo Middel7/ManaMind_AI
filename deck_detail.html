@@ -37,6 +37,13 @@
   }
   .type-group__gc b { color: var(--text); font-weight: 500; }
 
+  /* Une carte ajoutee a la buylist ou retiree change de section, souvent hors
+     de vue : la fenetre la suit et l'eclaire un instant, sans quoi on croyait
+     que rien ne s'etait passe. */
+  .gc-moved .mtg-card__frame {
+    animation: input-ready calc(var(--dur-slow) * 5) var(--ease-out);
+  }
+
 
   /* La courbe de mana tient dans le bandeau, sous les chiffres du deck */
 
@@ -862,6 +869,12 @@
           MM.toast.ok(`${name} ajoutée à votre buylist pour ce deck.`);
         }
         render();
+        const moved = [...host.querySelectorAll('.mtg-card')]
+          .find((tile) => tile.dataset.name === name);
+        if (moved) {
+          moved.classList.add('gc-moved');
+          moved.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
       } catch (err) {
         MM.toast.error(err.message);
         button.disabled = false;
