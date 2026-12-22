@@ -537,6 +537,7 @@
     external: svg('<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
     logout: svg('<path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
     refresh: svg('<path d="M20 11a8 8 0 1 0-1.6 5.6"/><path d="M20 5v6h-6"/>'),
+    history: svg('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/>'),
     warning: svg('<path d="M12 4 2.5 20h19Z"/><path d="M12 10v4"/><path d="M12 17.2v.1"/>'),
     box: svg('<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="M12 21v-9"/><path d="m4 7.5 8 4.5 8-4.5"/>'),
     shield: svg('<path d="M12 3 5 6v6c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6Z"/>'),
@@ -937,7 +938,9 @@
       document.querySelectorAll('[data-zoom-value]').forEach((label) => {
         label.textContent = `Zoom ${zoom} %`;
       });
-      document.querySelectorAll('[data-zoom]').forEach((button) => {
+      // data-zoom nomme aussi les miniatures a agrandir (« Dans quel
+      // commandant ») : seuls les boutons du reglage sont vises.
+      document.querySelectorAll('.zoom__btn[data-zoom]').forEach((button) => {
         button.disabled = button.dataset.zoom === '-' ? zoom <= ZOOM_MIN : zoom >= ZOOM_MAX;
       });
       return zoom;
@@ -975,7 +978,7 @@
       if (!this.bound) {
         this.bound = true;
         document.addEventListener('click', (event) => {
-          const button = event.target.closest('[data-zoom]');
+          const button = event.target.closest('.zoom__btn[data-zoom]');
           if (button) this.step(button.dataset.zoom === '+' ? 1 : -1);
         });
       }
@@ -1077,7 +1080,11 @@
             <span class="grow truncate">${esc(card.name || card.card_name)}</span>
             ${card.set_code ? `<span class="xs dim">${esc(String(card.set_code).toUpperCase())}</span>` : ''}
           </button>`);
-        button.addEventListener('click', () => { onPick(card); close(); });
+        button.addEventListener('click', () => {
+          onPick(card);
+          close();
+          MM.recall.save(card.name || card.card_name);
+        });
         list.appendChild(button);
       });
       wrap.appendChild(list);
@@ -1131,6 +1138,7 @@
       else if (event.key === 'ArrowUp') { event.preventDefault(); highlight(cursor - 1); }
       else if (event.key === 'Enter' && cursor >= 0) {
         event.preventDefault();
+        MM.recall.save(items[cursor].name || items[cursor].card_name);
         onPick(items[cursor]);
         close();
       } else if (event.key === 'Escape') close();
@@ -1142,6 +1150,141 @@
 
     return { close };
   };
+
+  /* ══ Recherches recentes ══════════════════════════════════════════════ */
+
+  /* Les cinq dernieres recherches, communes a tout le site, proposees quand on
+     entre dans un champ de recherche vide. Elles suivent le profil d'un
+     appareil a l'autre ; la copie locale les montre sans attendre le serveur.
+     Un champ de recherche se reconnait a type="search", ou a data-recall pour
+     ceux qui gardent type="text" (le navigateur ajoute sinon sa croix). */
+  const RECALL_KEY = '_mm_recent_searches';
+  const RECALL_MAX = 5;
+  const RECALL_FIELDS = 'input[type="search"], input[data-recall]';
+  let recallList = null;
+  let recallInput = null;
+
+  MM.recall = {
+    terms: (() => {
+      try { return JSON.parse(localStorage.getItem(RECALL_KEY)) || []; } catch { return []; }
+    })(),
+    loaded: false,
+
+    keep(terms) {
+      this.terms = terms.slice(0, RECALL_MAX);
+      try { localStorage.setItem(RECALL_KEY, JSON.stringify(this.terms)); } catch { /* sans stockage */ }
+    },
+
+    load() {
+      if (this.loaded) return;
+      this.loaded = true;
+      MM.api.get('/api/profile/recent-searches')
+        .then((data) => {
+          this.keep(data.searches || []);
+          // Arrivee apres le clic, sur un appareil neuf : le champ encore
+          // vise montre la liste qu'il n'avait pas pu montrer.
+          const input = recallField(document.activeElement);
+          if (input && !recallList) showRecall(input);
+        })
+        .catch(() => { /* la copie locale reste */ });
+    },
+
+    save(term) {
+      const value = String(term || '').replace(/\s+/g, ' ').trim();
+      if (value.length < 2) return;
+      const key = value.toLowerCase();
+      this.keep([value, ...this.terms.filter((t) => t.toLowerCase() !== key)]);
+      MM.api.post('/api/profile/recent-searches', { term: value })
+        .then((data) => this.keep(data.searches || this.terms))
+        .catch(() => { /* retenue sur cet appareil, faute de mieux */ });
+    },
+  };
+
+  function hideRecall() {
+    if (recallList) recallList.remove();
+    if (recallInput) recallInput.setAttribute('aria-expanded', 'false');
+    recallList = null;
+    recallInput = null;
+  }
+
+  /** typed : appel venu de la frappe, qui ferme la liste des qu'il y a du
+   *  texte. Au clic, la liste s'ouvre meme sur un champ rempli, sans repeter
+   *  ce qu'il contient deja. */
+  function showRecall(input, typed = false) {
+    const current = input.value.trim().toLowerCase();
+    const terms = MM.recall.terms.filter((term) => term.toLowerCase() !== current);
+    if ((typed && current) || !terms.length) return hideRecall();
+    // La liste de completion d'une carte a la priorite : elle repond a la frappe.
+    const wrap = input.closest('.autocomplete') || input.parentElement;
+    if (el('.autocomplete__list:not(.recall)', wrap)) return hideRecall();
+    if (recallInput === input && recallList) return;
+    hideRecall();
+    wrap.classList.add('autocomplete');
+    recallInput = input;
+    recallList = node(`
+      <div class="autocomplete__list recall" role="listbox" aria-label="Recherches récentes">
+        <p class="recall__head">Recherches récentes</p>
+        ${terms.map((term) => `
+          <button type="button" class="autocomplete__item" role="option"
+                  data-recall-term="${esc(term)}" title="Relancer « ${esc(term)} »">
+            <span class="recall__icon">${MM.icons.history}</span>
+            <span class="grow truncate">${esc(term)}</span>
+          </button>`).join('')}
+      </div>`);
+    // Le clic ne doit pas faire perdre le champ avant d'etre lu.
+    recallList.addEventListener('mousedown', (event) => event.preventDefault());
+    recallList.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-recall-term]');
+      if (!item) return;
+      const term = item.dataset.recallTerm;
+      hideRecall();
+      input.value = term;
+      input.focus();
+      // Rejouer la saisie puis Entree : les filtres a la frappe repondent a
+      // la premiere, les recherches lancees au clavier a la seconde.
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      MM.recall.save(term);
+    });
+    wrap.appendChild(recallList);
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  const recallField = (target) =>
+    target instanceof HTMLInputElement && target.matches(RECALL_FIELDS) ? target : null;
+
+  document.addEventListener('focusin', (event) => {
+    const input = recallField(event.target);
+    if (!input) return;
+    // L'historique du navigateur doublerait le notre, dans un autre style.
+    if (!input.hasAttribute('autocomplete')) input.setAttribute('autocomplete', 'off');
+    MM.recall.load();
+    showRecall(input);
+  });
+  document.addEventListener('click', (event) => {
+    const input = recallField(event.target);
+    if (input) { showRecall(input); return; }
+    if (recallList && !recallList.contains(event.target)) hideRecall();
+  });
+  document.addEventListener('focusout', (event) => {
+    if (recallField(event.target) === recallInput) hideRecall();
+  });
+  document.addEventListener('input', (event) => {
+    const input = recallField(event.target);
+    if (input) showRecall(input, true);
+  });
+  // Entree et la sortie d'un champ modifie valent recherche faite : un filtre
+  // a la frappe n'a pas d'autre fin que de quitter le champ.
+  document.addEventListener('keydown', (event) => {
+    const input = recallField(event.target);
+    if (!input) return;
+    if (event.key === 'Escape') hideRecall();
+    if (event.key === 'Enter' && event.isTrusted) MM.recall.save(input.value);
+  }, true);
+  document.addEventListener('change', (event) => {
+    const input = recallField(event.target);
+    if (input) MM.recall.save(input.value);
+  });
 
   /* ══ Liens marchands ═══════════════════════════════════════════════════ */
 
@@ -1918,7 +2061,7 @@
                  </div>` : ''}
                <div class="field">
                  <label class="label" for="mmAddCard">Nom de la carte</label>
-                 <input class="input" id="mmAddCard" type="text" autocomplete="off"
+                 <input class="input" id="mmAddCard" type="text" autocomplete="off" data-recall
                         placeholder="Tapez un nom puis appuyez sur Entrée">
                </div>
                <div id="mmAddResults"></div>
