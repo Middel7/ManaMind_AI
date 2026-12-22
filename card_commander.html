@@ -125,6 +125,10 @@
   /** Vos decks, indexés par nom de commandant, pour rendre une suggestion
    *  cliquable. Chargés une fois : la liste ne bouge pas pendant la visite. */
   const decksByCommander = new Map();
+  /** Les memes decks en liste, pour proposer d'y ajouter la carte. */
+  let myDecks = [];
+  /** Derniere suggestion affichee : elle range les decks de la fenetre d'ajout. */
+  let lastSuggestions = [];
 
   /** Clé de comparaison d'un nom de commandant : sans casse, et repli sur la
    *  face avant, un commandant recto-verso s'écrivant « A // B » ici et « A »
@@ -140,7 +144,8 @@
   async function loadDecks() {
     try {
       const data = await MM.api.get('/api/v2/decks');
-      (data.decks || []).forEach((deck) => {
+      myDecks = data.decks || [];
+      myDecks.forEach((deck) => {
         const key = commanderKey(deck.commander);
         if (!key) return;
         // Les deux écritures pointent vers le même deck : on indexe les deux
@@ -293,6 +298,7 @@
       ? all.filter((entry) => entry.total_decks >= MIN_DECKS)
       : all;
     const hidden = all.length - filtered.length;
+    lastSuggestions = filtered;
 
     if (!filtered.length) {
       results.innerHTML = `
@@ -383,12 +389,95 @@
         // cette carte : c'est celui qu'on regarde.
         commander: false,
         actions: [
+          ...(myDecks.length ? [{ label: 'Ajouter à un deck', act: 'to-deck', variant: 'primary',
+            title: `Ajouter ${state.card.name} au deck de votre choix` }] : []),
           { label: 'Regarder une autre carte', act: 'back', variant: 'ghost',
             title: 'Revenir à la liste des cartes qui dorment' },
         ],
       });
   }
 
+
+  /** Fenetre d'ajout de la carte cherchee a l'un de vos decks. Les decks dont
+   *  le commandant vient d'etre suggere passent devant, dans l'ordre de la
+   *  liste : c'est la que la carte a le plus de chances de servir. Le contenu
+   *  des decks est charge a l'ouverture, pour dire ou elle est deja. */
+  async function openDeckChoice() {
+    const name = state.card.name;
+    const rank = new Map();
+    lastSuggestions.forEach((entry, index) => {
+      const deckId = deckFor(entry.commander);
+      if (deckId && !rank.has(deckId)) rank.set(deckId, { index, rate: entry.inclusion_rate });
+    });
+    const ordered = myDecks.slice().sort((a, b) =>
+      (rank.has(a.deck_id) ? rank.get(a.deck_id).index : Infinity)
+        - (rank.has(b.deck_id) ? rank.get(b.deck_id).index : Infinity)
+      || (a.name || '').localeCompare(b.name || '', 'fr'));
+
+    const dialog = MM.modal({
+      title: `Ajouter ${name} à un deck`,
+      body: '<div class="stack-2">' + Array.from({ length: 5 }, () =>
+        '<div class="skeleton" style="height:54px"></div>').join('') + '</div>',
+    });
+
+    // Sans le contenu des decks, l'ajout reste possible : seule la mention
+    // « deja dans le deck » manque.
+    let contents = {};
+    try {
+      contents = (await MM.api.get('/api/v2/decks/cards-index')).decks || {};
+    } catch { /* voir ci-dessus */ }
+    const key = name.toLowerCase();
+    const copies = (deckId) => (contents[deckId] || [])
+      .some((card) => card.toLowerCase() === key);
+
+    function rowHtml(deck) {
+      const inDeck = copies(deck.deck_id);
+      const hint = rank.get(deck.deck_id);
+      return `
+        <div class="row" data-deck-row="${MM.esc(deck.deck_id)}">
+          ${deck.image_small
+            ? `<img class="row__thumb" src="${MM.esc(deck.image_small)}" alt="" loading="lazy">`
+            : '<span class="row__thumb"></span>'}
+          <div class="row__main">
+            <p class="row__title truncate">${MM.esc(deck.name)}</p>
+            <p class="row__sub truncate">${hint
+              ? `Jouée dans ${MM.fmt.pct(hint.rate)} des decks de ce commandant`
+              : MM.esc(deck.commander || '')}</p>
+          </div>
+          <div class="row__aside">
+            ${inDeck
+              // Format singleton : un second exemplaire n'aurait pas sa place.
+              ? '<span class="badge badge--info">Dans le deck</span>'
+              : `<button class="btn btn--sm btn--primary" type="button"
+                    data-add-to="${MM.esc(deck.deck_id)}"
+                    title="Ajouter ${MM.esc(name)} à ${MM.esc(deck.name)}"
+                  >Ajouter</button>`}
+          </div>
+        </div>`;
+    }
+
+    dialog.body.innerHTML = `<div class="panel" style="padding:0">
+      ${ordered.map(rowHtml).join('')}</div>`;
+
+    dialog.body.addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-add-to]');
+      if (!button) return;
+      const deck = myDecks.find((entry) => entry.deck_id === button.dataset.addTo);
+      if (!deck) return;
+      button.disabled = true;
+      try {
+        await MM.api.post('/api/deck-card/add',
+          { deck_id: deck.deck_id, commander: deck.commander, card_name: name });
+        contents[deck.deck_id] = [...(contents[deck.deck_id] || []), name];
+        MM.el(`[data-deck-row="${CSS.escape(deck.deck_id)}"]`, dialog.body)
+          .outerHTML = rowHtml(deck);
+        MM.toast.ok(`${name} ajoutée à ${deck.name}.`);
+      } catch (err) {
+        MM.toast.error(err.message);
+        button.disabled = false;
+      }
+    });
+  }
 
   /** Ouvre la fiche d'un commandant : son illustration en grand, son texte et
    *  ce que vous en possedez. Le clic est intercepte avant la ligne, qui mene
@@ -415,6 +504,11 @@
       event.preventDefault();
       event.stopPropagation();
       zoom(vignette);
+      return;
+    }
+
+    if (event.target.closest('[data-act="to-deck"]')) {
+      openDeckChoice();
       return;
     }
 
