@@ -17,6 +17,9 @@ from sqlalchemy import text
 from manamind import collection_store as store
 from manamind.auth import COOKIE_NAME, get_current_user
 from manamind.db.engine import SessionLocal
+from manamind.deck_bracket import (
+    BRACKET_NAMES, bracket_summary, deck_flags, manual_brackets,
+)
 
 from ._shared import _json_response
 
@@ -156,6 +159,18 @@ def api_dashboard(request: Request) -> Response:
 
         # Lu ici plutot que dans store.stats : ce compte ne sert qu'au parcours
         # d'installation, et la table tient dans un index.
+        # Decks par bracket, au meme sens que la page des decks : le choix du
+        # joueur prime, sinon le calcul d'apres les cartes.
+        deck_ids = session.scalars(text(
+            "SELECT deck_id FROM user_moxfield_decks WHERE user_id = :uid"
+        ), {"uid": user["id"]}).all()
+        flags = deck_flags(session, user["id"])
+        manual = manual_brackets(session, user["id"])
+        brackets = {str(value): 0 for value in BRACKET_NAMES}
+        for deck_id in deck_ids:
+            value = bracket_summary(flags.get(deck_id), manual.get(deck_id))["value"]
+            brackets[str(value)] += 1
+
         sets_ouverts = session.scalar(text(
             "SELECT count(*) FROM user_opened_sets WHERE user_id = :uid"
         ), {"uid": user["id"]}) or 0
@@ -174,6 +189,10 @@ def api_dashboard(request: Request) -> Response:
         },
         "profile": profile,
         "stats": stats,
+        "brackets": [
+            {"value": int(value), "name": BRACKET_NAMES[int(value)], "decks": count}
+            for value, count in brackets.items()
+        ],
         "progress": _progress(user, profile, stats, sets_ouverts),
         "freshness": {
             "days": freshness_days,
