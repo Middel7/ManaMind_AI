@@ -65,6 +65,33 @@
      fois trente-deux pixels de vide entre le bandeau et la premiere section.
      Le meme traitement que .page-head:empty, ailleurs dans le socle. */
   #alerts:empty { display: none; }
+
+  /* Les decks quittent la ligne des chiffres pour une colonne a droite : la
+     repartition par bracket ne tenait pas sur une seule ligne. Les chiffres
+     gardent leur place sous la phrase d'accueil, la colonne occupe la hauteur
+     du bandeau a droite. */
+  .hero-dash__row { display: flex; align-items: center; gap: var(--sp-6); }
+  .hero-dash__row > .grow { min-width: 0; }
+  .hero-decks {
+    flex-shrink: 0;
+    display: flex; flex-direction: column; gap: var(--sp-1);
+    padding-left: var(--sp-6);
+    border-left: 1px solid var(--line);
+    color: inherit;
+  }
+  .hero-decks:hover b { color: var(--accent-bright); }
+  .hero-decks__list { display: flex; flex-direction: column; gap: 2px; }
+  .hero-decks__row {
+    display: flex; justify-content: space-between; gap: var(--sp-4);
+    font-size: var(--text-xs); color: var(--text-2);
+  }
+  /* Sous 860 px la colonne passe sous les chiffres : cote a cote, elle
+     ecrasait la phrase d'accueil. */
+  @media (max-width: 860px) {
+    .hero-dash__row { flex-direction: column; align-items: stretch; }
+    .hero-decks { padding-left: 0; border-left: 0;
+      padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+  }
 </style>
 </head>
 <body>
@@ -144,13 +171,29 @@
         <span class="muted small">inutilisées</span></a>
       <span class="hero__stat"><b>${MM.fmt.eur(stats.value_eur, { compact: true })}</b>
         <span class="muted small">de valeur estimée</span></span>
-      <span class="hero__stat"><b>${MM.fmt.int(stats.decks)}</b>
-        <span class="muted small">decks</span></span>
     </div>`;
+
+  // Colonne de droite : les decks, puis leur repartition par bracket. Elle
+  // mene a la page des decks.
+  const brackets = data.brackets || [];
+  const heroDecks = empty ? '' : `
+    <a class="hero-decks" href="/decks" title="Voir mes decks">
+      <span class="hero__stat"><b>${MM.fmt.int(stats.decks)}</b>
+        <span class="muted small">${stats.decks > 1 ? 'decks' : 'deck'}</span></span>
+      <span class="hero-decks__list">
+        ${brackets.map((entry) => `
+          <span class="hero-decks__row ${entry.decks ? '' : 'dim'}">
+            <span>Bracket ${entry.value} · ${MM.esc(entry.name)}</span>
+            <b class="num">${MM.fmt.int(entry.decks)}</b>
+          </span>`).join('')}
+      </span>
+    </a>`;
 
   MM.el('#hero').innerHTML = `
     ${art ? `<div class="hero__art" style="background-image:url('${MM.esc(art)}')"></div>` : ''}
     <div class="hero__body">
+     <div class="hero-dash__row">
+      <div class="grow stack-2">
       <p class="hero__title hero__hello">${MM.esc(greeting)}</p>
       <h2 class="hero__title">${empty
         ? 'Votre collection a besoin de vous'
@@ -159,6 +202,9 @@
         recommandera quels decks construire et quelles cartes utiliser pour améliorer
         vos listes.</p>` : ''}
       ${heroStats}
+      </div>
+      ${heroDecks}
+     </div>
       ${empty ? `
         <div class="hero__actions" style="margin-top:var(--sp-4)">
           <a class="btn btn--primary btn--lg" href="/collection/import">
