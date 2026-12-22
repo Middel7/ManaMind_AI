@@ -6,6 +6,8 @@ manque pour en tirer parti, et relance sur la mise a jour quand elle date.
 
 from __future__ import annotations
 
+import json
+
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Query, Request
@@ -329,6 +331,54 @@ async def api_set_card_zoom(request: Request) -> Response:
         """), {"uid": user["id"], "zoom": zoom})
         session.commit()
     return _json_response({"zoom": zoom})
+
+
+RECENT_SEARCHES_MAX = 5
+RECENT_SEARCH_LEN = 120
+
+
+def _recent_searches(session, user_id: int) -> list[str]:
+    value = session.execute(text(
+        "SELECT recent_searches FROM user_profiles WHERE user_id = :uid"
+    ), {"uid": user_id}).scalar()
+    return [str(term) for term in (value or []) if isinstance(term, str)]
+
+
+@router.get("/api/profile/recent-searches")
+def api_get_recent_searches(request: Request) -> Response:
+    """Les dernières recherches de l'utilisateur, la plus récente en tête."""
+    user = _user(request)
+    with SessionLocal() as session:
+        return _json_response({"searches": _recent_searches(session, user["id"])})
+
+
+@router.post("/api/profile/recent-searches")
+async def api_add_recent_search(request: Request) -> Response:
+    """Place une recherche en tête de liste.
+
+    Une recherche déjà connue remonte au lieu de se répéter, sans tenir compte
+    de la casse : « sol ring » et « Sol Ring » sont la même. La liste garde les
+    cinq plus récentes.
+    """
+    user = _user(request)
+    try:
+        term = str((await request.json()).get("term") or "").strip()
+    except Exception:
+        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+    term = " ".join(term.split())[:RECENT_SEARCH_LEN]
+    if len(term) < 2:
+        return _json_response({"error": "Recherche trop courte"}, status_code=400)
+    with SessionLocal() as session:
+        current = _recent_searches(session, user["id"])
+        searches = [term] + [t for t in current if t.lower() != term.lower()]
+        searches = searches[:RECENT_SEARCHES_MAX]
+        session.execute(text("""
+            INSERT INTO user_profiles (user_id, recent_searches)
+            VALUES (:uid, CAST(:searches AS jsonb))
+            ON CONFLICT (user_id) DO UPDATE SET recent_searches = EXCLUDED.recent_searches
+        """), {"uid": user["id"], "searches": json.dumps(searches, ensure_ascii=False)})
+        session.commit()
+    return _json_response({"searches": searches})
 
 
 @router.post("/api/profile/collection-checked")
