@@ -39,19 +39,23 @@
   }
   /* Seules les lignes menant a un deck reagissent au survol : un liseret qui
      s'allume sur une ligne inerte promet un clic qui n'arrive jamais. */
-  a.cmd-row:hover { border-color: var(--line-accent); }
-  a.cmd-row:hover .cmd-row__go { opacity: 1; }
+  /* Le lien vers l'analyse ne couvre plus toute la ligne : le reglage du deck
+     s'y loge a droite, et un bouton ne peut vivre dans un lien. */
+  .cmd-row__link { display: flex; align-items: center; gap: var(--sp-4);
+    flex: 1; min-width: 0; color: inherit; }
+  .cmd-row:has(a.cmd-row__link:hover) { border-color: var(--line-accent); }
+  a.cmd-row__link:hover .cmd-row__go { opacity: 1; }
   /* La fleche ne se montre qu'au survol : affichee en permanence, elle
      alourdissait une liste ou la donnee compte plus que l'action. */
   .cmd-row__go { opacity: 0; flex-shrink: 0; color: var(--accent);
     transition: opacity var(--dur) var(--ease); }
   /* Au clavier, la ligne se signale comme au survol. */
-  a.cmd-row:focus-visible .cmd-row__go { opacity: 1; }
+  a.cmd-row__link:focus-visible .cmd-row__go { opacity: 1; }
   /* Sans survol, une fleche qui ne parait jamais ne dit plus rien : sur
      telephone, rien ne distinguait une ligne qui mene a un deck d'une ligne
      inerte. Elle s'affiche alors d'emblee, en retrait. */
   @media (hover: none) {
-    a.cmd-row .cmd-row__go { opacity: 0.55; }
+    a.cmd-row__link .cmd-row__go { opacity: 0.55; }
   }
   .cmd-row__thumb { width: 48px; aspect-ratio: var(--card-ratio); object-fit: cover;
     border-radius: 4px; background: var(--surface-2); flex-shrink: 0; }
@@ -63,6 +67,10 @@
   .cmd-row__thumb[data-zoom]:focus-visible { outline-color: var(--accent); }
   .cmd-row__bar { width: 120px; flex-shrink: 0; }
   @media (max-width: 720px) { .cmd-row__bar { display: none; } }
+  /* Le reglage garde sa largeur : comprime, le chiffre passait sous les
+     boutons. */
+  .cmd-row__deck { flex-shrink: 0; display: flex; flex-direction: column;
+    align-items: center; gap: var(--sp-1); }
 </style>
 </head>
 <body>
@@ -127,8 +135,9 @@
   const decksByCommander = new Map();
   /** Les memes decks en liste, pour proposer d'y ajouter la carte. */
   let myDecks = [];
-  /** Derniere suggestion affichee : elle range les decks de la fenetre d'ajout. */
-  let lastSuggestions = [];
+  /** Noms des cartes de chaque deck : le reglage de chaque ligne part de la
+   *  presence de la carte cherchee dans le deck. */
+  let deckCards = {};
 
   /** Clé de comparaison d'un nom de commandant : sans casse, et repli sur la
    *  face avant, un commandant recto-verso s'écrivant « A // B » ici et « A »
@@ -143,7 +152,12 @@
 
   async function loadDecks() {
     try {
-      const data = await MM.api.get('/api/v2/decks');
+      const [data, index] = await Promise.all([
+        MM.api.get('/api/v2/decks'),
+        // Sans le contenu, les reglages partent de zero : l'ajout reste possible.
+        MM.api.get('/api/v2/decks/cards-index').catch(() => ({ decks: {} })),
+      ]);
+      deckCards = index.decks || {};
       myDecks = data.decks || [];
       myDecks.forEach((deck) => {
         const key = commanderKey(deck.commander);
@@ -298,7 +312,6 @@
       ? all.filter((entry) => entry.total_decks >= MIN_DECKS)
       : all;
     const hidden = all.length - filtered.length;
-    lastSuggestions = filtered;
 
     if (!filtered.length) {
       results.innerHTML = `
@@ -340,13 +353,14 @@
             // devient un lien que si ce commandant correspond a l'un de vos
             // decks : sans deck, la page d'analyse n'aurait rien a analyser.
             const deckId = deckFor(entry.commander);
-            const balise = deckId ? 'a' : 'article';
+            const balise = deckId ? 'a' : 'div';
             const lien = deckId
               ? ` href="/decks/analyse?deck=${encodeURIComponent(deckId)}&run=popular"
                   title="Analyser votre deck ${MM.esc(entry.commander)}"`
               : ' title="Vous ne jouez pas ce commandant : aucun deck à analyser"';
             return `
-            <${balise} class="cmd-row"${lien}>
+            <div class="cmd-row">
+            <${balise} class="cmd-row__link"${lien}>
               ${entry.image_url
                 ? `<img class="cmd-row__thumb" src="${MM.esc(entry.image_url)}"
                      alt="" loading="lazy" data-zoom="${MM.esc(entry.commander)}"
@@ -371,9 +385,38 @@
               <span class="strong num" style="width:64px;text-align:right">
                 ${MM.fmt.pct(entry.inclusion_rate)}</span>
               ${deckId ? `<span class="cmd-row__go">${MM.icons.chevron}</span>` : ''}
-            </${balise}>`;
+            </${balise}>
+            ${deckId ? deckStepper(deckId) : ''}
+            </div>`;
           }).join('')}
         </div>
+      </div>`;
+  }
+
+  /** Exemplaires de la carte cherchee dans un deck. */
+  function copiesIn(deckId) {
+    const key = state.card.name.toLowerCase();
+    return (deckCards[deckId] || []).filter((name) => name.toLowerCase() === key).length;
+  }
+
+  /** Reglage de la carte cherchee dans le deck d'une ligne. Format singleton :
+   *  « + » s'eteint des que la carte y est, « − » tant qu'elle n'y est pas. */
+  function deckStepper(deckId) {
+    const qty = copiesIn(deckId);
+    const deck = myDecks.find((entry) => entry.deck_id === deckId);
+    const label = MM.esc(deck ? deck.name : '');
+    return `
+      <div class="cmd-row__deck" data-deck-step="${MM.esc(deckId)}">
+        <span class="stepper">
+          <button type="button" data-step="-1" ${qty ? '' : 'disabled'}
+                  aria-label="Retirer la carte de ${label}"
+                  title="Retirer la carte de ${label}">−</button>
+          <span class="stepper__value">${MM.fmt.int(qty)}</span>
+          <button type="button" data-step="1" ${qty ? 'disabled' : ''}
+                  aria-label="Ajouter la carte à ${label}"
+                  title="Ajouter la carte à ${label}">+</button>
+        </span>
+        <span class="xs dim">${qty ? 'dans le deck' : 'ajouter'}</span>
       </div>`;
   }
 
@@ -389,95 +432,12 @@
         // cette carte : c'est celui qu'on regarde.
         commander: false,
         actions: [
-          ...(myDecks.length ? [{ label: 'Ajouter à un deck', act: 'to-deck', variant: 'primary',
-            title: `Ajouter ${state.card.name} au deck de votre choix` }] : []),
           { label: 'Regarder une autre carte', act: 'back', variant: 'ghost',
             title: 'Revenir à la liste des cartes qui dorment' },
         ],
       });
   }
 
-
-  /** Fenetre d'ajout de la carte cherchee a l'un de vos decks. Les decks dont
-   *  le commandant vient d'etre suggere passent devant, dans l'ordre de la
-   *  liste : c'est la que la carte a le plus de chances de servir. Le contenu
-   *  des decks est charge a l'ouverture, pour dire ou elle est deja. */
-  async function openDeckChoice() {
-    const name = state.card.name;
-    const rank = new Map();
-    lastSuggestions.forEach((entry, index) => {
-      const deckId = deckFor(entry.commander);
-      if (deckId && !rank.has(deckId)) rank.set(deckId, { index, rate: entry.inclusion_rate });
-    });
-    const ordered = myDecks.slice().sort((a, b) =>
-      (rank.has(a.deck_id) ? rank.get(a.deck_id).index : Infinity)
-        - (rank.has(b.deck_id) ? rank.get(b.deck_id).index : Infinity)
-      || (a.name || '').localeCompare(b.name || '', 'fr'));
-
-    const dialog = MM.modal({
-      title: `Ajouter ${name} à un deck`,
-      body: '<div class="stack-2">' + Array.from({ length: 5 }, () =>
-        '<div class="skeleton" style="height:54px"></div>').join('') + '</div>',
-    });
-
-    // Sans le contenu des decks, l'ajout reste possible : seule la mention
-    // « deja dans le deck » manque.
-    let contents = {};
-    try {
-      contents = (await MM.api.get('/api/v2/decks/cards-index')).decks || {};
-    } catch { /* voir ci-dessus */ }
-    const key = name.toLowerCase();
-    const copies = (deckId) => (contents[deckId] || [])
-      .some((card) => card.toLowerCase() === key);
-
-    function rowHtml(deck) {
-      const inDeck = copies(deck.deck_id);
-      const hint = rank.get(deck.deck_id);
-      return `
-        <div class="row" data-deck-row="${MM.esc(deck.deck_id)}">
-          ${deck.image_small
-            ? `<img class="row__thumb" src="${MM.esc(deck.image_small)}" alt="" loading="lazy">`
-            : '<span class="row__thumb"></span>'}
-          <div class="row__main">
-            <p class="row__title truncate">${MM.esc(deck.name)}</p>
-            <p class="row__sub truncate">${hint
-              ? `Jouée dans ${MM.fmt.pct(hint.rate)} des decks de ce commandant`
-              : MM.esc(deck.commander || '')}</p>
-          </div>
-          <div class="row__aside">
-            ${inDeck
-              // Format singleton : un second exemplaire n'aurait pas sa place.
-              ? '<span class="badge badge--info">Dans le deck</span>'
-              : `<button class="btn btn--sm btn--primary" type="button"
-                    data-add-to="${MM.esc(deck.deck_id)}"
-                    title="Ajouter ${MM.esc(name)} à ${MM.esc(deck.name)}"
-                  >Ajouter</button>`}
-          </div>
-        </div>`;
-    }
-
-    dialog.body.innerHTML = `<div class="panel" style="padding:0">
-      ${ordered.map(rowHtml).join('')}</div>`;
-
-    dialog.body.addEventListener('click', async (event) => {
-      const button = event.target.closest('[data-add-to]');
-      if (!button) return;
-      const deck = myDecks.find((entry) => entry.deck_id === button.dataset.addTo);
-      if (!deck) return;
-      button.disabled = true;
-      try {
-        await MM.api.post('/api/deck-card/add',
-          { deck_id: deck.deck_id, commander: deck.commander, card_name: name });
-        contents[deck.deck_id] = [...(contents[deck.deck_id] || []), name];
-        MM.el(`[data-deck-row="${CSS.escape(deck.deck_id)}"]`, dialog.body)
-          .outerHTML = rowHtml(deck);
-        MM.toast.ok(`${name} ajoutée à ${deck.name}.`);
-      } catch (err) {
-        MM.toast.error(err.message);
-        button.disabled = false;
-      }
-    });
-  }
 
   /** Ouvre la fiche d'un commandant : son illustration en grand, son texte et
    *  ce que vous en possedez. Le clic est intercepte avant la ligne, qui mene
@@ -489,7 +449,31 @@
     MM.cardDetail(String(cible.dataset.zoom).split(' & ')[0].trim());
   }
 
-  results.addEventListener('click', (event) => {
+  results.addEventListener('click', async (event) => {
+    const step = event.target.closest('[data-step]');
+    if (step) {
+      const host = step.closest('[data-deck-step]');
+      const deck = myDecks.find((entry) => entry.deck_id === host.dataset.deckStep);
+      if (!deck) return;
+      const name = state.card.name;
+      const adding = step.dataset.step === '1';
+      host.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+      try {
+        await MM.api.post(adding ? '/api/deck-card/add' : '/api/deck-card/remove',
+          { deck_id: deck.deck_id, commander: deck.commander, card_name: name });
+        const list = deckCards[deck.deck_id] || [];
+        const key = name.toLowerCase();
+        deckCards[deck.deck_id] = adding ? [...list, name]
+          : list.filter((card) => card.toLowerCase() !== key);
+        MM.toast.ok(adding ? `${name} ajoutée à ${deck.name}.`
+          : `${name} retirée de ${deck.name}.`);
+      } catch (err) {
+        MM.toast.error(err.message);
+      }
+      host.outerHTML = deckStepper(deck.deck_id);
+      return;
+    }
+
     const chosen = event.target.closest('.mtg-card__commander');
     const card = chosen && matches.get(chosen.closest('.mtg-card').dataset.name);
     if (card) {
@@ -504,11 +488,6 @@
       event.preventDefault();
       event.stopPropagation();
       zoom(vignette);
-      return;
-    }
-
-    if (event.target.closest('[data-act="to-deck"]')) {
-      openDeckChoice();
       return;
     }
 
