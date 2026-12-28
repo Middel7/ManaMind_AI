@@ -416,55 +416,60 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
     }
 
 
+# Part minimale des decks d'un commandant qui jouent une nouveauté, en %,
+# pour qu'elle lui soit proposée.
+SEUIL_NOUVEAUTES = 7.0
+
+
 def compute_new_cards(user_id: int) -> dict:
     """Les nouveautés jouées par les commandants des decks analysés.
 
-    Une carte par ligne, comme la buylist : les commandants qui la jouent, et
-    sa popularité — la plus haute part de leurs decks qui la jouent. Une carte
-    déjà dans le deck d'un commandant ne compte pas pour lui.
+    Une ligne par carte et par deck : chaque commandant qui joue la carte dans
+    au moins SEUIL_NOUVEAUTES % de ses decks a la sienne, à son propre taux.
+    Une carte déjà dans le deck ne lui est pas proposée. Une carte ajoutée à
+    la buylist pour ce deck, ou sans deck, est marquée `pinned`.
     """
-    from .nouveautes import FENETRE_MOIS, INCLUSION_MIN, nouvelles_cartes
+    from .nouveautes import FENETRE_MOIS, nouvelles_cartes
 
     with SessionLocal() as session:
         decks = _load_decks(session, user_id)
         deck_cards = _load_deck_cards(session, user_id)
         owned = _owned(session, user_id)
         excluded = _excluded(session, user_id)
-        pinned_keys = {pin["key"] for pin in _pinned(session, user_id)}
+        pinned = _pinned(session, user_id)
+        pinned_for = {(r.card_key, r.deck_id) for r in session.execute(text("""
+            SELECT card_key, deck_id FROM user_buylist_pinned_decks WHERE user_id = :uid
+        """), {"uid": user_id})}
         analyzed = [deck for deck in decks if deck["deck_id"] not in excluded]
 
         # Plusieurs decks d'un même commandant : une seule lecture.
         par_commandant: dict[str, list[dict]] = {}
-        lines: dict[str, dict] = {}
+        cards = []
         for deck in analyzed:
             cmd = deck["commander"]
             if cmd not in par_commandant:
                 par_commandant[cmd] = nouvelles_cartes(session, cmd)
             in_deck = {_key(name) for name, _ in deck_cards.get(deck["deck_id"], [])}
             for card in par_commandant[cmd]:
-                k = _key(card["card_name"])
-                if k in in_deck:
-                    continue
                 rate = float(card["inclusion_rate"] or 0)
-                line = lines.setdefault(k, {
-                    "card_name": card["card_name"], "decks": [], "popularity": 0.0,
-                    "owned": owned.get(k, 0), "pinned": k in pinned_keys,
-                })
-                line["decks"].append({
-                    "deck_id": deck["deck_id"], "name": deck["name"],
+                k = _key(card["card_name"])
+                if rate < SEUIL_NOUVEAUTES or k in in_deck:
+                    continue
+                cards.append({
+                    "card_name": card["card_name"],
+                    "deck_id": deck["deck_id"], "deck_name": deck["name"],
                     "commander": cmd, "inclusion_rate": round(rate, 1),
+                    "owned": owned.get(k, 0),
+                    # Une carte ajoutée sans deck vaut pour tous.
+                    "pinned": (k, deck["deck_id"]) in pinned_for
+                              or any(p["key"] == k and not p["decks"] for p in pinned),
                 })
-                line["popularity"] = max(line["popularity"], rate)
 
-    cards = list(lines.values())
-    for line in cards:
-        line["popularity"] = round(line["popularity"], 1)
-        line["decks"].sort(key=lambda d: (-d["inclusion_rate"], d["name"]))
-    cards.sort(key=lambda r: (-r["popularity"], r["card_name"]))
+    cards.sort(key=lambda r: (-r["inclusion_rate"], r["card_name"], r["deck_name"]))
     return {
         "cards": cards,
         "months": FENETRE_MOIS,
-        "min_inclusion": INCLUSION_MIN,
+        "min_inclusion": SEUIL_NOUVEAUTES,
         "decks_analyzed": len(analyzed),
         "decks_total": len(decks),
     }

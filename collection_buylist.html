@@ -218,7 +218,7 @@
     MM.el('#countNew').textContent = MM.fmt.int(list.length);
     MM.el('#summary').innerHTML = list.length
       ? `${MM.fmt.plural(list.length, 'nouveauté')} · sorties depuis moins de
-         ${MM.fmt.int(news.months)} mois, jouées par plus de
+         ${MM.fmt.int(news.months)} mois, jouées par au moins
          ${MM.fmt.pct(news.min_inclusion, 0)} des decks de vos commandants`
       : '';
     if (!list.length && news.cards.length) {
@@ -238,14 +238,15 @@
     results.innerHTML = `
       ${compact ? '' : MM.legend([
         { icon: 'chart', strong: 'x % :',
-          text: 'part des decks de ce commandant qui jouent la carte, la plus haute parmi vos commandants.' },
+          text: 'part des decks de ce commandant qui jouent la carte ; une carte jouée par deux de vos commandants paraît une fois pour chacun.' },
         { icon: 'plus', strong: 'Ajouter à ma buylist :',
-          text: 'la carte rejoint l\'onglet Buylist, où elle reste jusqu\'à ce que vous la retiriez.' },
+          text: 'pour le deck de ce commandant ; la carte rejoint l\'onglet Buylist, où elle reste jusqu\'à ce que vous la retiriez.' },
       ])}
       <div class="card-grid buylist ${compact ? 'card-grid--sm' : ''}"
            style="margin-top:var(--sp-4)">${list.map((card) => {
-        const decks = card.decks.map((deck) =>
-          `${deck.commander} (${MM.fmt.pct(deck.inclusion_rate, 0)})`).join('\n');
+        // Une vignette par commandant : une carte jouee par deux commandants
+        // revient deux fois, chacune a son propre taux.
+        const index = news.cards.indexOf(card);
         return MM.cardTile({
           ...(newsResolved[card.card_name] || {}),
           card_name: card.card_name,
@@ -254,13 +255,14 @@
           context: null,
           market: !compact,
           commander: false,
-          note: compact ? '' : `<b class="accent">${MM.fmt.pct(card.popularity, 0)}</b>
-            · <span title="${MM.esc(decks)}">${commandersText(card.decks)}</span>`,
+          note: compact ? '' : `<b class="accent">${MM.fmt.pct(card.inclusion_rate, 0)}</b>
+            · <span title="${MM.esc(card.deck_name)}">${MM.esc(card.commander)}</span>`,
           actions: [{
             label: card.pinned ? 'Dans ma buylist' : 'Ajouter à ma buylist',
-            act: 'pin', done: card.pinned,
-            title: card.pinned ? `Retirer ${card.card_name} de votre buylist`
-                               : `Ajouter ${card.card_name} à votre buylist`,
+            act: `pin:${index}`, done: card.pinned,
+            title: card.pinned
+              ? `Retirer ${card.card_name} de votre buylist pour ${card.deck_name}`
+              : `Ajouter ${card.card_name} à votre buylist pour ${card.deck_name}`,
           }],
         });
       }).join('')}</div>`;
@@ -483,19 +485,21 @@
     show(view === 'hidden' ? 'list' : 'hidden'));
 
   results.addEventListener('click', async (event) => {
-    const pin = event.target.closest('[data-act="pin"]');
+    const pin = event.target.closest('[data-act^="pin:"]');
     if (pin) {
-      const card = news && news.cards.find((item) => item.card_name === pin.dataset.card);
+      const card = news && news.cards[Number(pin.dataset.act.slice(4))];
       if (!card) return;
       pin.disabled = true;
       try {
         if (card.pinned) {
           await MM.api.del('/api/v2/buylist/pinned?card_name='
-            + encodeURIComponent(card.card_name));
-          MM.toast.ok(`${card.card_name} est retirée de la buylist.`);
+            + encodeURIComponent(card.card_name)
+            + '&deck_id=' + encodeURIComponent(card.deck_id));
+          MM.toast.ok(`${card.card_name} est retirée de la buylist pour ${card.commander}.`);
         } else {
-          await MM.api.post('/api/v2/buylist/pinned', { card_name: card.card_name });
-          MM.toast.ok(`${card.card_name} est ajoutée à la buylist.`);
+          await MM.api.post('/api/v2/buylist/pinned',
+            { card_name: card.card_name, deck_id: card.deck_id });
+          MM.toast.ok(`${card.card_name} est ajoutée à la buylist pour ${card.commander}.`);
         }
         card.pinned = !card.pinned;
         // La buylist se recalculera a son prochain affichage ; son compte suit
