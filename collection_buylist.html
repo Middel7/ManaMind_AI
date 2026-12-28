@@ -91,8 +91,9 @@
     <!-- Un lien discret plutot que des onglets : la buylist reste l'ecran,
          les cartes masquees ne servent qu'a revenir sur un choix. -->
     <div class="cluster-2">
-      <!-- Le plafond de prix, au gabarit de l'onglet Nouveautes de l'analyse :
-           les memes paliers, pour qu'un budget se regle partout pareil. -->
+      <!-- Le plafond de prix, au gabarit de l'onglet Nouveautes de l'analyse.
+           Le dernier palier est a 2 EUR et non 1 : c'est le petit budget
+           retenu pour les achats de nouveautes. -->
       <div class="cluster-2" id="newsPrice" hidden>
         <span class="filter-label">Prix max</span>
         <div class="chips" id="newsCaps"></div>
@@ -133,7 +134,7 @@
   let newsStale = true;
   let newsLoading = null;
   // Plafond de prix des nouveautes. null = aucun filtre.
-  const CAPS = [null, 20, 10, 5, 1];
+  const CAPS = [null, 20, 10, 5, 2];
   let priceCap = null;
   MM.el('#newsCaps').innerHTML = CAPS.map((cap) => `
     <button class="chip" type="button" data-cap="${cap === null ? '' : cap}"
