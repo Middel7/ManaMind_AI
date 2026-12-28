@@ -91,6 +91,12 @@
     <!-- Un lien discret plutot que des onglets : la buylist reste l'ecran,
          les cartes masquees ne servent qu'a revenir sur un choix. -->
     <div class="cluster-2">
+      <!-- Le plafond de prix, au gabarit de l'onglet Nouveautes de l'analyse :
+           les memes paliers, pour qu'un budget se regle partout pareil. -->
+      <div class="cluster-2" id="newsPrice" hidden>
+        <span class="filter-label">Prix max</span>
+        <div class="chips" id="newsCaps"></div>
+      </div>
       <button class="btn btn--sm" id="compactToggle" aria-pressed="false"
               title="Petites vignettes : nom, commandants et prix, pour voir plus de cartes à la fois"
         >Vue compacte</button>
@@ -126,6 +132,26 @@
   let newsResolved = {};
   let newsStale = true;
   let newsLoading = null;
+  // Plafond de prix des nouveautes. null = aucun filtre.
+  const CAPS = [null, 20, 10, 5, 1];
+  let priceCap = null;
+  MM.el('#newsCaps').innerHTML = CAPS.map((cap) => `
+    <button class="chip" type="button" data-cap="${cap === null ? '' : cap}"
+            aria-pressed="${cap === null}"
+            title="${cap === null ? 'Tous les prix' : `${cap} € et moins`}">
+      ${cap === null ? 'Tous' : `${cap} €`}</button>`).join('');
+
+  /** Une carte sans prix connu ne peut pas etre garantie sous le plafond :
+   *  elle sort de la liste des que l'on en fixe un. */
+  function underCap(card) {
+    if (priceCap == null) return true;
+    const price = (newsResolved[card.card_name] || {}).unit_price;
+    return price != null && price <= priceCap;
+  }
+
+  function newsShown() {
+    return news ? news.cards.filter(underCap) : [];
+  }
 
   // Vue compacte : un reglage d'affichage, retenu par navigateur. Un stockage
   // indisponible laisse simplement la vue normale.
@@ -181,18 +207,25 @@
       newsResolved = await MM.resolveCards(names);
       news = data;
       newsStale = false;
-      MM.el('#countNew').textContent = MM.fmt.int(data.cards.length);
+      MM.el('#countNew').textContent = MM.fmt.int(newsShown().length);
     })().finally(() => { newsLoading = null; });
     return newsLoading;
   }
 
   function renderNews() {
-    const list = news.cards;
+    const list = newsShown();
+    MM.el('#countNew').textContent = MM.fmt.int(list.length);
     MM.el('#summary').innerHTML = list.length
       ? `${MM.fmt.plural(list.length, 'nouveauté')} · sorties depuis moins de
          ${MM.fmt.int(news.months)} mois, jouées par plus de
          ${MM.fmt.pct(news.min_inclusion, 0)} des decks de vos commandants`
       : '';
+    if (!list.length && news.cards.length) {
+      results.innerHTML = MM.empty({
+        icon: 'coin', title: `Aucune nouveauté à ${priceCap} € ou moins`,
+        text: 'Relevez le plafond de prix pour en voir davantage.' });
+      return;
+    }
     if (!list.length) {
       results.innerHTML = MM.empty(news.decks_analyzed ? {
         icon: 'check', title: 'Aucune nouveauté à découvrir',
@@ -346,6 +379,7 @@
     // L'export et les cartes masquees ne concernent que la buylist.
     MM.el('#exportTxt').hidden = view === 'new';
     MM.el('#hiddenToggle').hidden = view === 'new';
+    MM.el('#newsPrice').hidden = view !== 'new';
     if (view === 'new') {
       if (newsStale || !news) {
         results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
@@ -433,6 +467,15 @@
   }
 
   MM.el('#exportTxt').addEventListener('click', exportTxt);
+
+  MM.el('#newsCaps').addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-cap]');
+    if (!chip) return;
+    priceCap = chip.dataset.cap ? Number(chip.dataset.cap) : null;
+    MM.els('[data-cap]', MM.el('#newsCaps')).forEach((other) =>
+      other.setAttribute('aria-pressed', String(other === chip)));
+    if (view === 'new' && news && !newsStale) renderNews();
+  });
   applyCompact();
 
   MM.el('#hiddenToggle').addEventListener('click', () =>
