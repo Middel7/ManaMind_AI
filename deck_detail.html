@@ -17,6 +17,14 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
+  /* Le titre se renomme d'un double-clic : le curseur texte l'annonce, et le
+     champ qui le remplace garde sa voix pour que la ligne ne saute pas. */
+  .deck-title[data-rename] { cursor: text; }
+  .deck-title__input {
+    font-family: var(--font-display);
+    font-size: var(--text-2xl);
+    max-width: 640px;
+  }
 
   .type-group { margin-bottom: var(--sp-6); }
   .type-group__head {
@@ -120,7 +128,8 @@
         ${(() => { const sur = MM.deckEyebrow(MM.leadFirst(deck), deck.name)
                      || (deck.commander ? '' : 'Deck');
                    return sur ? `<p class="eyebrow">${MM.esc(sur)}</p>` : ''; })()}
-        <h2 class="hero__title">${MM.esc(deck.name)}</h2>
+        <h2 class="hero__title deck-title" data-rename
+            title="Double-cliquez pour renommer ce deck">${MM.esc(deck.name)}</h2>
         <div class="hero__stats">
           <span class="hero__stat"><b>${MM.fmt.int(deck.card_count)}</b>
             <span class="muted small">cartes</span></span>
@@ -935,6 +944,48 @@
 
   // Le bandeau se redessine seul (renommage, courbe de reference) : l'ecoute
   // reste sur son conteneur, qui ne change pas.
+  // Double-clic sur le titre : il devient un champ. Entree ou la sortie du
+  // champ enregistrent, Echap annule. Meme geste que sur la page des decks.
+  MM.el('#hero').addEventListener('dblclick', (event) => {
+    const title = event.target.closest('.deck-title[data-rename]');
+    if (!title) return;
+    event.preventDefault();
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'input deck-title__input';
+    input.maxLength = 120;
+    input.value = deck.name;
+    input.setAttribute('aria-label', 'Nom du deck');
+
+    let settled = false;
+    async function commit() {
+      if (settled) return;
+      settled = true;
+      const name = input.value.trim();
+      if (!name || name === deck.name) return renderHero();
+      input.disabled = true;
+      try {
+        await MM.api.post(`/api/deck-rename/${encodeURIComponent(deckId)}`, { name });
+        deck.name = name;
+        document.title = `ManaMind — ${name}`;
+        const field = MM.el('#deckName');
+        if (field) field.value = name;
+        MM.toast.ok(`Deck renommé « ${name} ».`);
+      } catch (err) {
+        MM.toast.error(err.message);
+      }
+      renderHero();
+    }
+    input.addEventListener('keydown', (key) => {
+      if (key.key === 'Enter') { key.preventDefault(); commit(); }
+      else if (key.key === 'Escape') { settled = true; renderHero(); }
+    });
+    input.addEventListener('blur', commit);
+    title.replaceWith(input);
+    input.focus();
+    input.select();
+  });
+
   MM.el('#hero').addEventListener('click', (event) => {
     if (event.target.closest('#bracketStat')) openBracketDialog();
     if (event.target.closest('#gameChangerStat')) openGameChangers();
