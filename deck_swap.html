@@ -17,6 +17,9 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
+  /* Les menus portent une etiquette au-dessus d'eux : centre, le bouton
+     flottait a mi-hauteur de l'etiquette au lieu de s'aligner sur eux. */
+  #launch { align-self: flex-end; }
   /* Meme boite que « Decks a construire » : la carte du commandant en entier,
      un titre, un bouton. */
   .cmd-card {
@@ -87,7 +90,10 @@
         <option value="1">Mono-couleur</option>
       </select>
     </div>
+    <button class="btn btn--primary" type="button" id="launch" disabled
+            title="Choisissez d'abord un deck">Lancer la recherche</button>
   </div>
+  <p class="xs dim" id="sortHint"></p>
 
   <div id="summary"></div>
   <div id="results"></div>
@@ -128,6 +134,10 @@
     checks: [
       { strong: 'La valeur conservée :',
         text: 'le prix des cartes de votre deck que le nouveau commandant garderait.' },
+      { strong: 'L’affinité réelle :',
+        text: 'la même valeur, chaque carte comptée au prorata de sa présence dans les '
+            + 'decks du candidat : une carte jouée dans 80 % de ses decks pèse 80 % de '
+            + 'son prix, une carte jouée dans 15 % n’en pèse que 15 %.' },
       { strong: 'L’identité de couleur :',
         text: 'une carte hors des couleurs du candidat est perdue d’office. Le filtre '
             + '« couleurs max » resserre la recherche.' },
@@ -140,27 +150,50 @@
         + 'plan de partie.',
   });
 
+  // Choisir un deck ou un reglage ne lance plus rien : l'analyse est longue,
+  // et on veut pouvoir tout regler avant de la demander.
+  const launch = MM.el('#launch');
+  const SORT_HINTS = {
+    value: 'Valeur conservée : le prix des cartes de votre deck que le candidat garderait '
+      + '(jouées dans au moins 10 % de ses decks).',
+    affinity: 'Affinité réelle : chaque carte gardée compte au prorata de sa présence '
+      + 'dans les decks du candidat. Favorise les commandants qui jouent vraiment vos cartes.',
+  };
+  function showHint() { MM.el('#sortHint').textContent = SORT_HINTS[state.sort]; }
+  showHint();
+
+  function ready() {
+    launch.disabled = !state.deck;
+    launch.title = state.deck
+      ? `Chercher d'autres commandants pour ${state.deck.name}`
+      : 'Choisissez d’abord un deck';
+  }
+
   const decks = await MM.deckPicker(MM.el('#deckPicker'), (deck) => {
     state.deck = deck;
     starter.innerHTML = '';
-    load();
+    ready();
   }, { label: 'Deck de départ', autoSelect: false });
+
+  launch.addEventListener('click', load);
 
   if (!state.deck && decks.length) {
     starter.innerHTML = MM.deckStrip(decks, {
-      text: 'Un clic lance la recherche de commandants pour ce deck.' });
+      text: 'Un clic choisit ce deck ; réglez le classement et les couleurs, '
+        + 'puis lancez la recherche.' });
     MM.bindDeckStrip(starter, (deckId) => MM.pickDeck(MM.el('#deckPicker'), deckId));
   }
 
   MM.el('#sortMode').addEventListener('change', (event) => {
-    state.sort = event.target.value; load();
+    state.sort = event.target.value; showHint();
   });
   MM.el('#maxColors').addEventListener('change', (event) => {
-    state.maxColors = Number(event.target.value); load();
+    state.maxColors = Number(event.target.value);
   });
 
   async function load() {
     if (!state.deck) return;
+    launch.disabled = true;
     results.innerHTML = `<div class="stack">${Array.from({ length: 4 }, () =>
       '<div class="skeleton" style="height:190px"></div>').join('')}</div>`;
 
@@ -181,6 +214,7 @@
         icon: 'warning', title: 'Analyse impossible', text: err.message });
       MM.el('#summary').innerHTML = '';
     }
+    ready();
   }
 
   function render(data) {
