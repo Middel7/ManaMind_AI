@@ -75,6 +75,17 @@
     </p>
   </div>
 
+  <!-- Les nouveautes ont leur onglet : elles ne manquent a aucun deck selon
+       l'analyse, mais les decks du meme commandant les adoptent deja. -->
+  <div class="view-tabs" role="tablist" aria-label="Vues de la buylist">
+    <button class="view-tab" role="tab" type="button" data-view="list" aria-selected="true"
+            title="Les cartes qui manquent à vos decks">
+      Buylist <span class="view-tab__count" id="countList">…</span></button>
+    <button class="view-tab" role="tab" type="button" data-view="new" aria-selected="false"
+            title="Les cartes sorties depuis moins de six mois que jouent déjà les decks de vos commandants">
+      Nouveautés <span class="view-tab__count" id="countNew">…</span></button>
+  </div>
+
   <div class="toolbar">
     <p class="small muted" id="summary"></p>
     <!-- Un lien discret plutot que des onglets : la buylist reste l'ecran,
@@ -110,6 +121,11 @@
   let stale = true;
   let view = 'list';
   let decksAnalyzed = 0;
+  // Nouveautes : calculees a part, une fois, puis au retour apres un reglage.
+  let news = null;
+  let newsResolved = {};
+  let newsStale = true;
+  let newsLoading = null;
 
   // Vue compacte : un reglage d'affichage, retenu par navigateur. Un stockage
   // indisponible laisse simplement la vue normale.
@@ -132,22 +148,88 @@
     MM.el('#hiddenCount').textContent = MM.fmt.int(hidden.length);
   }
 
+  /** Calcule la buylist, sans rien afficher : l'onglet Nouveautes la
+   *  recalcule en arriere-plan pour tenir son compte a jour. */
   async function loadList() {
-    results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
-    MM.el('#summary').textContent = '';
     const data = await MM.api.get('/api/v2/buylist');
     cards = data.cards;
     decksAnalyzed = data.decks_analyzed;
+    MM.el('#countList').textContent = MM.fmt.int(data.cards.length);
     MM.el('#decksCount').textContent =
       `${MM.fmt.int(data.decks_analyzed)}/${MM.fmt.int(data.decks_total)}`;
     resolved = await MM.resolveCards(cards.map((card) => card.card_name));
     stale = false;
   }
 
-  /** Recalcule et affiche la liste, apres un reglage qui la change. */
+  /** Recalcule et affiche la vue courante, apres un reglage qui la change.
+   *  Les nouveautes dependent des memes decks : elles se recalculent aussi. */
   async function refreshList() {
     stale = true;
+    newsStale = true;
+    if (view === 'new') { await show('new'); return; }
     await show('list');
+    loadNews().catch(() => {});
+  }
+
+  /** Charge les nouveautes ; un appel en cours est partage plutot que double. */
+  function loadNews() {
+    if (!newsStale && news) return Promise.resolve();
+    if (newsLoading) return newsLoading;
+    newsLoading = (async () => {
+      const data = await MM.api.get('/api/v2/buylist/new');
+      const names = data.cards.map((card) => card.card_name);
+      newsResolved = await MM.resolveCards(names);
+      news = data;
+      newsStale = false;
+      MM.el('#countNew').textContent = MM.fmt.int(data.cards.length);
+    })().finally(() => { newsLoading = null; });
+    return newsLoading;
+  }
+
+  function renderNews() {
+    const list = news.cards;
+    MM.el('#summary').innerHTML = list.length
+      ? `${MM.fmt.plural(list.length, 'nouveauté')} · sorties depuis moins de
+         ${MM.fmt.int(news.months)} mois, jouées par plus de
+         ${MM.fmt.pct(news.min_inclusion, 0)} des decks de vos commandants`
+      : '';
+    if (!list.length) {
+      results.innerHTML = MM.empty(news.decks_analyzed ? {
+        icon: 'check', title: 'Aucune nouveauté à découvrir',
+        text: 'Les cartes récentes que jouent vos commandants sont déjà dans leur deck.' } : {
+        icon: 'decks', title: 'Aucun deck analysé',
+        text: 'Choisissez dans « Decks analysés » les decks dont les nouveautés vous intéressent.' });
+      return;
+    }
+    results.innerHTML = `
+      ${compact ? '' : MM.legend([
+        { icon: 'chart', strong: 'x % :',
+          text: 'part des decks de ce commandant qui jouent la carte, la plus haute parmi vos commandants.' },
+        { icon: 'plus', strong: 'Ajouter à ma buylist :',
+          text: 'la carte rejoint l\'onglet Buylist, où elle reste jusqu\'à ce que vous la retiriez.' },
+      ])}
+      <div class="card-grid buylist ${compact ? 'card-grid--sm' : ''}"
+           style="margin-top:var(--sp-4)">${list.map((card) => {
+        const decks = card.decks.map((deck) =>
+          `${deck.commander} (${MM.fmt.pct(deck.inclusion_rate, 0)})`).join('\n');
+        return MM.cardTile({
+          ...(newsResolved[card.card_name] || {}),
+          card_name: card.card_name,
+          owned: card.owned,
+        }, {
+          context: null,
+          market: !compact,
+          commander: false,
+          note: compact ? '' : `<b class="accent">${MM.fmt.pct(card.popularity, 0)}</b>
+            · <span title="${MM.esc(decks)}">${commandersText(card.decks)}</span>`,
+          actions: [{
+            label: card.pinned ? 'Dans ma buylist' : 'Ajouter à ma buylist',
+            act: 'pin', done: card.pinned,
+            title: card.pinned ? `Retirer ${card.card_name} de votre buylist`
+                               : `Ajouter ${card.card_name} à votre buylist`,
+          }],
+        });
+      }).join('')}</div>`;
   }
 
   function renderSummary() {
@@ -259,12 +341,35 @@
 
   async function show(next) {
     view = next;
+    MM.els('.view-tab').forEach((tab) => tab.setAttribute('aria-selected',
+      String(tab.dataset.view === (view === 'new' ? 'new' : 'list'))));
+    // L'export et les cartes masquees ne concernent que la buylist.
+    MM.el('#exportTxt').hidden = view === 'new';
+    MM.el('#hiddenToggle').hidden = view === 'new';
+    if (view === 'new') {
+      if (newsStale || !news) {
+        results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
+        MM.el('#summary').textContent = '';
+        try {
+          await loadNews();
+        } catch (err) {
+          if (view === 'new') results.innerHTML = MM.empty({
+            icon: 'warning', title: 'Calcul impossible', text: err.message });
+          return;
+        }
+      }
+      // Un changement d'onglet pendant le calcul l'emporte.
+      if (view === 'new') renderNews();
+      return;
+    }
     const toggle = MM.el('#hiddenToggle');
     toggle.setAttribute('aria-pressed', String(view === 'hidden'));
     MM.el('#hiddenLabel').textContent =
       view === 'hidden' ? 'Retour à la buylist' : 'Cartes masquées';
     if (view === 'hidden') { renderHidden(); return; }
     if (stale) {
+      results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
+      MM.el('#summary').textContent = '';
       try {
         await loadList();
       } catch (err) {
@@ -276,6 +381,11 @@
     if (view === 'list') renderList();
   }
 
+  MM.els('.view-tab').forEach((tab) => tab.addEventListener('click', () => {
+    if (tab.getAttribute('aria-selected') === 'true' && view !== 'hidden') return;
+    show(tab.dataset.view);
+  }));
+
   function applyCompact() {
     MM.el('#compactToggle').setAttribute('aria-pressed', String(compact));
   }
@@ -285,6 +395,7 @@
     try { localStorage.setItem(COMPACT_KEY, compact ? '1' : '0'); } catch {}
     applyCompact();
     if (view === 'list' && !stale) renderList();
+    if (view === 'new' && news && !newsStale) renderNews();
   });
 
   /**
@@ -328,6 +439,33 @@
     show(view === 'hidden' ? 'list' : 'hidden'));
 
   results.addEventListener('click', async (event) => {
+    const pin = event.target.closest('[data-act="pin"]');
+    if (pin) {
+      const card = news && news.cards.find((item) => item.card_name === pin.dataset.card);
+      if (!card) return;
+      pin.disabled = true;
+      try {
+        if (card.pinned) {
+          await MM.api.del('/api/v2/buylist/pinned?card_name='
+            + encodeURIComponent(card.card_name));
+          MM.toast.ok(`${card.card_name} est retirée de la buylist.`);
+        } else {
+          await MM.api.post('/api/v2/buylist/pinned', { card_name: card.card_name });
+          MM.toast.ok(`${card.card_name} est ajoutée à la buylist.`);
+        }
+        card.pinned = !card.pinned;
+        // La buylist se recalculera a son prochain affichage ; son compte suit
+        // des maintenant.
+        stale = true;
+        loadList().catch(() => {});
+        renderNews();
+      } catch (err) {
+        MM.toast.error(err.message);
+        pin.disabled = false;
+      }
+      return;
+    }
+
     const hide = event.target.closest('[data-act="hide"]');
     if (hide) {
       const card = cards.find((item) => item.card_name === hide.dataset.card);
@@ -497,6 +635,8 @@
 
   await loadHidden();
   await show('list');
+  // Le compte de l'onglet Nouveautes, sans attendre qu'on l'ouvre.
+  loadNews().catch(() => { MM.el('#countNew').textContent = '—'; });
 })();
 </script>
 </body>

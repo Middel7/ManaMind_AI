@@ -665,6 +665,16 @@ def api_buylist(request: Request, top: int = 100) -> Response:
     return _json_response(compute_buylist(user["id"], max(1, min(top, 200))))
 
 
+@router.get("/api/v2/buylist/new")
+def api_buylist_new(request: Request) -> Response:
+    """Les nouveautés (première impression de moins de six mois) jouées par
+    les commandants des decks analysés, absentes de leur deck, de la plus
+    jouée à la moins jouée."""
+    from manamind.buylist import compute_new_cards
+
+    return _json_response(compute_new_cards(_user(request)["id"]))
+
+
 @router.get("/api/v2/buylist/hidden")
 def api_buylist_hidden(request: Request) -> Response:
     """Cartes que l'utilisateur ne veut plus voir recommandées."""
