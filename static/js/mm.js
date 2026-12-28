@@ -2306,7 +2306,7 @@
       // Un deck plus cher n'est ni meilleur ni pire : l'ecart se donne sans
       // jugement, d'ou l'absence de couleur.
       const gap = delta === null ? ''
-        : `<span class="curve-avg__delta">(${delta >= 0 ? '+' : '−'}${MM.fmt.dec(Math.abs(delta))})</span>`;
+        : `<span class="curve-avg__delta">${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta)))}</span>`;
       const title = ref
         ? `Coût de mana moyen des sorts du deck, hors terrains et commandant, `
           + `comparé à ${MM.fmt.dec(ref.avg_mana_value)} pour ${MM.fmt.int(ref.decks)} `
@@ -2319,7 +2319,7 @@
         ${ref ? `<span class="curve-avg__ref">
           <i class="curve-avg__key" aria-hidden="true"></i>
           vs <b>${MM.fmt.dec(ref.avg_mana_value)}</b>
-          <span class="dim">des decks ${esc(ref.commander)}</span></span> ${gap}` : ''}
+          <span class="dim">des decks ${esc(ref.commander)}</span></span>, ${gap}` : ''}
       </div>`;
     },
 
@@ -2381,8 +2381,8 @@
           <span class="mana-count"><span class="strong">${MM.fmt.dec(average)}</span></span>
           ${ref ? `<span class="xs dim">
             <i class="curve-avg__key" aria-hidden="true"></i>
-            vs ${MM.fmt.dec(ref.avg_mana_value)} pour ce commandant
-            (${delta >= 0 ? '+' : '−'}${MM.fmt.dec(Math.abs(delta))})</span>` : ''}
+            vs ${MM.fmt.dec(ref.avg_mana_value)} pour ce commandant,
+            ${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta)))}</span>` : ''}
         </div>`;
     },
 
@@ -2395,8 +2395,15 @@
       return `<span class="xs dim"
         title="Moyenne estimée : sur les 100 cartes d’un deck, ce qui n’est pas un sort est un terrain">
         <i class="curve-avg__key" aria-hidden="true"></i>
-        vs ${MM.fmt.dec(reference.lands, 1)} pour ce commandant
-        (${delta >= 0 ? '+' : '−'}${MM.fmt.dec(Math.abs(delta), 1)})</span>`;
+        vs ${MM.fmt.dec(reference.lands, 1)} pour ce commandant,
+        ${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta), 1))}</span>`;
+    },
+
+    /** L'ecart a la moyenne dit en toutes lettres : un « (+2,3) » se lisait
+     *  comme une addition a la moyenne, pas comme une difference. */
+    gap(delta, shown) {
+      if (shown === MM.fmt.dec(0) || shown === MM.fmt.dec(0, 1)) return 'soit autant';
+      return `soit ${shown} de ${delta > 0 ? 'plus' : 'moins'}`;
     },
 
     /** Symboles exiges, sources et terrains — la lecture des couleurs.
