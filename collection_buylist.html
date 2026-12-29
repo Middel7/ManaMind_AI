@@ -111,12 +111,12 @@
     <!-- Un lien discret plutot que des onglets : la buylist reste l'ecran,
          les cartes masquees ne servent qu'a revenir sur un choix. -->
     <div class="cluster-2">
-      <!-- Le plafond de prix, au gabarit de l'onglet Nouveautes de l'analyse.
-           Le dernier palier est a 2 EUR et non 1 : c'est le petit budget
-           retenu pour les achats de nouveautes. -->
-      <div class="cluster-2" id="newsPrice" hidden>
-        <span class="filter-label">Prix max</span>
-        <div class="chips" id="newsCaps"></div>
+      <!-- Des tranches de prix plutot qu'un plafond : on cherche ce qui se
+           paie dans un budget donne, sans revoir les cartes moins cheres deja
+           parcourues dans la tranche du dessous. -->
+      <div class="cluster-2" id="priceGroup">
+        <span class="filter-label">Prix</span>
+        <div class="chips" id="priceBands"></div>
       </div>
       <button class="btn btn--sm" id="groupToggle" aria-pressed="false"
               title="Ranger les cartes sous chaque deck qui les réclame, de A à Z"
@@ -156,25 +156,38 @@
   let newsResolved = {};
   let newsStale = true;
   let newsLoading = null;
-  // Plafond de prix des nouveautes. null = aucun filtre.
-  const CAPS = [null, 20, 10, 5, 2];
-  let priceCap = null;
-  MM.el('#newsCaps').innerHTML = CAPS.map((cap) => `
-    <button class="chip" type="button" data-cap="${cap === null ? '' : cap}"
-            aria-pressed="${cap === null}"
-            title="${cap === null ? 'Tous les prix' : `${cap} € et moins`}">
-      ${cap === null ? 'Tous' : `${cap} €`}</button>`).join('');
+  // Tranches de prix, communes aux deux onglets : chacune va de son bas
+  // (exclu) a son haut (inclus), la premiere part de zero. null = tous prix.
+  const BANDS = [
+    null,
+    { lo: 0, hi: 2, label: '0 – 2 €', title: '2 € et moins' },
+    { lo: 2, hi: 5, label: '2 – 5 €', title: 'Plus de 2 €, jusqu\'à 5 €' },
+    { lo: 5, hi: 10, label: '5 – 10 €', title: 'Plus de 5 €, jusqu\'à 10 €' },
+    { lo: 10, hi: 20, label: '10 – 20 €', title: 'Plus de 10 €, jusqu\'à 20 €' },
+    { lo: 20, hi: Infinity, label: '20 € et plus', title: 'Plus de 20 €' },
+  ];
+  let band = null;
+  MM.el('#priceBands').innerHTML = BANDS.map((entry, index) => `
+    <button class="chip" type="button" data-band="${index}"
+            aria-pressed="${entry === null}"
+            title="${entry === null ? 'Tous les prix' : entry.title}">
+      ${entry === null ? 'Tous' : entry.label}</button>`).join('');
 
-  /** Une carte sans prix connu ne peut pas etre garantie sous le plafond :
-   *  elle sort de la liste des que l'on en fixe un. */
-  function underCap(card) {
-    if (priceCap == null) return true;
-    const price = (newsResolved[card.card_name] || {}).unit_price;
-    return price != null && price <= priceCap;
+  /** Une carte sans prix connu ne peut pas etre rangee dans une tranche :
+   *  elle sort de la liste des que l'on en choisit une. */
+  function inBand(price) {
+    if (band == null) return true;
+    if (price == null) return false;
+    return (band.lo === 0 ? price >= 0 : price > band.lo) && price <= band.hi;
   }
 
   function newsShown() {
-    return news ? news.cards.filter(underCap) : [];
+    return news ? news.cards.filter((card) =>
+      inBand((newsResolved[card.card_name] || {}).unit_price)) : [];
+  }
+
+  function listShown() {
+    return cards.filter((card) => inBand((resolved[card.card_name] || {}).unit_price));
   }
 
   // Vue compacte : un reglage d'affichage, retenu par navigateur. Un stockage
@@ -266,10 +279,10 @@
     const data = await MM.api.get('/api/v2/buylist');
     cards = data.cards;
     decksAnalyzed = data.decks_analyzed;
-    MM.el('#countList').textContent = MM.fmt.int(data.cards.length);
     MM.el('#decksCount').textContent =
       `${MM.fmt.int(data.decks_analyzed)}/${MM.fmt.int(data.decks_total)}`;
     resolved = await MM.resolveCards(cards.map((card) => card.card_name));
+    MM.el('#countList').textContent = MM.fmt.int(listShown().length);
     stale = false;
   }
 
@@ -308,8 +321,8 @@
       : '';
     if (!list.length && news.cards.length) {
       results.innerHTML = MM.empty({
-        icon: 'coin', title: `Aucune nouveauté à ${priceCap} € ou moins`,
-        text: 'Relevez le plafond de prix pour en voir davantage.' });
+        icon: 'coin', title: 'Aucune nouveauté dans cette tranche de prix',
+        text: 'Choisissez une autre tranche de prix pour en voir davantage.' });
       return;
     }
     if (!list.length) {
@@ -354,6 +367,7 @@
   }
 
   function renderSummary() {
+    const cards = listShown();
     if (!cards.length) { MM.el('#summary').textContent = ''; return; }
     // Cout estime au prix de reference du site : la tendance de l'edition la
     // moins chere, multipliee par le nombre d'exemplaires a acheter.
@@ -383,6 +397,14 @@
           + 'ou libres dans votre collection.' });
       return;
     }
+    const shown = listShown();
+    MM.el('#countList').textContent = MM.fmt.int(shown.length);
+    if (!shown.length) {
+      results.innerHTML = MM.empty({
+        icon: 'coin', title: 'Aucune carte dans cette tranche de prix',
+        text: 'Choisissez une autre tranche de prix pour en voir davantage.' });
+      return;
+    }
     // La legende explique « × n » et « x % », que la vue compacte n'affiche
     // pas : elle n'y occuperait que de la hauteur.
     results.innerHTML = `
@@ -396,7 +418,7 @@
         ...(cards.some((card) => card.pinned) ? [{ icon: 'plus', strong: 'Ajoutée :',
           text: 'carte ajoutée à la main ; elle reste en tête de liste jusqu\'à ce que vous la retiriez.' }] : []),
       ])}
-      ${cardsGrid(cards, (card) => card.decks, (card) => {
+      ${cardsGrid(shown, (card) => card.decks, (card) => {
         const decks = card.decks.map((deck) =>
           `${deck.commander} (${MM.fmt.pct(deck.inclusion_rate, 0)})`).join('\n');
         // Une carte ajoutee a la main que l'analyse ne reclame pas n'a ni
@@ -467,7 +489,7 @@
     MM.el('#exportTxt').hidden = view === 'new';
     MM.el('#hiddenToggle').hidden = view === 'new';
     MM.el('#groupToggle').hidden = view === 'hidden';
-    MM.el('#newsPrice').hidden = view !== 'new';
+    MM.el('#priceGroup').hidden = view === 'hidden';
     if (view === 'new') {
       if (newsStale || !news) {
         results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
@@ -575,12 +597,16 @@
     else folded.add(group.dataset.group);
   }, true);
 
-  MM.el('#newsCaps').addEventListener('click', (event) => {
-    const chip = event.target.closest('[data-cap]');
+  MM.el('#priceBands').addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-band]');
     if (!chip) return;
-    priceCap = chip.dataset.cap ? Number(chip.dataset.cap) : null;
-    MM.els('[data-cap]', MM.el('#newsCaps')).forEach((other) =>
+    band = BANDS[Number(chip.dataset.band)];
+    MM.els('[data-band]', MM.el('#priceBands')).forEach((other) =>
       other.setAttribute('aria-pressed', String(other === chip)));
+    // Les deux onglets comptent dans la tranche choisie, l'autre aussi.
+    if (!stale) MM.el('#countList').textContent = MM.fmt.int(listShown().length);
+    if (news && !newsStale) MM.el('#countNew').textContent = MM.fmt.int(newsShown().length);
+    if (view === 'list' && !stale) renderList();
     if (view === 'new' && news && !newsStale) renderNews();
   });
   applyCompact();
