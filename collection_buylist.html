@@ -49,6 +49,26 @@
   .buylist-decks { max-height: 50vh; overflow-y: auto; }
   .buylist-decks .switch { width: 100%; min-width: 0; }
 
+  /* Groupes par deck : un en-tete cliquable replie le groupe, pour ne
+     parcourir que le deck que l'on complete. */
+  .buylist-group { margin-top: var(--sp-5); }
+  .buylist-group > summary {
+    display: flex; align-items: center; gap: var(--sp-2);
+    padding-block: var(--sp-2);
+    border-bottom: 1px solid var(--line);
+    cursor: pointer; list-style: none;
+  }
+  .buylist-group > summary::-webkit-details-marker { display: none; }
+  /* Le chevron tourne d'un quart de tour quand le groupe est ouvert : seul
+     signe, sans texte, que l'en-tete se replie. */
+  .buylist-group__chevron {
+    display: inline-flex; width: 16px; height: 16px; color: var(--text-2);
+    transition: transform var(--dur-fast) var(--ease);
+  }
+  .buylist-group__chevron svg { width: 100%; height: 100%; }
+  .buylist-group[open] .buylist-group__chevron { transform: rotate(90deg); }
+  .buylist-group > .card-grid { margin-top: var(--sp-4); }
+
 </style>
 </head>
 <body>
@@ -98,6 +118,9 @@
         <span class="filter-label">Prix max</span>
         <div class="chips" id="newsCaps"></div>
       </div>
+      <button class="btn btn--sm" id="groupToggle" aria-pressed="false"
+              title="Ranger les cartes sous chaque deck qui les réclame, de A à Z"
+        >Grouper par deck</button>
       <button class="btn btn--sm" id="compactToggle" aria-pressed="false"
               title="Petites vignettes : nom, commandants et prix, pour voir plus de cartes à la fois"
         >Vue compacte</button>
@@ -159,6 +182,50 @@
   const COMPACT_KEY = 'mm_buylist_compact';
   let compact = false;
   try { compact = localStorage.getItem(COMPACT_KEY) === '1'; } catch {}
+
+  // Regroupement par deck, retenu comme la vue compacte, et commun aux deux
+  // onglets. Les groupes replies le restent jusqu'au rechargement.
+  const GROUP_KEY = 'mm_buylist_group';
+  let grouped = false;
+  try { grouped = localStorage.getItem(GROUP_KEY) === '1'; } catch {}
+  const folded = new Set();
+
+  /**
+   * Les vignettes, en une grille ou rangees par deck. `decksOf` donne les
+   * decks d'une carte : elle parait sous chacun. Une carte sans deck (ajoutee
+   * a la main) ouvre la liste, dans son propre groupe.
+   */
+  function cardsGrid(list, decksOf, tileOf) {
+    const cls = `card-grid buylist ${compact ? 'card-grid--sm' : ''}`;
+    if (!grouped) {
+      return `<div class="${cls}" style="margin-top:var(--sp-4)">${list.map(tileOf).join('')}</div>`;
+    }
+    const groups = new Map();
+    const loose = [];
+    list.forEach((card) => {
+      const decks = decksOf(card);
+      if (!decks.length) loose.push(card);
+      decks.forEach((deck) => {
+        if (!groups.has(deck.deck_id)) groups.set(deck.deck_id, { deck, cards: [] });
+        groups.get(deck.deck_id).cards.push(card);
+      });
+    });
+    const ordered = [...groups.values()].sort((a, b) =>
+      (a.deck.name || '').localeCompare(b.deck.name || '', 'fr'));
+    if (loose.length) ordered.unshift({
+      deck: { deck_id: '_loose', name: 'Ajoutées à la main' }, cards: loose });
+    return ordered.map(({ deck, cards: inGroup }) => `
+      <details class="buylist-group" data-group="${MM.esc(deck.deck_id)}"
+               ${folded.has(deck.deck_id) ? '' : 'open'}>
+        <summary>
+          <span class="buylist-group__chevron" aria-hidden="true">${MM.icons.chevron}</span>
+          <span class="h3">${MM.esc(deck.name)}</span>
+          ${deck.commander && !(deck.name || '').includes(deck.commander)
+            ? `<span class="small dim truncate">${MM.esc(deck.commander)}</span>` : ''}
+        </summary>
+        <div class="${cls}">${inGroup.map(tileOf).join('')}</div>
+      </details>`).join('');
+  }
 
   /** Les commandants concernes, en entier : trois au plus, puis le compte. */
   function commandersText(decks) {
@@ -242,8 +309,8 @@
         { icon: 'plus', strong: 'Ajouter à ma buylist :',
           text: 'pour le deck de ce commandant ; la carte rejoint l\'onglet Buylist, où elle reste jusqu\'à ce que vous la retiriez.' },
       ])}
-      <div class="card-grid buylist ${compact ? 'card-grid--sm' : ''}"
-           style="margin-top:var(--sp-4)">${list.map((card) => {
+      ${cardsGrid(list, (card) => [{ deck_id: card.deck_id, name: card.deck_name,
+                                     commander: card.commander }], (card) => {
         // Une vignette par commandant : une carte jouee par deux commandants
         // revient deux fois, chacune a son propre taux.
         const index = news.cards.indexOf(card);
@@ -265,7 +332,7 @@
               : `Ajouter ${card.card_name} à votre buylist pour ${card.deck_name}`,
           }],
         });
-      }).join('')}</div>`;
+      })}`;
   }
 
   function renderSummary() {
@@ -311,8 +378,7 @@
         ...(cards.some((card) => card.pinned) ? [{ icon: 'plus', strong: 'Ajoutée :',
           text: 'carte ajoutée à la main ; elle reste en tête de liste jusqu\'à ce que vous la retiriez.' }] : []),
       ])}
-      <div class="card-grid buylist ${compact ? 'card-grid--sm' : ''}"
-           style="margin-top:var(--sp-4)">${cards.map((card) => {
+      ${cardsGrid(cards, (card) => card.decks, (card) => {
         const decks = card.decks.map((deck) =>
           `${deck.commander} (${MM.fmt.pct(deck.inclusion_rate, 0)})`).join('\n');
         // Une carte ajoutee a la main que l'analyse ne reclame pas n'a ni
@@ -350,7 +416,7 @@
               + card.decks.map((deck) => deck.commander).join(', '),
           }],
         });
-      }).join('')}</div>`;
+      })}`;
   }
 
   function renderHidden() {
@@ -382,6 +448,7 @@
     // L'export et les cartes masquees ne concernent que la buylist.
     MM.el('#exportTxt').hidden = view === 'new';
     MM.el('#hiddenToggle').hidden = view === 'new';
+    MM.el('#groupToggle').hidden = view === 'hidden';
     MM.el('#newsPrice').hidden = view !== 'new';
     if (view === 'new') {
       if (newsStale || !news) {
@@ -471,6 +538,25 @@
 
   MM.el('#exportTxt').addEventListener('click', exportTxt);
 
+  function applyGroup() {
+    MM.el('#groupToggle').setAttribute('aria-pressed', String(grouped));
+  }
+  MM.el('#groupToggle').addEventListener('click', () => {
+    grouped = !grouped;
+    try { localStorage.setItem(GROUP_KEY, grouped ? '1' : '0'); } catch {}
+    applyGroup();
+    if (view === 'list' && !stale) renderList();
+    if (view === 'new' && news && !newsStale) renderNews();
+  });
+  applyGroup();
+  // Un groupe replie le reste quand la grille se redessine.
+  results.addEventListener('toggle', (event) => {
+    const group = event.target.closest && event.target.closest('[data-group]');
+    if (!group) return;
+    if (group.open) folded.delete(group.dataset.group);
+    else folded.add(group.dataset.group);
+  }, true);
+
   MM.el('#newsCaps').addEventListener('click', (event) => {
     const chip = event.target.closest('[data-cap]');
     if (!chip) return;
@@ -528,7 +614,9 @@
         // commandant n'apparaitra qu'au prochain calcul, pour ne pas faire
         // sauter la grille a chaque clic.
         cards = cards.filter((item) => item !== card);
-        hide.closest('.mtg-card').remove();
+        // Groupee par deck, la carte parait sous chacun : la grille entiere
+        // se redessine, dans le meme ordre.
+        if (grouped) renderList(); else hide.closest('.mtg-card').remove();
         renderSummary();
         stale = true;
         await loadHidden();
