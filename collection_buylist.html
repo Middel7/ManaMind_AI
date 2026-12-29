@@ -190,6 +190,23 @@
   try { grouped = localStorage.getItem(GROUP_KEY) === '1'; } catch {}
   const folded = new Set();
 
+  // Les cartes des commandants, en tete de leur groupe : on y relit leurs
+  // effets avant de choisir quoi acheter. Resolues une fois, a l'ouverture.
+  let commanders = {};
+  const commanderParts = (name) => (name || '').split(/ & | \/ /).filter(Boolean);
+  async function loadCommanders() {
+    const decks = (await MM.api.get('/api/v2/buylist/decks')).decks || [];
+    commanders = await MM.resolveCards(decks.flatMap((deck) => commanderParts(deck.commander)));
+  }
+
+  function commanderTile(name) {
+    return MM.cardTile({ ...(commanders[name] || {}), card_name: name }, {
+      flag: 'Commandant', flagTitle: 'Le commandant du deck, pour relire ses effets',
+      context: null, market: false, commander: false,
+      note: '<span class="dim">commandant du deck</span>',
+    });
+  }
+
   /**
    * Les vignettes, en une grille ou rangees par deck. `decksOf` donne les
    * decks d'une carte : elle parait sous chacun. Une carte sans deck (ajoutee
@@ -223,7 +240,8 @@
           ${deck.commander && !(deck.name || '').includes(deck.commander)
             ? `<span class="small dim truncate">${MM.esc(deck.commander)}</span>` : ''}
         </summary>
-        <div class="${cls}">${inGroup.map(tileOf).join('')}</div>
+        <div class="${cls}">${commanderParts(deck.commander).map(commanderTile).join('')}${
+          inGroup.map(tileOf).join('')}</div>
       </details>`).join('');
   }
 
@@ -771,6 +789,13 @@
 
   await loadHidden();
   await show('list');
+  // Sans les commandants resolus, la vignette ne montre que le nom : la
+  // grille se redessine des qu'ils arrivent.
+  loadCommanders().then(() => {
+    if (!grouped) return;
+    if (view === 'list' && !stale) renderList();
+    if (view === 'new' && news && !newsStale) renderNews();
+  }).catch(() => {});
   // Le compte de l'onglet Nouveautes, sans attendre qu'on l'ouvre.
   loadNews().catch(() => { MM.el('#countNew').textContent = '—'; });
 })();
