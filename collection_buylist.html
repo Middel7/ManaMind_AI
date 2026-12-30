@@ -622,9 +622,14 @@
       pin.disabled = true;
       try {
         if (card.pinned) {
+          // Les autres vignettes de la carte, encore dans la buylist, la
+          // gardent : une carte ajoutee sans deck ne quitte que celui-ci.
+          const keep = news.cards.filter((other) => other !== card && other.pinned
+            && other.card_name === card.card_name).map((other) => other.deck_id);
           await MM.api.del('/api/v2/buylist/pinned?card_name='
             + encodeURIComponent(card.card_name)
-            + '&deck_id=' + encodeURIComponent(card.deck_id));
+            + '&deck_id=' + encodeURIComponent(card.deck_id)
+            + (keep.length ? '&keep_for=' + encodeURIComponent(keep.join(',')) : ''));
           MM.toast.ok(`${card.card_name} est retirée de la buylist pour ${card.commander}.`);
         } else {
           await MM.api.post('/api/v2/buylist/pinned',

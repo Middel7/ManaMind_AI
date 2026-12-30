@@ -277,14 +277,36 @@ def pin_card(user_id: int, card_name: str, deck_id: str | None = None) -> str | 
     return name
 
 
-def unpin_card(user_id: int, card_name: str, deck_id: str | None = None) -> int:
+def unpin_card(user_id: int, card_name: str, deck_id: str | None = None,
+               keep_for: list[str] | None = None) -> int:
     """Retire une carte ajoutée à la main.
 
     Avec `deck_id`, la carte ne quitte que ce deck ; elle ne sort de la
     buylist que si aucun autre deck ne l'attend plus.
+
+    Une carte ajoutée sans deck vaut pour tous : la retirer d'un seul deck la
+    retirait de tous. `keep_for` nomme les decks qui doivent la garder ; elle
+    leur est d'abord rattachée, et seul `deck_id` la perd.
     """
     key = _key(card_name)
     with SessionLocal() as session:
+        if deck_id and keep_for:
+            attached = session.execute(text("""
+                SELECT count(*) FROM user_buylist_pinned_decks
+                WHERE user_id = :uid AND card_key = :key
+            """), {"uid": user_id, "key": key}).scalar()
+            pinned = session.execute(text("""
+                SELECT count(*) FROM user_buylist_pinned
+                WHERE user_id = :uid AND card_key = :key
+            """), {"uid": user_id, "key": key}).scalar()
+            if pinned and not attached:
+                for other in dict.fromkeys(keep_for):
+                    if other != deck_id:
+                        session.execute(text("""
+                            INSERT INTO user_buylist_pinned_decks (user_id, card_key, deck_id)
+                            VALUES (:uid, :key, :did)
+                            ON CONFLICT DO NOTHING
+                        """), {"uid": user_id, "key": key, "did": other})
         if deck_id:
             session.execute(text("""
                 DELETE FROM user_buylist_pinned_decks
