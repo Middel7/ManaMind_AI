@@ -768,12 +768,18 @@ async def api_buylist_pin(request: Request) -> Response:
 
 @router.delete("/api/v2/buylist/pinned")
 def api_buylist_unpin(request: Request, card_name: str,
-                      deck_id: str | None = None) -> Response:
-    """Retire de la buylist une carte ajoutée à la main, ou d'un seul deck."""
+                      deck_id: str | None = None,
+                      keep_for: str | None = None) -> Response:
+    """Retire de la buylist une carte ajoutée à la main, ou d'un seul deck.
+
+    `keep_for` (identifiants séparés par des virgules) : les decks qui gardent
+    la carte quand elle avait été ajoutée sans deck.
+    """
     from manamind.buylist import unpin_card
 
+    keep = [d for d in (keep_for or "").split(",") if d.strip()]
     return _json_response({"ok": True, "removed": unpin_card(
-        _user(request)["id"], card_name, deck_id or None)})
+        _user(request)["id"], card_name, deck_id or None, keep or None)})
 
 
 @router.get("/api/v2/hidden-moves")
