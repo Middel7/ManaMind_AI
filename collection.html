@@ -25,6 +25,7 @@
     border: 1px solid var(--line);
     background: var(--surface);
   }
+  .summary__link:hover .muted { text-decoration: underline; }
   .summary b { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
   /* Le choix des extensions ouvertes a quitte le menu : il se place au bout
      du resume, a droite, ou il se voit des l'arrivee sur la collection. */
@@ -37,63 +38,49 @@
     border: 1px solid var(--line);
     background: var(--bg-raised);
   }
-  .filters[hidden] { display: none; }
   .filter-row { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
-  .filter-row > .stack-2 { min-width: 180px; }
+  .filter-row > .filter-group { min-width: 180px; }
 
-  /* Vue liste : plus dense, utile au-dela de quelques centaines de cartes */
+  /* Vue liste : plus dense, utile au-dela de quelques centaines de cartes. Les
+     colonnes ont une largeur fixe pour que l'oeil descende sur une meme
+     information d'une ligne a l'autre. */
   .list-view .card-grid { display: block; }
   .list-view .mtg-card { flex-direction: row; align-items: center; gap: var(--sp-4);
     padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
   .list-view .mtg-card:hover { transform: none; background: var(--surface); }
   .list-view .mtg-card__frame { width: 42px; flex-shrink: 0; box-shadow: none; }
-  .list-view .mtg-card__actions { position: static; opacity: 1; transform: none;
-    background: none; padding: 0; width: auto; }
-  .list-view .mtg-card__foot { flex-direction: row; align-items: center;
-    gap: var(--sp-4); flex: 1; min-width: 0; }
-  .list-view .mtg-card__name { flex: 1; }
-  .list-view .mtg-card__qty { display: none; }
-  .list-view .mtg-card__badges { position: static; flex-direction: row; }
+  .list-view .mtg-card__badges { display: none; }
+  .list-view .mtg-card__foot { flex-direction: row; align-items: center; gap: var(--sp-4); }
+  .list-view .mtg-card__head { flex: 1; min-width: 0; align-items: center; }
+  .list-view .mtg-card__more { margin: 0; }
+  .list-view .mtg-card__meta { flex: 0 0 200px; }
+  .list-view .mtg-card__status { flex: 0 0 150px; }
+  .list-view .mtg-card__control { flex: 0 0 210px; margin: 0; padding: 0; }
 
   .sentinel { height: 40px; }
 
-  /* Acces a l'ajout, propre au telephone. Sur grand ecran, la barre laterale
-     porte cette entree en permanence et le bouton ferait doublon ; sur petit
-     ecran elle est repliee derriere le burger, et le rond central de la barre
-     d'onglets ne mene plus a l'ajout. Sans lui, ajouter une carte depuis sa
-     collection demandait deux gestes pour ouvrir un menu. */
-  .add-here { display: none; }
-  @media (max-width: 860px) {
-    .add-here { display: inline-flex; }
-    /* Il prend la ligne entiere plutot que de finir a cote de « Liste » : c'est
-       l'action principale de l'ecran, elle ne se glisse pas dans un coin. */
-    .toolbar > .add-here { flex: 1 1 100%; justify-content: center; }
-  }
-
-  /* En vue liste, les liens marchands se rangent a droite de la ligne */
-  .list-view .mtg-card__market { margin-top: 0; flex-shrink: 0; }
-  .list-view .mtg-card__market .btn { flex: none; }
-  /* Carte absente de la collection : grisee, avec une etiquette explicite */
-
-  /* En vue liste, tout tenait sur une seule ligne : miniature, titre, edition,
-     prix, possession, reglage, « Acheter », « Vendre ». Sous 720 px il ne
-     restait a chacun qu'une poignee de pixels, et le titre se cassait en
-     colonne de lettres. La miniature garde sa gauche, le reste s'empile a sa
-     droite — rien n'est retire, c'est la disposition qui change. */
-  @media (max-width: 720px) {
-    .list-view .mtg-card { align-items: flex-start; gap: var(--sp-3);
-      padding: var(--sp-3); }
+  /* Sous 1080 px, quatre colonnes fixes ne laissaient plus de place au nom : la
+     miniature garde sa gauche, le reste s'empile a sa droite. */
+  @media (max-width: 1080px) {
+    .list-view .mtg-card { align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3); }
     .list-view .mtg-card__frame { width: 54px; }
-    .list-view .mtg-card__foot { flex-direction: column; align-items: stretch;
-      gap: var(--sp-2); }
-    .list-view .mtg-card__name { flex: none; white-space: normal; }
-    .list-view .mtg-card__market .btn { flex: 1; }
+    .list-view .mtg-card__foot { flex-direction: column; align-items: stretch; gap: var(--sp-1); }
+    .list-view .mtg-card__foot > * { flex: none; }
+    .list-view .mtg-card__control { width: 230px; max-width: 100%; }
   }
 
-  /* Les filtres prennent la largeur entiere plutot que de se ranger en colonnes
-     de 180 px, qui ne laissaient plus rien aux menus deroulants. */
+  /* Au telephone, la recherche prend sa ligne ; filtres, tri et affichage se
+     partagent la suivante. Le resume tient sur deux rangees : un chiffre par
+     ligne repoussait la premiere carte sous l'ecran. */
   @media (max-width: 680px) {
-    .filter-row > .stack-2 { min-width: 0; flex: 1 1 100%; }
+    .summary { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2) var(--sp-4); }
+    .summary > * > .muted { display: block; }
+    .summary .summary__boosters { grid-column: 1 / -1; margin-left: 0; white-space: normal; }
+    .toolbar { gap: var(--sp-2); }
+    .toolbar .btn { padding-inline: var(--sp-3); }
+    .toolbar__search { flex: 1 1 100%; }
+    .toolbar #sort { flex: 1 1 100px; min-width: 0; }
+    .filter-row > .filter-group { min-width: 0; flex: 1 1 100%; }
   }
 </style>
 </head>
@@ -109,10 +96,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
            stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
       <input class="input" id="search" type="search" placeholder="Rechercher une carte…"
-             autocomplete="off">
+             aria-label="Rechercher une carte, en français ou en anglais" autocomplete="off">
     </div>
 
-    <select class="select" id="sort" style="width:auto">
+    <select class="select" id="sort" style="width:auto" aria-label="Trier par">
       <option value="value">Valeur décroissante</option>
       <option value="name">Ordre alphabétique</option>
       <option value="recent">Ajout le plus récent</option>
@@ -122,71 +109,70 @@
       <option value="mana">Coût de mana</option>
     </select>
 
-    <button class="btn" id="toggleFilters" aria-expanded="false">
-      Filtres <span class="badge" id="filterCount" hidden>0</span>
-    </button>
+    <button class="btn" type="button" id="toggleFilters">Filtres</button>
 
     <div class="btn-group" role="group" aria-label="Affichage">
-      <button class="btn btn--sm" id="viewGrid" aria-pressed="true">Grille</button>
-      <button class="btn btn--sm" id="viewList" aria-pressed="false">Liste</button>
+      <button class="btn btn--sm" type="button" id="viewGrid" aria-pressed="true">Grille</button>
+      <button class="btn btn--sm" type="button" id="viewList" aria-pressed="false">Liste</button>
     </div>
-
-    <a class="btn btn--primary add-here" href="/collection/ajout">
-      Ajouter des cartes à ma collection</a>
   </div>
+
+  <div id="activeFilters" hidden></div>
 
   <div class="filters" id="filters" hidden>
     <div class="filter-row">
-      <div class="stack-2">
+      <div class="filter-group" role="group" aria-label="Couleurs">
         <span class="label">Couleurs</span>
         <div class="chips" id="colorChips"></div>
       </div>
-      <div class="stack-2">
+      <div class="filter-group" role="group" aria-label="Types">
         <span class="label">Types</span>
         <div class="chips" id="typeChips"></div>
       </div>
     </div>
     <div class="filter-row">
-      <div class="stack-2">
+      <div class="filter-group" role="group" aria-label="Rareté">
         <span class="label">Rareté</span>
         <div class="chips" id="rarityChips"></div>
       </div>
-      <div class="stack-2">
+      <div class="filter-group" role="group" aria-label="Finition">
         <span class="label">Finition</span>
         <div class="chips" id="finishChips"></div>
       </div>
-      <div class="stack-2">
-        <span class="label">Utilisation</span>
+      <div class="filter-group" role="group" aria-label="Disponibilité">
+        <span class="label">Disponibilité</span>
         <div class="chips" id="deckChips">
-          <button class="chip" data-deck="yes" aria-pressed="false">Dans un deck</button>
-          <button class="chip" data-deck="no" aria-pressed="false">Inutilisée</button>
+          <button class="chip" type="button" data-deck="free" aria-pressed="false"
+                  title="Au moins un exemplaire qu’aucun deck n’utilise">Disponible</button>
+          <button class="chip" type="button" data-deck="taken" aria-pressed="false"
+                  title="Tous vos exemplaires sont dans des decks">Déjà utilisée</button>
+          <button class="chip" type="button" data-deck="yes" aria-pressed="false">Dans un deck</button>
+          <button class="chip" type="button" data-deck="no" aria-pressed="false">Dans aucun deck</button>
         </div>
       </div>
-      <div class="stack-2" id="editionFilter" hidden>
+      <div class="filter-group" role="group" aria-label="Édition" id="editionFilter" hidden>
         <span class="label">Édition</span>
         <div class="chips">
-          <button class="chip" data-edition="unknown" aria-pressed="false"
+          <button class="chip" type="button" data-edition="unknown" aria-pressed="false"
                   title="Exemplaires dont l'édition n'a jamais été renseignée">
             À préciser <span class="chip__count" id="unknownCount"></span></button>
         </div>
       </div>
     </div>
     <div class="filter-row">
-      <div class="stack-2 grow">
-        <span class="label">Extension</span>
+      <div class="filter-group grow">
+        <label class="label" for="setSelect">Extension</label>
         <select class="select" id="setSelect" style="max-width:340px">
           <option value="">Toutes les extensions</option>
         </select>
       </div>
-      <button class="btn btn--ghost btn--sm" id="clearFilters"
-              style="align-self:flex-end">Tout effacer</button>
     </div>
   </div>
 
   <div id="results">
     <div class="card-grid" id="grid"></div>
-  <div id="catalog"></div>
   </div>
+  <div id="catalog"></div>
 
   <div class="sentinel" id="sentinel"></div>
 </div>
@@ -195,21 +181,20 @@
 <script>
 (async () => {
   const user = await MM.boot({
-    title: 'Ma collection',
-    nav: 'collection',
+    title: 'Ma collection', nav: 'collection', sub: 'browse',
   });
   if (!user) return;
 
-  const params = new URLSearchParams(location.search);
   const PAGE_SIZE = 60;
 
+  // Tous les filtres vivent dans l'adresse : revenir d'une fiche de deck, ou
+  // rouvrir un lien garde, rend la meme liste.
+  const DEFAULTS = {
+    search: '', sort: 'value', colors: [], types: [], rarities: [], finishes: [],
+    set: '', in_deck: '', edition: '',
+  };
   const state = {
-    search: params.get('search') || '',
-    sort: params.get('sort') || 'value',
-    colors: [], types: [], rarities: [], finishes: [],
-    sets: params.get('set') ? [params.get('set')] : [],
-    in_deck: params.get('in_deck') || '',
-    edition: params.get('edition') || '',
+    ...MM.urlState.read(DEFAULTS),
     offset: 0,
     total: 0,
     loading: false,
@@ -218,6 +203,7 @@
   };
 
   const results = MM.el('#results');
+  const place = MM.place(() => ({ count: state.offset }));
 
   /** La grille est remplacee par l'etat vide : on la recree au besoin. */
   function getGrid() {
@@ -235,13 +221,21 @@
 
   const COLOR_LABELS = { W: 'Blanc', U: 'Bleu', B: 'Noir', R: 'Rouge', G: 'Vert', C: 'Incolore' };
   const FINISH_LABELS = { nonfoil: 'Normale', foil: 'Foil', etched: 'Gravée' };
+  const DECK_LABELS = { free: 'Disponible', taken: 'Déjà utilisée', yes: 'Dans un deck',
+                        no: 'Dans aucun deck' };
+  const LABELS = {
+    colors: (value) => COLOR_LABELS[value] || value,
+    types: MM.fmt.type,
+    rarities: MM.fmt.rarity,
+    finishes: (value) => FINISH_LABELS[value] || value,
+  };
 
-  function renderChips(host, values, key, labels) {
+  function renderChips(host, values, key) {
     host.innerHTML = values.map((entry) => {
-      const value = entry.value || entry.code;
-      const label = labels ? (labels[value] || value) : MM.fmt.rarity(value);
+      const { value } = entry;
+      const label = LABELS[key](value);
       const active = state[key].includes(value);
-      return `<button class="chip ${key === 'colors' ? 'chip--color' : ''}"
+      return `<button class="chip ${key === 'colors' ? 'chip--color' : ''}" type="button"
                 data-key="${key}" data-value="${MM.esc(value)}"
                 aria-pressed="${active}">
                 ${key === 'colors' ? `<span class="pip pip--${MM.esc(value)}"></span>` : ''}
@@ -256,13 +250,13 @@
     const order = ['W', 'U', 'B', 'R', 'G', 'C'];
     const colors = facets.colors.slice()
       .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
-    renderChips(MM.el('#colorChips'), colors, 'colors', COLOR_LABELS);
-    renderChips(MM.el('#typeChips'), facets.types, 'types', null);
+    renderChips(MM.el('#colorChips'), colors, 'colors');
+    renderChips(MM.el('#typeChips'), facets.types, 'types');
     renderChips(MM.el('#rarityChips'),
       facets.rarities.sort((a, b) =>
         ['common', 'uncommon', 'rare', 'mythic'].indexOf(a.value)
-        - ['common', 'uncommon', 'rare', 'mythic'].indexOf(b.value)), 'rarities', null);
-    renderChips(MM.el('#finishChips'), facets.finishes, 'finishes', FINISH_LABELS);
+        - ['common', 'uncommon', 'rare', 'mythic'].indexOf(b.value)), 'rarities');
+    renderChips(MM.el('#finishChips'), facets.finishes, 'finishes');
 
     const setSelect = MM.el('#setSelect');
     facets.sets.forEach((set) => {
@@ -271,20 +265,64 @@
       option.textContent = `${set.name} (${set.count})`;
       setSelect.appendChild(option);
     });
-    if (state.sets.length) setSelect.value = state.sets[0];
+    if (state.set) setSelect.value = state.set;
 
     // Le filtre ne parait que s'il reste des editions a preciser.
     if (facets.unknown_printing || state.edition) {
       MM.el('#editionFilter').hidden = false;
       MM.el('#unknownCount').textContent = MM.fmt.int(facets.unknown_printing);
-      MM.el('[data-edition]').setAttribute('aria-pressed', String(state.edition === 'unknown'));
     }
   } catch (err) {
     MM.toast.error('Filtres indisponibles : ' + err.message);
   }
 
-  MM.els('#deckChips .chip').forEach((chip) => {
-    if (chip.dataset.deck === state.in_deck) chip.setAttribute('aria-pressed', 'true');
+  /** Les pastilles suivent l'etat, d'ou que vienne le changement : un clic, une
+   *  suppression dans le rappel des filtres, une remise a zero. */
+  function syncChips() {
+    MM.els('#filters .chip').forEach((chip) => {
+      const { key, value, deck, edition } = chip.dataset;
+      const on = key ? state[key].includes(value)
+        : (deck ? state.in_deck === deck : state.edition === edition);
+      chip.setAttribute('aria-pressed', String(on));
+    });
+    MM.el('#setSelect').value = state.set;
+  }
+  syncChips();
+
+  /** Filtres actifs, et comment lever chacun. */
+  function activeFilters() {
+    const change = (update) => () => { update(); syncChips(); reload(); };
+    const list = [];
+    Object.keys(LABELS).forEach((key) => state[key].forEach((value) => list.push({
+      label: LABELS[key](value),
+      clear: change(() => { state[key] = state[key].filter((other) => other !== value); }) })));
+    if (state.in_deck) {
+      list.push({ label: DECK_LABELS[state.in_deck] || state.in_deck,
+                  clear: change(() => { state.in_deck = ''; }) });
+    }
+    if (state.edition) {
+      list.push({ label: 'Édition à préciser', clear: change(() => { state.edition = ''; }) });
+    }
+    if (state.set) {
+      const option = MM.els('#setSelect option').find((entry) => entry.value === state.set);
+      list.push({ label: option ? option.textContent.replace(/ \(\d+\)$/, '') : state.set,
+                  clear: change(() => { state.set = ''; }) });
+    }
+    return list;
+  }
+
+  const filters = MM.filters({
+    panel: MM.el('#filters'), trigger: MM.el('#toggleFilters'),
+    recap: MM.el('#activeFilters'), list: results, fold: true,
+    title: 'Filtrer ma collection',
+    active: activeFilters,
+    reset() {
+      state.colors = []; state.types = []; state.rarities = []; state.finishes = [];
+      state.set = ''; state.in_deck = ''; state.edition = '';
+      syncChips();
+      reload();
+    },
+    count: () => (state.loading ? null : state.total),
   });
 
   MM.el('#filters').addEventListener('click', (event) => {
@@ -293,54 +331,35 @@
 
     if (chip.dataset.edition) {
       state.edition = state.edition ? '' : chip.dataset.edition;
-      chip.setAttribute('aria-pressed', String(Boolean(state.edition)));
     } else if (chip.dataset.deck) {
       const value = chip.dataset.deck;
       state.in_deck = state.in_deck === value ? '' : value;
-      MM.els('#deckChips .chip').forEach((other) =>
-        other.setAttribute('aria-pressed', other.dataset.deck === state.in_deck));
     } else {
       const { key, value } = chip.dataset;
-      const list = state[key];
-      const index = list.indexOf(value);
-      if (index >= 0) list.splice(index, 1); else list.push(value);
-      chip.setAttribute('aria-pressed', index < 0);
+      state[key] = state[key].includes(value)
+        ? state[key].filter((other) => other !== value) : [...state[key], value];
     }
+    syncChips();
     reload();
   });
 
   MM.el('#setSelect').addEventListener('change', (event) => {
-    state.sets = event.target.value ? [event.target.value] : [];
+    state.set = event.target.value;
     reload();
-  });
-
-  MM.el('#clearFilters').addEventListener('click', () => {
-    state.colors = []; state.types = []; state.rarities = [];
-    state.finishes = []; state.sets = []; state.in_deck = ''; state.edition = '';
-    MM.els('.chip').forEach((chip) => chip.setAttribute('aria-pressed', 'false'));
-    MM.el('#setSelect').value = '';
-    reload();
-  });
-
-  MM.el('#toggleFilters').addEventListener('click', (event) => {
-    const panel = MM.el('#filters');
-    panel.hidden = !panel.hidden;
-    event.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
   });
 
   /* ── Cartes hors collection ───────────────────────────────────────────── */
 
   /** Une recherche ne doit pas s'arreter a ce que l'on possede : les cartes du
-   *  catalogue qui correspondent sont proposees en dessous, sur le modele de
-   *  l'ecran « Ajouter des cartes » — vignette entiere cliquable. */
+   *  catalogue qui correspondent sont proposees en dessous, et le « + » de
+   *  leur vignette les ajoute. */
   async function renderCatalog() {
     const host = MM.el('#catalog');
-    if (!host) return;
     const term = state.search;
     if (term.length < 2) { host.innerHTML = ''; return; }
 
     host.innerHTML = `<div class="stack-2" style="margin-top:var(--sp-8)">
-      <h3 class="h3">Pas encore dans votre collection</h3>
+      <h2 class="h3">Pas encore dans votre collection</h2>
       <div class="card-grid">${MM.cardSkeletons(6)}</div></div>`;
 
     try {
@@ -353,23 +372,22 @@
       host.innerHTML = `
         <div class="stack-2" style="margin-top:var(--sp-8)">
           <div class="between">
-            <h3 class="h3">Pas encore dans votre collection</h3>
+            <h2 class="h3">Pas encore dans votre collection</h2>
             <span class="badge">${MM.fmt.int(cards.length)}</span>
           </div>
           <p class="muted small">Ces cartes correspondent à « ${MM.esc(term)} » mais ne sont
-            pas dans votre collection. Cliquez sur l’une d’elles pour l’ajouter.</p>
+            pas dans votre collection. Le bouton + les y ajoute.</p>
           <div class="card-grid">
             ${cards.map((card) => MM.cardTile(card, {
-              context: 'collection',
+              variant: 'collection',
               muted: true,
+              without: ['sell'],
               note: card.printed_name && card.printed_name !== card.name
                 ? MM.esc(card.printed_name) : '',
             })).join('')}
           </div>
         </div>`;
 
-      // Le reglage « en collection » de la vignette fait l'ajout : la liste
-      // des absentes se relit ensuite, la carte n'en fait plus partie.
     } catch { host.innerHTML = ''; }
   }
 
@@ -397,45 +415,50 @@
 
   /* ── Chargement ───────────────────────────────────────────────────────── */
 
-  function activeFilterCount() {
-    return state.colors.length + state.types.length + state.rarities.length
-      + state.finishes.length + state.sets.length + (state.in_deck ? 1 : 0)
-      + (state.edition ? 1 : 0);
-  }
+  // Numero du dernier chargement : changer de filtre pendant qu'une liste
+  // arrive doit relancer la recherche, et la reponse devenue vieille s'ignore.
+  let ticket = 0;
 
   async function load({ reset = false } = {}) {
-    if (state.loading || (state.done && !reset)) return;
+    if (!reset && (state.loading || state.done)) return;
+    const mine = (ticket += 1);
     state.loading = true;
     if (reset) {
       state.offset = 0;
       state.done = false;
       getGrid().innerHTML = MM.cardSkeletons(12);
+      results.setAttribute('aria-busy', 'true');
     }
+    // Au retour sur la page, tout ce qui etait affiche revient d'un coup : la
+    // position de lecture n'existe que si la liste a retrouve sa longueur.
+    const limit = reset && place.saved
+      ? Math.min(500, Math.max(PAGE_SIZE, place.saved.count || 0)) : PAGE_SIZE;
 
     const query = MM.api.qs({
       search: state.search, sort: state.sort,
       colors: state.colors, types: state.types, rarities: state.rarities,
-      finishes: state.finishes, sets: state.sets, in_deck: state.in_deck,
+      finishes: state.finishes, sets: state.set, in_deck: state.in_deck,
       edition: state.edition,
-      limit: PAGE_SIZE, offset: state.offset,
+      limit, offset: state.offset,
     });
 
     try {
       const data = await MM.api.get('/api/v2/collection' + query);
+      if (mine !== ticket) return;
       const grid = getGrid();
       if (reset) grid.innerHTML = '';
       state.total = data.total;
 
       if (!data.items.length && reset) {
         results.innerHTML = MM.empty({
-          icon: activeFilterCount() || state.search ? 'search' : 'box',
-          title: activeFilterCount() || state.search
+          icon: activeFilters().length || state.search ? 'search' : 'box',
+          title: activeFilters().length || state.search
             ? 'Aucune carte ne correspond'
             : 'Votre collection est vide',
-          text: activeFilterCount() || state.search
+          text: activeFilters().length || state.search
             ? 'Élargissez la recherche ou effacez les filtres.'
             : 'Importez un fichier ou ajoutez vos cartes une à une pour commencer.',
-          action: activeFilterCount() || state.search
+          action: activeFilters().length || state.search
             ? null : { href: '/collection/import', label: 'Importer ma collection' },
         });
       } else {
@@ -444,14 +467,24 @@
       }
 
       state.offset += data.items.length;
-      if (data.items.length < PAGE_SIZE) state.done = true;
+      if (data.items.length < limit) state.done = true;
       updateSummary();
-      if (reset) renderCatalog();
+      if (reset) {
+        MM.announce(`${MM.fmt.plural(state.total, 'carte')} dans la liste.`);
+        renderCatalog();
+        place.restore();
+      }
     } catch (err) {
-      MM.toast.error(err.message);
+      if (mine !== ticket) return;
+      if (reset) results.innerHTML = MM.failure(err.message);
+      else MM.toast.error(err.message);
       state.done = true;
     } finally {
-      state.loading = false;
+      if (mine === ticket) {
+        state.loading = false;
+        results.removeAttribute('aria-busy');
+        filters.refresh();
+      }
     }
   }
 
@@ -460,9 +493,8 @@
   /** Vignette d'une ligne de la collection. */
   function tile(item) {
     return MM.cardTile(item, {
-      context: 'collection',
-      actions: [{ label: 'Modifier', act: 'edit', variant: 'ghost',
-                  title: 'Édition, finition, langue et notes' }],
+      variant: 'collection',
+      menu: [{ label: 'Modifier cet exemplaire', act: 'edit', icon: 'edit' }],
     });
   }
 
@@ -520,24 +552,12 @@
     cache = [];
     load({ reset: true });
 
-    const url = new URL(location.href);
-    url.search = MM.api.qs({
-      search: state.search,
-      sort: state.sort === 'value' ? '' : state.sort,
-      in_deck: state.in_deck,
-      edition: state.edition,
-      set: state.sets[0] || '',
-    }).slice(1);
-    history.replaceState(null, '', url);
-
-    const badge = MM.el('#filterCount');
-    const count = activeFilterCount();
-    badge.hidden = count === 0;
-    badge.textContent = count;
+    MM.urlState.write(state, DEFAULTS);
+    filters.refresh();
   }
 
   function updateSummary() {
-    const filtered = activeFilterCount() || state.search;
+    const filtered = activeFilters().length || state.search;
     MM.el('#summary').innerHTML = `
       <span><b>${MM.fmt.int(state.total)}</b>
         <span class="muted small">${filtered ? 'résultats' : 'exemplaires distincts'}</span></span>
@@ -546,8 +566,8 @@
           <span class="muted small">cartes au total</span></span>
         <span><b>${MM.fmt.eur(stats.value_eur, { compact: true })}</b>
           <span class="muted small">de valeur estimée</span></span>
-        <span><b>${MM.fmt.int(stats.dormant)}</b>
-          <span class="muted small">inutilisées</span></span>` : ''}
+        <a class="summary__link" href="/collection/inutilisees"><b>${MM.fmt.int(stats.dormant)}</b>
+          <span class="muted small">dans aucun deck</span></a>` : ''}
       <a class="btn btn--primary summary__boosters" href="/collection/boosters">${MM.icons.booster} Sélectionner les extensions que j’ai ouvertes</a>`;
   }
 
@@ -560,6 +580,7 @@
   /* ── Actions sur une carte ────────────────────────────────────────────── */
 
   results.addEventListener('click', (event) => {
+    if (event.target.closest('[data-act="retry"]')) { reload(); return; }
     const button = event.target.closest('[data-act="edit"]');
     if (!button) return;
     const node = button.closest('.mtg-card');
@@ -574,14 +595,11 @@
     if (event.detail.scope === 'printing') return refreshCard(event.detail.card_name);
     if (event.detail.scope !== 'coll') return;
     const item = cache.find((entry) => entry.id === event.detail.id);
-    if (item) {
-      item.quantity += event.detail.delta;
-      if (item.quantity <= 0) {
-        cache = cache.filter((entry) => entry !== item);
-        state.total -= 1;
-        const node = MM.el(`.mtg-card[data-id="${event.detail.id}"]`, results);
-        if (node) node.remove();
-      }
+    if (item && item.quantity <= 0) {
+      cache = cache.filter((entry) => entry !== item);
+      state.total -= 1;
+      const node = MM.el(`.mtg-card[data-id="${event.detail.id}"]`, results);
+      if (node) node.remove();
     }
     updateSummary();
   });
@@ -660,12 +678,13 @@
               <span class="small">${MM.esc(MM.fmt.since(item.added_at) || '—')}</span>
             </div>
 
+            <p class="small">${MM.esc(MM.availability.sentence(item))}</p>
             ${item.in_decks.length ? `
               <div class="stack-2">
                 <span class="label">Présente dans</span>
                 <div class="chips">${item.in_decks.map((deck) =>
                   `<span class="chip">${MM.esc(deck)}</span>`).join('')}</div>
-              </div>` : `<p class="xs dim">Cette carte ne figure dans aucun de vos decks.</p>`}
+              </div>` : ''}
 
             ${item.scryfall_uri ? `<a class="btn btn--sm btn--ghost" target="_blank" rel="noopener"
               href="${MM.esc(item.scryfall_uri)}">Voir sur Scryfall ${MM.icons.external}</a>` : ''}
@@ -708,10 +727,9 @@
           state.total -= 1;
         } else {
           Object.assign(item, payload);
-          item.quantity = result.quantity;
-          MM.el('.stepper__value', cardNode).textContent = result.quantity;
-          const badge = MM.el('.mtg-card__qty', cardNode);
-          if (badge) badge.textContent = result.quantity;
+          // Les comptes de la carte changent avec cette ligne : ils se relisent
+          // plutot que de se recalculer ici.
+          await refreshCard(item.card_name);
         }
         updateSummary();
         MM.toast.ok('Exemplaire mis à jour.');

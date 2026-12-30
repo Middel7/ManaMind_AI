@@ -11,6 +11,8 @@
   --surface-2:     rgba(255, 255, 255, 0.065);
   --surface-3:     rgba(255, 255, 255, 0.095);
   --overlay:       rgba(4, 4, 8, 0.86);
+  /* Voile pose sur la page derriere un tiroir, une feuille ou une fenetre. */
+  --scrim:         rgba(3, 3, 6, 0.7);
 
   /* ── Bordures ──────────────────────────────────────────────────────────── */
   --line:          rgba(255, 255, 255, 0.085);
@@ -19,8 +21,11 @@
 
   /* ── Texte ─────────────────────────────────────────────────────────────── */
   --text:          #F3F0EA;
-  --text-2:        #A5A099;
-  --text-3:        #6B6862;
+  /* text-3 garde 4,5:1 sur tous les fonds, surface-3 comprise : a #6B6862, les
+     mentions discretes tombaient a 3,6:1, sous le seuil de lecture AA. text-2
+     s'eclaircit d'autant pour que les trois niveaux restent distincts. */
+  --text-2:        #B6B1A9;
+  --text-3:        #918D85;
   --text-inverse:  #0A0A0F;
 
   /* ── Accent ────────────────────────────────────────────────────────────── */

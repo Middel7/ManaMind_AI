@@ -29,6 +29,11 @@ def page_collection() -> FileResponse:
     return _page("collection.html")
 
 
+@router.get("/collection/inutilisees")
+def page_collection_unused() -> FileResponse:
+    return _page("collection_unused.html")
+
+
 @router.get("/collection/import")
 def page_collection_import() -> FileResponse:
     return _page("collection_import.html")

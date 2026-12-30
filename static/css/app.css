@@ -207,7 +207,8 @@ table { border-collapse: collapse; width: 100%; }
 
 .nav__item:hover { background: var(--surface); color: var(--text); }
 
-.nav__item[aria-current="page"] {
+.nav__item[aria-current],
+.user-chip[aria-current] {
   background: var(--accent-wash);
   color: var(--accent-bright);
   font-weight: 600;
@@ -309,10 +310,11 @@ button.nav__item { width: 100%; }
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-decoration: none;
-  opacity: 0.7;
+  position: relative;
+  opacity: 0.85;
   transition: opacity var(--dur) var(--ease);
 }
-.version-tag:hover { opacity: 1; color: var(--text-1); }
+.version-tag:hover { opacity: 1; color: var(--text); }
 
 /* Reglage du zoom des cartes : moins, pourcentage, plus. Meme pastille que le
    numero de version voisin, pour que le coin reste d'un seul tenant. */
@@ -343,89 +345,77 @@ button.nav__item { width: 100%; }
    est deja occupe par la barre du haut. */
 .sidebar .zoom { display: none; align-self: flex-start; margin: var(--sp-2) var(--sp-3); }
 
-/* Deux pastilles partagent desormais le coin bas droit : l'appel a retour et
-   le lien de soutien. Un conteneur les aligne, plutot que deux ancrages fixes
-   calcules l'un par rapport a l'autre — ainsi l'une peut manquer (le lien de
-   soutien est absent de l'accueil) sans deplacer l'autre. */
-.dock {
-  position: fixed; bottom: var(--sp-5); right: var(--sp-5);
-  z-index: var(--z-sticky);
-  display: flex; align-items: center; gap: var(--sp-3);
-}
-
-/* Pastille du coin bas droit : elle suit le defilement sans jamais disputer le
-   haut de page au titre ni au numero de version. */
-.support-tag {
-  display: inline-flex; align-items: center; gap: var(--sp-2);
-  padding: 7px 14px;
-  border-radius: var(--r-full);
-  /* Fond opaque, et non le lavis dore d'avant : pose sur une grille de cartes,
-     un fond translucide laissait passer les illustrations et le libelle
-     devenait illisible. L'or reste sur le filet et sur le texte. */
-  background: var(--bg-raised);
-  border: 1px solid var(--line-accent);
-  color: var(--accent-bright);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-decoration: none;
-  box-shadow: var(--shadow-md);
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease),
-              border-color var(--dur) var(--ease);
-}
-.support-tag:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--text-inverse);
-}
-.support-tag svg { width: 16px; height: 16px; }
-
-/* Sous 860 px, ces deux pastilles cessent de flotter : posees sur une grille de
-   cartes, elles masquaient la derniere vignette et les onglets d'une fiche de
-   deck, et l'ecran est trop etroit pour qu'on puisse les contourner du pouce.
-   Elles montent dans la barre du haut, a droite du burger — MM.boot les y
-   deplace reellement, une barre d'en-tete ne se simule pas en position fixe. */
+/* Sous 860 px, la barre du haut occupe ce coin : le zoom passe dans le menu, et
+   le numero de version se range a gauche de l'avatar. */
 @media (max-width: 860px) {
+  .corner { top: 0; right: 60px; height: var(--topbar-h); }
   .corner .zoom { display: none; }
   .sidebar .zoom { display: inline-flex; }
-  .topbar .dock {
-    position: static;
-    margin-left: auto;
-    /* Le numero de version flotte dans ce coin, au-dessus de tout : sans cette
-       reserve, la pastille de soutien passait dessous. */
-    margin-right: 52px;
-  }
-  /* Le libelle court prend la place du long : « Help me improve » et « Support
-     the project — buy me a coffee » ne tiennent pas dans une barre qui loge
-     deja le menu et le numero de version, et une icone seule ne disait rien de
-     ce qu'elle declenchait. */
-  .topbar .support-tag__long { display: none; }
-  .topbar .support-tag__short { display: inline; }
-  .topbar .support-tag { padding-inline: 12px; gap: var(--sp-2); }
 }
 
-/* Sous 420 px, l'icone cede la place au mot. Quatre elements se partagent 288
-   pixels — le menu, les deux pastilles et le numero de version — et avec leurs
-   pictogrammes, les pastilles passaient sous le numero. C'est le mot qui dit ce
-   que fait le bouton ; l'icone ne faisait que l'accompagner. */
-@media (max-width: 420px) {
-  .topbar .support-tag svg { display: none; }
-  .topbar .support-tag { padding-inline: 8px; }
-  .topbar__burger { padding-inline: 6px; }
-  /* 40 px : le numero de version est large de 44 et ancre a 10 du bord, son
-     flanc gauche tombe donc a 54 du bord droit, dont 14 de remplissage de la
-     barre. C'est la reserve minimale, et a 320 px chaque pixel compte. */
-  .topbar .dock { margin-right: 40px; gap: var(--sp-1); }
-  .topbar { gap: var(--sp-1); }
+/* L'avatar ouvre le profil : la barre d'onglets ne le porte plus. */
+.topbar__profile {
+  margin-left: auto;
+  display: grid; place-items: center;
+  width: var(--tap); height: var(--tap);
+  margin-right: calc(-1 * var(--sp-2));
+  border-radius: var(--r-full);
 }
+.topbar__profile[aria-current] .avatar { border-color: var(--accent); }
 
-/* Le libelle court ne sert qu'a la barre du haut ; ailleurs, c'est le long qui
-   parle. */
-.support-tag__short { display: none; }
-
-/* La barre du haut ne porte plus que le burger : sur grand ecran, ou la sidebar
-   est deployee, elle n'a plus rien a montrer et disparait. Elle ne subsiste en
-   dessous de 860 px que parce que son burger y est le seul acces au tiroir. */
+/* La barre du haut porte le menu et l'avatar : sur grand ecran, ou la barre
+   laterale montre deja les deux, elle disparait. */
 @media (min-width: 861px) { .topbar { display: none; } }
+
+/* Les vues d'une rubrique, en tete de ses pages. Des liens, et non des onglets :
+   chacune a son adresse. Sur un ecran etroit la rangee defile plutot que de
+   passer a la ligne, ou l'on ne saurait plus laquelle est active. */
+.subnav {
+  display: flex;
+  gap: var(--sp-1);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  border-bottom: 1px solid var(--line);
+}
+.subnav::-webkit-scrollbar { display: none; }
+.subnav__item {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  margin-bottom: -1px;   /* le soulignement recouvre la ligne de la rangee */
+  border-bottom: 2px solid transparent;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.subnav__item:hover { color: var(--text); }
+.subnav__item:focus-visible { outline-offset: -2px; }
+.subnav__item[aria-current] {
+  color: var(--accent-bright);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+/* Le contenu garde l'air qui l'en separait du haut de page ; la rangee s'y
+   loge sans le doubler. */
+.content > .subnav { margin-top: calc(-1 * var(--sp-4)); margin-bottom: calc(-1 * var(--sp-2)); }
+
+/* Invisible tant qu'on ne tabule pas : il evite de traverser le menu. */
+.skip-link {
+  position: fixed; top: var(--sp-2); left: var(--sp-2);
+  z-index: var(--z-toast);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+/* La page recoit le focus par le lien d'evitement ou a la fermeture d'une
+   fenetre : c'est un point de depart pour Tab, pas un element a encadrer. */
+.content:focus { outline: none; }
 
 /* Retour et actions d'ecran, en tete du contenu */
 .page-head {
@@ -702,6 +692,8 @@ button.nav__item { width: 100%; }
   transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
+/* La case est invisible : c'est sa glissiere qui montre le focus. */
+.switch input:focus-visible + .switch__track { outline: 2px solid var(--accent); outline-offset: 2px; }
 .switch input:checked + .switch__track { background: var(--accent-wash); border-color: var(--line-accent); }
 .switch input:checked + .switch__track::after { transform: translateX(16px); background: var(--accent); }
 
@@ -1155,106 +1147,130 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   color: var(--text-2);
 }
 
-/* Comptes empiles a droite, sous le coin superieur : c'est la que la carte
-   imprime son cout de mana, que la pastille masquait entierement. */
-.mtg-card__counts {
-  position: absolute;
-  top: 15%; right: 6px;
-  display: flex; flex-direction: column; gap: 4px; align-items: flex-end;
-}
-
-/* Quatre ecrans posent une pastille seule, hors du groupe : elle garde alors
-   son positionnement absolu. Dans le groupe, c'est lui qui place l'ensemble. */
-.mtg-card__frame > .mtg-card__qty {
-  position: absolute;
-  top: 15%; right: 6px;
-}
-
-.mtg-card__counts .mtg-card__qty { position: relative; top: auto; right: auto; }
-
-.mtg-card__qty {
-  position: absolute;
-  min-width: 22px; height: 22px;
-  padding: 0 6px;
-  display: grid; place-items: center;
-  border-radius: var(--r-full);
-  background: var(--overlay);
-  border: 1px solid var(--line-strong);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  backdrop-filter: blur(4px);
-}
-
-/* Exemplaires libres : distingues du total par la couleur d'accent. */
-.mtg-card__qty--free {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--text-inverse);
-}
-
+/* Pastilles posees au bas de l'illustration : en haut, elles couvraient le nom
+   imprime sur la carte. Leur fond est opaque — un lavis translucide laissait
+   passer l'image, et le mot se perdait sur une illustration claire. */
 .mtg-card__badges {
   position: absolute;
-  top: 6px; left: 6px;
+  bottom: 6px; left: 6px; right: 6px;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-start;
+  flex-wrap: wrap-reverse;
+  gap: var(--sp-1);
+  pointer-events: none;
 }
+.mtg-card__badges .badge { background: var(--overlay); pointer-events: auto; }
 
 .mtg-card__foot {
+  /* Les details de la vignette suivent sa largeur, pas celle de l'ecran : le
+     zoom des cartes la fait varier du simple au quadruple sur un meme ecran. */
+  container: vignette / inline-size;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--sp-1);
   padding: 0 2px;
 }
+/* Une partie sans contenu ne compte pas dans l'espacement. */
+.mtg-card__foot > :empty { display: none; }
+
+.mtg-card__head { display: flex; align-items: flex-start; gap: var(--sp-1); }
 
 .mtg-card__name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
   font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
+
+/* 28 px a la souris, --tap au doigt : le menu reste discret a cote du nom. */
+.mtg-card__more {
+  flex: none;
+  width: 28px; height: 28px;
+  margin: -5px -4px -5px 0;
+  display: grid; place-items: center;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.mtg-card__more svg { width: 18px; height: 18px; }
+.mtg-card__more:hover,
+.mtg-card__more[aria-expanded="true"] { background: var(--surface-3); color: var(--text); }
 
 .mtg-card__meta {
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  /* Une note longue — deux noms de commandants, par exemple — passe a la ligne
+     plutot que de pousser le prix hors de la vignette. */
+  flex-wrap: wrap;
+  gap: 2px var(--sp-2);
   font-size: var(--text-xs);
   color: var(--text-3);
-  /* Une note longue — deux noms de commandants, par exemple — poussait le prix
-     hors de la vignette, et la page entiere debordait sur telephone. */
-  min-width: 0;
 }
+.mtg-card__meta > * { min-width: 0; }
 
-.mtg-card__meta > :not(.mtg-card__price) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mtg-card__price {
+  margin-left: auto;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.mtg-card__price.dim { color: var(--text-3); }
 
-.mtg-card__price { margin-left: auto; flex-shrink: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.mtg-card__status { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); }
 
-/* Vendre / acheter, sous la vignette */
-/* Passe a la ligne quand la vignette est etroite : a 860 px, « Acheter » et
-   « Ajouter a ma buylist » cote a cote debordaient de la derniere carte de la
-   rangee, et la page entiere defilait a l'horizontale. */
-.mtg-card__market { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.mtg-card__market .btn { flex: 1; padding: 5px 6px; justify-content: center; }
+.mtg-card__reason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.mtg-card__why {
+  color: var(--accent);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.mtg-card__why:hover { color: var(--accent-bright); }
 
-/* Actions au survol */
-/* Ajouter et retirer un exemplaire, sous la carte. Ces boutons etaient poses
-   sur l'illustration et n'apparaissaient qu'au survol : on ne savait pas
-   qu'ils existaient, et ils masquaient l'art quand ils se montraient. */
-.mtg-card__ops { display: flex; align-items: center; gap: var(--sp-1); margin-top: 4px; }
+/* Le reglage tombe au bas de la vignette : d'une carte a l'autre, il s'aligne
+   sur une meme ligne, quelle que soit la longueur du titre. */
+.mtg-card__control { margin-top: auto; padding-top: var(--sp-1); }
+.mtg-card__control .btn { white-space: normal; }
+.mtg-card__control .btn.is-done { color: var(--accent); }
+
+/* ═══ Disponibilite ══════════════════════════════════════════════════════ */
+
+/* Un pictogramme et un mot : la couleur ne fait que les souligner. */
+.avail {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.avail svg { width: 13px; height: 13px; flex: none; }
+.avail--ok    { color: var(--ok); }
+.avail--info  { color: var(--info); }
+.avail--warn  { color: var(--accent); }
+.avail--deck  { color: var(--accent-bright); }
+.avail--muted { color: var(--text-3); }
+
+/* ═══ Reglage de quantite ════════════════════════════════════════════════ */
 
 .stepper {
   display: inline-flex;
   align-items: center;
-  gap: 0;
   border-radius: var(--r-sm);
   border: 1px solid var(--line-strong);
   background: var(--overlay);
   overflow: hidden;
-  backdrop-filter: blur(4px);
 }
 
 .stepper button {
@@ -1265,16 +1281,128 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   line-height: 1;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
+.stepper button svg { width: 14px; height: 14px; }
 
-.stepper button:hover { background: var(--surface-2); color: var(--text); }
+.stepper button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .stepper button:disabled { opacity: 0.35; cursor: not-allowed; }
+/* Rogne par l'arrondi, le contour de focus ne se voyait que d'un cote. */
+.stepper button:focus-visible { outline-offset: -2px; }
 
 .stepper__value {
   min-width: 26px;
+  padding: 0 2px;
   text-align: center;
   font-size: var(--text-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+/* Le meme « + » ajoute tantot a la collection, tantot au deck. Le reglage dit
+   lequel : intitule, pictogramme, et une teinte — neutre pour la collection,
+   doree pour le deck. */
+.qty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-2);
+  padding: 3px 3px 3px var(--sp-2);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+.qty__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.qty__label svg { width: 13px; height: 13px; flex: none; }
+.qty .stepper { border: 0; background: none; }
+
+.qty--deck { border-color: var(--line-accent); background: var(--accent-wash); }
+.qty--deck .qty__label { color: var(--accent-bright); }
+.qty--deck .stepper button { color: var(--accent-bright); }
+
+/* Vignette etroite — telephone, zoom reduit, vue compacte : l'intitule passe
+   au-dessus des boutons, qui se partagent alors toute la largeur. */
+@container vignette (max-width: 190px) {
+  .qty { flex-direction: column; align-items: stretch; padding: var(--sp-1); }
+  .qty__label { justify-content: center; }
+  .qty .stepper { justify-content: space-between; }
+  .qty .stepper button { flex: 1; }
+}
+
+/* ═══ Menu contextuel ════════════════════════════════════════════════════ */
+
+/* La couche couvre la fenetre sans rien intercepter : seule la boite se
+   clique. La feuille de style du navigateur habille les popovers, d'ou les
+   remises a zero. */
+.menu {
+  position: fixed; inset: 0;
+  width: 100%; height: 100%;
+  max-width: none; max-height: none;
+  margin: 0; padding: 0; border: 0;
+  overflow: visible;
+  background: none;
+  color: var(--text);
+  z-index: var(--z-toast);
+  pointer-events: none;
+}
+.menu__box {
+  position: absolute;
+  min-width: 220px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: var(--sp-1);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+  animation: fade var(--dur-fast) var(--ease);
+}
+.menu__head { display: none; }
+.menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 9px var(--sp-3);
+  border-radius: var(--r-md);
+  font-size: var(--text-sm);
+  text-align: left;
+}
+.menu__item > svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+.menu__item:hover, .menu__item:focus { background: var(--surface-2); }
+.menu__item:focus-visible { outline-offset: -2px; }
+.menu__item--danger, .menu__item--danger > svg { color: var(--danger); }
+.menu__text { flex: 1; min-width: 0; }
+.menu__hint { margin-left: 5px; color: var(--text-3); }
+
+/* Au pouce, le menu devient une feuille au bas de l'ecran, titree : la carte
+   dont on parle est souvent masquee par la feuille elle-meme. */
+@media (max-width: 860px) {
+  .menu { pointer-events: auto; background: var(--scrim); }
+  .menu__box {
+    inset: auto 0 0 0;
+    max-width: none;
+    max-height: 80dvh;
+    overflow-y: auto;
+    padding: var(--sp-3) var(--sp-3) calc(var(--sp-4) + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    border-width: 1px 0 0;
+    animation: rise var(--dur) var(--ease-out);
+  }
+  .menu__head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--sp-3);
+    padding: 0 0 var(--sp-2) var(--sp-3);
+  }
+  .menu__title { font-weight: 600; min-width: 0; }
+  .menu__item { min-height: var(--tap); font-size: var(--text-base); }
 }
 
 /* ═══ Listes ═════════════════════════════════════════════════════════════ */
@@ -1346,9 +1474,8 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 /* ── Fiche detaillee d'une carte ──────────────────────────────────────────── */
 
 /* Le titre d'une carte ouvre sa fiche, partout ou il parait. */
-.mtg-card__name:not([data-no-detail]),
 .deck-line__name { cursor: pointer; }
-.mtg-card__name:not([data-no-detail]):hover,
+.mtg-card__name:hover,
 .deck-line__name:hover { text-decoration: underline; }
 
 .card-detail { display: flex; gap: var(--sp-5); align-items: flex-start; flex-wrap: wrap; }
@@ -1366,9 +1493,10 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .card-detail__tags,
 .card-detail__market { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 .card-detail__mine {
-  display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: baseline;
+  display: flex; flex-direction: column; gap: var(--sp-1);
   font-size: var(--text-sm);
 }
+.card-detail__mine .avail { font-size: var(--text-sm); }
 .card-detail__mine a { color: var(--accent); }
 
 .card-detail__editions { margin-top: var(--sp-5); }
@@ -1487,7 +1615,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 /* La part et le cout se centrent sur leur barre : la colonne est etiree, sans
    quoi les deux se collaient a gauche. */
 .curve__pct, .curve__label {
-  font-size: 10px; color: var(--text-3); line-height: 1.1; text-align: center;
+  font-size: var(--text-xs); color: var(--text-3); line-height: 1.1; text-align: center;
 }
 .curve__pct { min-height: 11px; }
 
@@ -1498,7 +1626,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   min-width: 0;
 }
 .curve-avg__label { text-transform: uppercase; letter-spacing: 0.06em; }
-.curve-avg__value { font-size: var(--text-sm); color: var(--text-1); }
+.curve-avg__value { font-size: var(--text-sm); color: var(--text); }
 .curve-avg__ref {
   /* Le nom d'un commandant — deux noms, pour une paire — ne doit pas pousser
      la courbe a s'elargir. */
@@ -1660,37 +1788,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .mana-token--R { background: var(--mtg-r); }
 .mana-token--G { background: var(--mtg-g); }
 
-/* ── Vignette unique : possession, reglage, marche ───────────────────────── */
-
 .mtg-card__frame { cursor: pointer; }
-.mtg-card__owned {
-  display: flex; gap: var(--sp-2); flex-wrap: wrap;
-  font-size: var(--text-xs); color: var(--text-2);
-}
-.mtg-card__ops { display: flex; align-items: center; gap: var(--sp-2); }
-/* Les boutons tombent au bas de la vignette : d'une carte a l'autre, ils
-   s'alignent alors sur une meme ligne, quelle que soit la longueur du titre. */
-.mtg-card__foot { flex: 1; }
-.mtg-card__bottom {
-  margin-top: auto; padding-top: var(--sp-2);
-  display: flex; flex-direction: column; gap: var(--sp-2);
-}
-/* Le chemin vers « dans quel commandant jouer cette carte », sous chaque
-   vignette. Pleine largeur : c'est une question, pas un troisieme bouton de la
-   ligne d'achat, et le libelle ne tiendrait pas a cote des deux autres. Il
-   s'enroule plutot que de deborder — les grilles reduites le serrent a 116 px. */
-.mtg-card__commander {
-  width: 100%;
-  justify-content: center;
-  text-align: center;
-  white-space: normal;
-}
-
-.mtg-card__actions { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
-.mtg-card__actions .btn,
-.mtg-card__market .btn { flex: 1; justify-content: center; }
-.mtg-card__actions .btn.is-done,
-.mtg-card__market .btn.is-done { border-color: var(--line-accent); color: var(--accent); }
 
 @media (max-width: 860px) {
   .card-grid { --card-min: 152px; }
@@ -1789,6 +1887,42 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 
 .chip--color { padding: 5px 9px; }
 
+/* Bouton « Filtres », rappel des filtres actifs, et panneau deplace dans une
+   feuille sur petit ecran (MM.filters). */
+.filters-open__count {
+  min-width: 18px; height: 18px;
+  padding: 0 5px;
+  display: inline-grid; place-items: center;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.filters-open--small { display: none; }
+
+.filters-recap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.filters-recap .chip { background: var(--accent-wash); border-color: var(--line-accent);
+  color: var(--accent-bright); }
+
+/* Un groupe de filtres : son intitule au-dessus de ses choix. */
+.filter-group { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+
+@media (max-width: 860px) {
+  .filters-open--small { display: inline-flex; }
+  /* Dans la page, les filtres repoussaient la liste sous le premier ecran. */
+  .filters-panel { display: none !important; }
+  .modal .filters-panel {
+    display: flex !important;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-5);
+    padding: 0; margin: 0; border: 0; background: none;
+  }
+  .modal .filters-panel .select { width: 100%; max-width: none !important; }
+}
+
 /* ═══ Modales et tiroirs ═════════════════════════════════════════════════ */
 
 .modal {
@@ -1798,7 +1932,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   display: grid;
   place-items: center;
   padding: var(--sp-4);
-  background: rgba(3, 3, 6, 0.78);
+  background: var(--scrim);
   backdrop-filter: blur(6px);
   animation: fade var(--dur) var(--ease);
 }
@@ -1950,6 +2084,17 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Les durees du projet tombent deja a zero (tokens.css). Restent les boucles
+   d'attente, dont la duree est propre : elles s'arretent, et le squelette
+   comme la roue gardent leur dessin. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* ═══ Ecran de depart d'un outil ═════════════════════════════════════════ */
 /* Les pages d'analyse s'ouvraient sur un titre, un menu deroulant et un vide.
    Ce bloc occupe l'attente : il explique la marche a suivre, ce que l'outil
@@ -2091,6 +2236,10 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .deck-strip { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
 
+/* ═══ Commandants proposes ═══════════════════════════════════════════════ */
+
+/* Partages par les trois facons de trouver un commandant, et par leurs fiches. */
+
 /* ═══ Utilitaires ════════════════════════════════════════════════════════ */
 
 /* L'attribut hidden vient de la feuille du navigateur : n'importe quelle
@@ -2164,21 +2313,19 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
     position: fixed;
     inset: 0;
     z-index: calc(var(--z-nav) - 1);
-    background: rgba(3, 3, 6, 0.6);
+    background: var(--scrim);
     backdrop-filter: blur(2px);
     animation: fade var(--dur) var(--ease);
   }
 
   /* Le burger porte son nom : trois barres seules ne disent pas qu'on ouvre la
-     navigation, et c'est le seul acces au menu sur petit ecran. Le remplissage
-     se resserre — la barre doit loger ce bouton, deux pastilles et le numero de
-     version dans 320 px. */
+     navigation, et c'est le seul acces au menu sur petit ecran. */
   .topbar__burger { display: inline-flex; padding-inline: 10px; }
   .topbar { gap: var(--sp-2); padding: 0 var(--sp-4); }
 
   .content { padding: var(--sp-5) var(--sp-4) calc(var(--bottombar-h) + var(--sp-10)); }
 
-  /* Barre d'onglets, avec l'ajout de cartes sous le pouce */
+  /* Barre d'onglets, avec l'amelioration d'un deck sous le pouce */
   .bottombar {
     position: fixed;
     inset: auto 0 0 0;
@@ -2200,18 +2347,18 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
     justify-content: center;
     gap: 3px;
     height: 100%;
-    font-size: 10px;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--text-3);
     transition: color var(--dur-fast) var(--ease);
   }
 
-  .tab svg { width: 20px; height: 20px; }
-  .tab[aria-current="page"] { color: var(--accent); }
+  .tab__icon svg { width: 20px; height: 20px; }
+  .tab[aria-current] { color: var(--accent); }
 
   .tab--primary { position: relative; }
 
-  .tab--primary span {
+  .tab--primary .tab__icon {
     position: absolute;
     top: -18px;
     width: 48px; height: 48px;
@@ -2223,8 +2370,8 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
     border: 3px solid var(--bg);
   }
 
-  .tab--primary span svg { width: 22px; height: 22px; }
-  .tab--primary em { margin-top: 30px; font-style: normal; }
+  .tab--primary .tab__icon svg { width: 22px; height: 22px; }
+  .tab--primary .tab__label { margin-top: 30px; }
 
   .hero__title { font-size: var(--text-2xl); }
   .hero__body { padding: var(--sp-6) var(--sp-5) var(--sp-5); }
@@ -2238,11 +2385,12 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .card-grid--sm { --card-min: 96px; }
   .toasts { left: var(--sp-4); right: var(--sp-4); bottom: calc(var(--bottombar-h) + var(--sp-4)); }
   .toast { max-width: none; }
-  .modal { align-items: flex-end; padding: 0; }
+  /* --keyboard : hauteur que le clavier virtuel recouvre, tenue par mm.js. */
+  .modal { align-items: end; padding: 0 0 var(--keyboard, 0px); }
   .modal__box {
     width: 100%;
     max-height: 92vh;
-    max-height: 92dvh;
+    max-height: calc(92dvh - var(--keyboard, 0px));
     border-radius: var(--r-xl) var(--r-xl) 0 0;
   }
   /* Le clavier virtuel mange le bas de l'ecran, et l'encoche le reste : sans
@@ -2307,11 +2455,14 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   /* Le « + » et le « − » d'une vignette sont les gestes les plus repetes de
      l'application : ce sont eux qui meritent le plus de place. */
   .stepper button { width: var(--tap); height: var(--tap); font-size: var(--text-lg); }
+  .stepper button svg { width: 18px; height: 18px; }
   .stepper__value { min-width: 34px; font-size: var(--text-sm); }
-  /* Le reglage occupe desormais la moitie de la vignette : « en collection »
-     passe dessous plutot que de se casser en trois lignes dans les 40 px qui
-     lui restaient a droite. */
-  .mtg-card__ops { flex-wrap: wrap; }
+
+  /* Le « … » d'une vignette garde sa taille a cote du nom ; sa zone sensible
+     deborde de 8 px de chaque cote, soit --tap. */
+  .mtg-card__more { position: relative; }
+  .mtg-card__more::after { content: ""; position: absolute; inset: -8px; }
+  .mtg-card__why { min-height: 32px; }
 
   /* ── Formulaires ──────────────────────────────────────────────────────── */
 
@@ -2332,10 +2483,6 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 
   .autocomplete__item { min-height: var(--tap); }
   .autocomplete__list { max-height: 50dvh; overscroll-behavior: contain; }
-
-  /* ── Pastilles flottantes ─────────────────────────────────────────────── */
-
-  .support-tag { min-height: var(--tap); padding-inline: 16px; }
 
   /* Le numero de version doit rester ce petit reperage discret du coin : le
      grossir en ferait un element de l'interface, ce qu'il n'est pas. Seule sa
@@ -2368,6 +2515,6 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 }
 
 @media print {
-  .sidebar, .bottombar, .topbar, .toasts, .dock { display: none !important; }
+  .sidebar, .bottombar, .topbar, .toasts, .subnav, .corner { display: none !important; }
   body { background: #fff; color: #000; }
 }
