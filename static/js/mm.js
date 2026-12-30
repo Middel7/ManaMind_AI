@@ -65,7 +65,9 @@
 
   /** Passe par la connexion et revient ici ensuite. L'ancre est gardee : c'est
    *  elle qui designe l'onglet ouvert. */
+  let leaving = false;
   function askLogin() {
+    leaving = true;
     sessionStorage.removeItem('_mm_user');
     location.href = '/login?next='
       + encodeURIComponent(location.pathname + location.search + location.hash);
@@ -106,11 +108,9 @@
       data = await response.json().catch(() => null);
     }
 
-    // 405 : la route existe dans le code mais pas dans le serveur qui tourne.
-    // Le message par defaut (« Method Not Allowed ») n'aide en rien.
+    // 405 : la page date d'avant la version du serveur, ou l'inverse.
     if (response.status === 405) {
-      throw new Error('Cette action n’est pas disponible sur le serveur en cours '
-        + "d'exécution. Redémarrez-le pour charger la dernière version.");
+      throw new Error('Cette action n’est plus disponible telle quelle. Rechargez la page.');
     }
 
     if (!response.ok) {
@@ -212,6 +212,13 @@
       return `${rounded.toLocaleString('fr-FR', { maximumFractionDigits: digits })} %`;
     },
 
+    /** Part des decks qui jouent une carte. Sous 1 %, un arrondi a zero
+     *  laisserait croire que personne ne la joue. */
+    rate(value) {
+      if (!value) return 'dans aucun deck';
+      return value < 1 ? 'moins de 1 % des decks' : `${nfInt.format(Math.round(value))} % des decks`;
+    },
+
     /** "il y a 3 jours", "aujourd'hui", "il y a 2 mois" */
     since(iso) {
       if (!iso) return null;
@@ -238,7 +245,7 @@
     plural: (count, one, many) => `${nfInt.format(count)} ${count > 1 ? (many || one + 's') : one}`,
 
     finish(value) {
-      return { foil: 'Foil', etched: 'Gravé' }[value] || null;
+      return { foil: 'Foil', etched: 'Gravée' }[value] || null;
     },
 
     rarity(value) {
@@ -246,6 +253,12 @@
         common: 'Commune', uncommon: 'Peu commune',
         rare: 'Rare', mythic: 'Mythique', special: 'Spéciale', bonus: 'Bonus',
       }[value] || value || '';
+    },
+
+    /** Couleur de Magic, ecrite en entier. */
+    color(value) {
+      return { W: 'blanc', U: 'bleu', B: 'noir', R: 'rouge', G: 'vert',
+               C: 'incolore' }[value] || value || '';
     },
 
     /** Type de carte, tel qu'il s'imprime en francais. */
@@ -317,8 +330,10 @@
 
     pips(colors) {
       const list = (colors && colors.length) ? colors : ['C'];
-      return `<span class="pips">${list
-        .map((c) => `<span class="pip pip--${esc(c)}" title="${esc(c)}"></span>`)
+      const names = list.map((c) => MM.fmt.color(c)).join(', ');
+      return `<span class="pips" role="img" aria-label="Identité de couleur : ${esc(names)}"
+        title="${esc(names)}">${list
+        .map((c) => `<span class="pip pip--${esc(c)}"></span>`)
         .join('')}</span>`;
     },
   };
@@ -328,7 +343,8 @@
   function toastHost() {
     let host = el('.toasts');
     if (!host) {
-      host = node('<div class="toasts" role="status" aria-live="polite"></div>');
+      // Sans role d'annonce : c'est MM.announce qui parle, une seule fois.
+      host = node('<div class="toasts" role="region" aria-label="Notifications" data-mm-live></div>');
       document.body.appendChild(host);
     }
     return host;
@@ -336,33 +352,71 @@
 
   /** Dit un message aux lecteurs d'ecran sans rien afficher : un compte qui
    *  change, des resultats filtres, un chargement qui aboutit. */
-  MM.announce = function (message) {
-    let host = el('#mmLive');
-    if (!host) {
-      host = node('<div class="sr-only" id="mmLive" role="status" aria-live="polite"></div>');
-      document.body.appendChild(host);
-    }
+  MM.announce = function (message, { urgent = false } = {}) {
+    const host = liveHost(urgent);
+    // Deux messages du meme instant se disent l'un apres l'autre : une
+    // confirmation suivie d'un compte se perdait, remplacee avant d'etre lue.
+    host._mmPending = [...(host._mmPending || []), message];
+    clearTimeout(host._mmTimer);
     // Vide d'abord : deux fois de suite le meme texte ne serait dit qu'une fois.
     host.textContent = '';
-    setTimeout(() => { host.textContent = message; }, 60);
+    host._mmTimer = setTimeout(() => {
+      host.textContent = host._mmPending.join(' ');
+      host._mmPending = [];
+      // Un message perime ne doit pas se relire en parcourant la fin de page.
+      host._mmTimer = setTimeout(() => { host.textContent = ''; }, 8000);
+    }, 60);
   };
 
-  MM.toast = function (message, kind = 'info', ms = 3600) {
-    // Une erreur interrompt la lecture en cours ; une confirmation attend.
-    const item = node(`<div class="toast toast--${esc(kind)}"
-        ${kind === 'error' ? 'role="alert"' : ''}>
-        <span class="toast__mark"></span><span>${esc(message)}</span>
+  /** Les deux zones d'annonce, posees des l'ouverture de la page : un lecteur
+   *  d'ecran ignore souvent une zone creee en meme temps que son texte. */
+  function liveHost(urgent) {
+    const id = urgent ? 'mmAlert' : 'mmLive';
+    let host = el(`#${id}`);
+    if (!host) {
+      host = node(`<div class="sr-only" id="${id}" role="${urgent ? 'alert' : 'status'}" data-mm-live></div>`);
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+
+  /** Une erreur (ms a 0) reste jusqu'a ce qu'on la ferme : cinq secondes ne
+   *  suffisent pas a lire une phrase a la loupe ou en synthese vocale. Le
+   *  message suivant la chasse : la reussite d'un second essai s'affichait sous
+   *  l'echec du premier. */
+  MM.toast = function (message, kind = 'info', ms = 5000) {
+    const now = performance.now();
+    els('.toast', toastHost()).forEach((other) => {
+      // Deux echecs du meme instant n'ont pas la meme cause : ils se lisent tous
+      // les deux, sauf s'ils disent la meme chose.
+      const together = now - other._mmSince < 1000;
+      if (other._mmText === message || (other.matches('.toast--error') && !together)) other.remove();
+    });
+    const item = node(`<div class="toast toast--${esc(kind)}">
+        <span class="toast__mark"></span><span class="grow">${esc(message)}</span>
+        <button class="btn btn--ghost btn--icon btn--sm" type="button"
+                aria-label="Fermer la notification">${MM.icons.close}</button>
       </div>`);
-    toastHost().appendChild(item);
-    setTimeout(() => {
+    item._mmSince = now;
+    item._mmText = message;
+    let timer = null;
+    const leave = () => {
       item.classList.add('toast--leaving');
       setTimeout(() => item.remove(), 250);
-    }, ms);
+    };
+    const arm = () => { if (ms) timer = setTimeout(leave, ms); };
+    el('button', item).addEventListener('click', leave);
+    ['pointerenter', 'focusin'].forEach((type) => item.addEventListener(type, () => clearTimeout(timer)));
+    ['pointerleave', 'focusout'].forEach((type) => item.addEventListener(type, arm));
+    toastHost().appendChild(item);
+    arm();
+    // Une erreur interrompt la lecture en cours ; une confirmation attend.
+    MM.announce(message, { urgent: kind === 'error' });
     return item;
   };
 
   MM.toast.ok = (message) => MM.toast(message, 'ok');
-  MM.toast.error = (message) => MM.toast(message, 'error', 5200);
+  MM.toast.error = (message) => MM.toast(message, 'error', 0);
 
   /* ══ Modale ════════════════════════════════════════════════════════════ */
 
@@ -384,21 +438,29 @@
    *
    * @returns {Function} a appeler pour tout rendre en l'etat
    */
+  const traps = [];
+
   function trapFocus(container) {
     const previous = document.activeElement;
+    traps.push(container);
 
     function onTab(event) {
-      if (event.key !== 'Tab') return;
+      // Une fenetre ouverte par-dessus garde la main sur Tab.
+      if (event.key !== 'Tab' || traps[traps.length - 1] !== container) return;
       const list = focusables(container);
       if (!list.length) { event.preventDefault(); return; }
       const first = list[0];
       const last = list[list.length - 1];
-      // document.activeElement suffit : la cible de l'evenement peut etre le
-      // conteneur lui-meme quand il porte tabindex="-1".
-      if (event.shiftKey && document.activeElement === first) {
+      const active = document.activeElement;
+      // Dehors : un contenu redessine a rendu le focus au corps du document.
+      // Sur la boite elle-meme (tabindex="-1") : elle n'est pas dans la liste,
+      // et Maj+Tab en sortait par le haut.
+      const outside = !container.contains(active);
+      const onBox = !outside && !list.includes(active) && active.contains(first);
+      if (event.shiftKey && (outside || onBox || active === first)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (outside || active === last)) {
         event.preventDefault();
         first.focus();
       }
@@ -409,6 +471,7 @@
     // element qu'on quitte ne sert a rien et rouvre parfois ce qu'on ferme.
     return function release(rendre = true) {
       document.removeEventListener('keydown', onTab, true);
+      traps.splice(traps.indexOf(container), 1);
       if (!rendre) return;
       if (previous && previous.isConnected && previous !== document.body) previous.focus();
       // Le declencheur a disparu, sa liste ayant ete redessinee : la page
@@ -438,6 +501,22 @@
   // celle-la. Chacune ecoutait la touche pour elle, et une fiche ouverte depuis
   // une autre fenetre les fermait toutes les deux.
   const modals = [];
+
+  /* aria-modal ne suffit pas a tous les lecteurs d'ecran : la page sous la
+     fenetre devient inerte. Le coin du zoom reste actif, il regle aussi les
+     cartes d'une fiche. Une marque evite de lever un inert pose ailleurs. */
+  function freezeBehind() {
+    const top = modals[modals.length - 1];
+    Array.from(document.body.children).forEach((item) => {
+      if (item.matches('script, #mmCorner, [data-mm-live]')) return;
+      if (top && item !== top) {
+        if (!item.inert) { item.inert = true; item.dataset.mmFrozen = ''; }
+      } else if ('mmFrozen' in item.dataset) {
+        item.inert = false;
+        delete item.dataset.mmFrozen;
+      }
+    });
+  }
 
   MM.modal = function ({ title, body, footer, wide = false, focusBox = false, onClose }) {
     if (openMenu) openMenu.close(true);
@@ -476,13 +555,18 @@
       document.removeEventListener('keydown', onKey);
       modals.splice(modals.indexOf(overlay), 1);
       overlay.remove();
+      // Avant de rendre le focus : un element inerte ne le prend pas.
+      freezeBehind();
       libererFond();
       if (release) release();
       if (onClose) onClose();
     }
 
+    // defaultPrevented : une liste de completion ouverte dans la fenetre prend
+    // Echap pour elle ; la fenetre attend le suivant.
     function onKey(event) {
-      if (event.key === 'Escape' && modals[modals.length - 1] === overlay) close();
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (modals[modals.length - 1] === overlay) close();
     }
 
     overlay.addEventListener('click', (event) => {
@@ -493,6 +577,7 @@
     modals.push(overlay);
     bloquerFond();
     release = trapFocus(overlay);
+    freezeBehind();
 
     // Un champ de saisie d'abord, sinon la boite elle-meme : le lecteur
     // d'ecran annonce alors le titre de la fenetre plutot que de rester sur la
@@ -570,7 +655,7 @@
 
   /* ══ Icones ════════════════════════════════════════════════════════════ */
 
-  const svg = (paths, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  const svg = (paths, extra = '') => `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${extra}>${paths}</svg>`;
 
   MM.icons = {
@@ -864,7 +949,7 @@
 
     const shell = node(`
       <div class="app">
-        <aside class="sidebar" id="mmSidebar"></aside>
+        <aside class="sidebar" id="mmSidebar" aria-label="Menu"></aside>
         <div class="main">
           <header class="topbar">
             <button class="btn btn--ghost topbar__burger" id="mmBurger" type="button">
@@ -881,6 +966,8 @@
     page.classList.add('content');
     page.setAttribute('role', 'main');
     page.setAttribute('tabindex', '-1');
+    liveHost(false);
+    liveHost(true);
 
     // Au clavier, chaque page commencait par une dizaine de liens de menu.
     document.body.insertAdjacentHTML('afterbegin',
@@ -1005,7 +1092,20 @@
     bindLogout();
 
     // Verification reseau : rafraichit l'affichage si la session a change
-    const fresh = await MM.session.load();
+    let fresh = null;
+    try {
+      fresh = await MM.session.load();
+    } catch (error) {
+      if (leaving) return null;
+      // La session en memoire suffit a ouvrir la page : chaque route verifie la
+      // vraie. Sans elle, il n'y a rien a montrer, et il faut le dire plutot
+      // que de rester sur des formes grises.
+      if (user) return user;
+      els(':scope > :not(#mmSubnav, h1.sr-only)', page).forEach((item) => item.remove());
+      page.insertAdjacentHTML('beforeend', MM.failure(error.message));
+      el('[data-act="retry"]', page).addEventListener('click', () => location.reload());
+      return null;
+    }
     if (fresh && (!user || fresh.display_name !== user.display_name || fresh.role !== user.role)) {
       sidebar.innerHTML = renderSidebar(nav, fresh);
       els('[data-avatar]').forEach((avatar) => { avatar.textContent = initials(fresh); });
@@ -1060,6 +1160,7 @@
     const anchor = document.createComment('filtres');
     let sheet = null;
     let changed = false;
+    let shownChips = null;
 
     panel.classList.add('filters-panel');
     trigger.classList.add('filters-open');
@@ -1103,10 +1204,15 @@
       trigger.setAttribute('aria-expanded', String(!panel.hidden));
     });
 
+    // Le bouton « Filtres » n'existe pas sur grand ecran : la lecture reprend
+    // alors au premier reglage, plutot que d'etre renvoyee en haut de page.
+    const leaveRecap = () => (trigger.offsetParent ? trigger
+      : el('button, select, input', panel) || trigger).focus();
+
     recap.addEventListener('click', (event) => {
       if (event.target.closest('[data-filters-reset]')) {
         reset();
-        trigger.focus();
+        leaveRecap();
         return;
       }
       const chip = event.target.closest('[data-clear]');
@@ -1116,7 +1222,8 @@
       if (found) found.clear();
       // La pastille cliquee n'existe plus : le focus passe a sa voisine.
       const next = els('[data-clear]', recap);
-      (next[Math.min(at, next.length - 1)] || trigger).focus();
+      if (next.length) next[Math.min(at, next.length - 1)].focus();
+      else leaveRecap();
     });
 
     // Elargir la fenetre rend les filtres a la page : la feuille n'a plus lieu
@@ -1133,12 +1240,16 @@
         ? `Filtres, ${MM.fmt.plural(filters.length, 'actif', 'actifs')}` : 'Filtres');
 
       recap.hidden = !filters.length;
-      recap.innerHTML = filters.map((filter, index) => `
+      const chips = filters.map((filter, index) => `
         <button class="chip" type="button" data-clear="${index}"
                 aria-label="Retirer le filtre ${esc(filter.label)}"
           >${esc(filter.label)}${MM.icons.close}</button>`).join('')
         + (filters.length > 1 ? `<button class="btn btn--ghost btn--sm" type="button"
              data-filters-reset>Tout effacer</button>` : '');
+      // Identique, le rappel n'est pas reecrit : la pastille qui a le focus le
+      // perdait a l'arrivee de la liste.
+      if (chips !== shownChips) recap.innerHTML = chips;
+      shownChips = chips;
 
       if (!sheet) return;
       const total = count();
@@ -1159,7 +1270,7 @@
    * contenu, et le panneau dit quel onglet le commande.
    *
    *   <div class="view-tabs" role="tablist" aria-label="Vues">
-   *     <button class="view-tab" type="button" data-tab="owned">Possédées</button>
+   *     <button class="view-tab" type="button" data-tab="owned">Possedees</button>
    *   </div>
    *
    * @param {HTMLElement} host la rangee ; chaque onglet porte data-tab
@@ -1306,7 +1417,8 @@
     };
     window.addEventListener('pagehide', keepPlace);
     return {
-      saved,
+      // Ne vaut que pour la premiere liste : la suivante repart d'une page.
+      get saved() { return saved; },
       restore() {
         if (saved && saved.y) window.scrollTo(0, saved.y);
         saved = null;
@@ -1320,7 +1432,7 @@
   function corner() {
     let host = el('#mmCorner');
     if (!host) {
-      host = node('<div class="corner" id="mmCorner"></div>');
+      host = node('<div class="corner" id="mmCorner" role="region" aria-label="Affichage"></div>');
       document.body.appendChild(host);
     }
     return host;
@@ -1487,7 +1599,7 @@
       results.forEach((card, index) => {
         const image = card.image_small || card.image_normal;
         const button = node(`
-          <button type="button" class="autocomplete__item" role="option"
+          <button type="button" class="autocomplete__item" role="option" tabindex="-1"
                   id="${listId}o${index}" data-index="${index}" aria-selected="false">
             ${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : ''}
             <span class="grow truncate">${esc(card.name || card.card_name)}${
@@ -1556,7 +1668,10 @@
         MM.recall.save(items[cursor].name || items[cursor].card_name);
         onPick(items[cursor]);
         close();
-      } else if (event.key === 'Escape') close();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      } else if (event.key === 'Tab') close();
     });
 
     document.addEventListener('click', (event) => {
@@ -1578,6 +1693,7 @@
   const RECALL_FIELDS = 'input[type="search"], input[data-recall]';
   let recallList = null;
   let recallInput = null;
+  let recallCursor = -1;
 
   MM.recall = {
     terms: (() => {
@@ -1617,9 +1733,26 @@
 
   function hideRecall() {
     if (recallList) recallList.remove();
-    if (recallInput) recallInput.setAttribute('aria-expanded', 'false');
+    if (recallInput) {
+      recallInput.setAttribute('aria-expanded', 'false');
+      recallInput.removeAttribute('aria-activedescendant');
+    }
     recallList = null;
     recallInput = null;
+    recallCursor = -1;
+  }
+
+  /** Fleches haut et bas : le focus reste dans le champ, comme pour la
+   *  completion d'une carte. */
+  function moveRecall(step) {
+    const options = els('.autocomplete__item', recallList);
+    recallCursor = recallCursor < 0 && step < 0
+      ? options.length - 1
+      : (recallCursor + step + options.length) % options.length;
+    options.forEach((option, index) =>
+      option.setAttribute('aria-selected', String(index === recallCursor)));
+    options[recallCursor].scrollIntoView({ block: 'nearest' });
+    recallInput.setAttribute('aria-activedescendant', options[recallCursor].id);
   }
 
   /** typed : appel venu de la frappe, qui ferme la liste des qu'il y a du
@@ -1637,10 +1770,12 @@
     wrap.classList.add('autocomplete');
     recallInput = input;
     recallList = node(`
-      <div class="autocomplete__list recall" role="listbox" aria-label="Recherches récentes">
-        <p class="recall__head">Recherches récentes</p>
-        ${terms.map((term) => `
-          <button type="button" class="autocomplete__item" role="option"
+      <div class="autocomplete__list recall" role="listbox" id="mmRecall"
+           aria-label="Recherches récentes">
+        <p class="recall__head" role="presentation">Recherches récentes</p>
+        ${terms.map((term, index) => `
+          <button type="button" class="autocomplete__item" role="option" tabindex="-1"
+                  id="mmRecallO${index}" aria-selected="false"
                   data-recall-term="${esc(term)}" title="Relancer « ${esc(term)} »">
             <span class="recall__icon">${MM.icons.history}</span>
             <span class="grow truncate">${esc(term)}</span>
@@ -1662,6 +1797,10 @@
       MM.recall.save(term);
     });
     wrap.appendChild(recallList);
+    // Un champ de recherche simple n'annonce pas de liste : il lui faut ce role.
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    if (!input.getAttribute('aria-controls')) input.setAttribute('aria-controls', 'mmRecall');
     input.setAttribute('aria-expanded', 'true');
   }
 
@@ -1693,7 +1832,25 @@
   document.addEventListener('keydown', (event) => {
     const input = recallField(event.target);
     if (!input) return;
-    if (event.key === 'Escape') hideRecall();
+    if (recallList && recallInput === input) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        moveRecall(event.key === 'ArrowDown' ? 1 : -1);
+        return;
+      }
+      if (event.key === 'Enter' && recallCursor >= 0) {
+        // Avant la page, qui lancerait sa recherche sur l'ancien texte.
+        event.preventDefault();
+        event.stopPropagation();
+        els('.autocomplete__item', recallList)[recallCursor].click();
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        hideRecall();
+        return;
+      }
+    }
     if (event.key === 'Enter' && event.isTrusted) MM.recall.save(input.value);
   }, true);
   document.addEventListener('change', (event) => {
@@ -1728,7 +1885,7 @@
    * pictogramme et sa couleur, les memes sur tous les ecrans.
    *
    * Deux regles :
-   *   - une reponse sans statut n'affiche rien : ecrire « Non possédée » la ou
+   *   - une reponse sans statut n'affiche rien : ecrire « Non possedee » la ou
    *     l'on n'en sait rien serait une fausse information ;
    *   - la couleur ne porte jamais le sens a elle seule : chaque repere a son
    *     pictogramme et son libelle.
@@ -1779,7 +1936,7 @@
      a ses decks n'apprend rien et noie les vrais manques. */
   const BASIC_LAND = /^(snow-covered )?(plains|island|swamp|mountain|forest|wastes)$/i;
 
-  /** « 3 possédées · 2 utilisées · 1 disponible » */
+  /** « 3 possedees · 2 utilisees · 1 disponible » */
   function countSentence({ name, owned, used, free }) {
     const s = (count) => (count > 1 ? 's' : '');
     const taken = Math.min(used, owned);
@@ -1804,7 +1961,7 @@
      *
      * @param {object} item  carte servie par l'API, avec son statut
      * @param {number} deckQty exemplaires dans le deck affiche. Une carte du
-     *   deck y est engagee par definition : dire qu'elle est « utilisée » ne
+     *   deck y est engagee par definition : dire qu'elle est « utilisee » ne
      *   servirait a rien. On dit si l'exemplaire est vraiment la pour ce deck,
      *   pris par un autre, ou s'il en manque.
      * @returns {{kind: string, label: string, hint: string}|null}
@@ -1936,9 +2093,19 @@
     const box = el('.menu__box', menu);
     const sheet = window.matchMedia('(max-width: 860px)').matches;
 
+    els('.menu[hidden]').forEach((closed) => closed.remove());
+    if (sheet) {
+      // Sur telephone, la page derriere la feuille ne doit pas se parcourir.
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.setAttribute('aria-label', title || 'Actions');
+    }
     host.appendChild(menu);
     if (menu.showPopover) menu.showPopover();
     trigger.setAttribute('aria-expanded', 'true');
+    // Le defilement d'une page continue un instant apres le geste : seul un
+    // vrai deplacement du bouton referme le menu cale dessous.
+    const openedAt = trigger.getBoundingClientRect().top;
 
     if (sheet) {
       bloquerFond();
@@ -1969,10 +2136,14 @@
       }
       trigger.setAttribute('aria-expanded', 'false');
       if (giveFocusBack && trigger.isConnected) trigger.focus();
-      menu.remove();
+      // Masque, et retire a la prochaine ouverture : une page qui attend la
+      // reponse du serveur remonte encore du bouton choisi a sa vignette.
+      if (menu.isConnected && menu.hidePopover) menu.hidePopover();
+      menu.hidden = true;
     }
     function onLeave(event) {
-      if (event.type === 'scroll' && menu.contains(event.target)) return;
+      if (event.type === 'scroll' && (menu.contains(event.target)
+          || Math.abs(trigger.getBoundingClientRect().top - openedAt) < 8)) return;
       close(false);
     }
     function onOutside(event) {
@@ -2064,17 +2235,24 @@
   const VARIANTS = {
     collection: { target: 'coll', menu: ['buy', 'sell', 'commander'] },
     deck: { target: 'deck', menu: ['buy', 'sell', 'commander'] },
-    analysis: { target: 'deck', menu: ['buylist', 'buy', 'commander'] },
-    buy: { primary: 'buy', menu: ['commander'] },
-    discover: { primary: 'commander', menu: ['buy', 'sell'] },
+    analysis: { target: 'deck', menu: ['buylist', 'buy', 'sell', 'commander'] },
+    buy: { primary: 'buy', menu: ['manage', 'sell', 'commander'] },
+    discover: { primary: 'commander', menu: ['manage', 'buy', 'sell'] },
   };
 
   /** Actions communes, nommees par leur cle dans `primary`, `menu` et `without`. */
   const ACTIONS = {
     buy: ({ name }) => ({ label: 'Acheter', hint: 'sur Cardmarket', icon: 'cart',
       href: MM.market.buy(name), external: true }),
-    sell: ({ name }) => ({ label: 'Vendre', hint: 'sur RELIC-TRADE', icon: 'coin',
+    // On ne vend que ce que l'on a. Sans information, l'action reste offerte.
+    sell: ({ name, mine }) => (mine === false ? null : {
+      label: 'Vendre', hint: 'sur RELIC-TRADE', icon: 'coin',
       href: MM.market.sell(name), external: true }),
+    // La ou la vignette ne regle pas la collection, sa fiche le fait : edition
+    // par edition, a l'ajout comme au retrait.
+    manage: ({ name, mine }) => ({
+      label: mine ? 'Gérer mes exemplaires' : 'Ajouter à ma collection',
+      icon: 'collection', detail: true, card: name }),
     commander: ({ name }) => ({ label: 'Trouver un commandant', icon: 'crown',
       href: `/cartes/commandant?card=${encodeURIComponent(name)}` }),
     // Ne se propose que la ou l'ecran sait si la carte est deja dans la liste.
@@ -2101,16 +2279,19 @@
   MM.cardKey = cardKey;
 
   function tileAction(entry, action) {
+    const { name, owned, status } = entry.facts;
     const made = typeof action === 'string'
-      ? ACTIONS[action]({ name: entry.facts.name, options: entry.options })
+      ? ACTIONS[action]({ name, options: entry.options,
+        mine: status ? owned > 0 || status === 'assumed' : undefined })
       : action;
     return made && { card: entry.facts.name, ...made };
   }
 
   function tileMenu(entry) {
     const { options, facts, variant } = entry;
-    const hidden = new Set([...(options.without || []), options.primary, variant.primary]);
     const own = [...(options.menu || [])];
+    // Une action deja en tete du menu, ou en bouton, ne s'y repete pas.
+    const hidden = new Set([...(options.without || []), options.primary, variant.primary, ...own]);
     if (entry.item.printing_unknown) {
       own.unshift({ label: 'Préciser l’édition', icon: 'edit', detail: true, card: facts.name });
     }
@@ -2167,7 +2348,9 @@
 
     control(entry) {
       const { item, options, facts, variant } = entry;
-      const primary = options.primary || variant.primary;
+      const primary = options.primary
+        || ((options.without || []).includes(variant.primary) ? null : variant.primary);
+      if (!primary && !variant.target) return '';
       if (primary) {
         const action = tileAction(entry, primary);
         const inside = `${MM.icons[action.icon] || ''}<span>${esc(action.label)}</span>`;
@@ -2231,7 +2414,11 @@
    * `act` revient a la page dans data-act, avec le nom dans data-card.
    */
   MM.cardTile = function (item, options = {}) {
-    const variant = VARIANTS[options.variant] || VARIANTS.collection;
+    if (!VARIANTS[options.variant]) {
+      // Un ecran qui oublie sa variante reglerait la collection au lieu du deck.
+      throw new Error(`Vignette sans variante connue : ${options.variant}`);
+    }
+    const variant = VARIANTS[options.variant];
     const entry = { item, variant, facts: cardFacts(item), html: {},
       // Un reglage de deck part de zero quand la page ne dit rien : c'est ce
       // compte que la reponse du serveur vient ensuite remplacer.
@@ -2306,6 +2493,34 @@
     }
   }
 
+  /**
+   * Redessine une partie d'ecran sans perdre le focus : au clavier, un filtre
+   * ou un reglage qui reconstruit la liste renvoyait en haut de la page.
+   *
+   *   MM.keepFocus(() => { host.innerHTML = liste(); });
+   *
+   * Le focus revient sur l'element qui porte les memes data-*, dans la vignette
+   * de la meme carte s'il y en avait une.
+   */
+  MM.keepFocus = function (draw) {
+    const old = document.activeElement;
+    const within = (node, selector) => (node && node.closest ? node.closest(selector) : null);
+    const card = within(old, '.mtg-card');
+    const name = card && card.dataset.name;
+    const same = old ? Object.entries(old.dataset).map(([key, value]) =>
+      `[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${
+        CSS.escape(value)}"]`).join('') : '';
+    const result = draw();
+    if (old && old !== document.body && !old.isConnected) {
+      const root = name ? els('.mtg-card').find((node) => node.dataset.name === name) : document;
+      const next = (old.id && document.getElementById(old.id))
+        || (root && same && el(`${same}:not(:disabled)`, root))
+        || (root && name && el('.mtg-card__name', root));
+      if (next) next.focus({ preventScroll: true });
+    }
+    return result;
+  };
+
   /** Change la carte ou les options d'une vignette deja affichee.
    *  @param {HTMLElement} target la vignette, ou un element qu'elle contient */
   MM.updateTile = function (target, { item, options } = {}) {
@@ -2317,7 +2532,8 @@
     redrawTile(Number(article.dataset.tile), entry);
   };
 
-  const FACT_FIELDS = ['owned', 'used', 'free', 'opened', 'unknown_printing', 'status'];
+  const FACT_FIELDS = ['owned', 'used', 'free', 'opened', 'unknown_printing', 'deck_count',
+    'status'];
 
   /** Reporte la reponse d'un reglage sur toutes les vignettes de la carte. */
   function spreadFacts(name, result, target, itemId) {
@@ -2329,6 +2545,7 @@
       Object.assign(entry.item, facts);
       if (target === 'deck' && entry.options.deckQty != null) {
         entry.options.deckQty = result.deck_quantity;
+        entry.item.deck_quantity = result.deck_quantity;
       }
       if (target === 'coll' && itemId && Number(entry.item.id) === itemId) {
         entry.item.quantity = result.quantity;
@@ -2356,8 +2573,12 @@
     event.preventDefault();
     event.stopPropagation();
     // Un bouton desactive perd le focus : pendant l'envoi, il reste actif et
-    // les appuis suivants sont ignores.
-    if (button.dataset.busy) return;
+    // les appuis suivants sont ignores. De meme juste apres un ajout ou un
+    // retrait : le bouton vient de ceder la place a un autre, et le second
+    // temps d'un double-clic ajoutait un exemplaire de trop, ou defaisait le
+    // geste.
+    const article = button.closest('[data-tile]');
+    if (button.dataset.busy || (article && performance.now() < article._mmReady)) return;
 
     const [target, way] = button.dataset.mm.split('-');
     const name = button.dataset.card;
@@ -2387,6 +2608,8 @@
         el('.stepper__value', stepper).textContent = MM.fmt.int(count);
         el('[data-mm$="-dec"]', stepper).disabled = !(count > 0);
       }
+      // 500 ms : la duree d'un double-clic sous Windows.
+      if (article && !stepper) article._mmReady = performance.now() + 500;
       spreadFacts(name, result, target, itemId);
       MM.announce(`${name} : ${MM.fmt.int(count)} dans ${
         target === 'coll' ? 'votre collection' : 'ce deck'}.`);
@@ -2408,8 +2631,10 @@
   };
   // Les collections a theme proposent les memes langues que les exemplaires.
   MM.languages = Object.entries(LANGUAGES);
-  const FINISH_LABELS = { nonfoil: 'Non foil', foil: 'Foil', etched: 'Gravé' };
-  const CONDITIONS = ['NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
+  const FINISH_LABELS = { nonfoil: 'Normale', foil: 'Foil', etched: 'Gravée' };
+  // Les sigles sont ceux du marche ; seuls, ils ne parlent qu'aux vendeurs.
+  const CONDITIONS = { NM: 'NM — quasi neuve', EX: 'EX — excellente', GD: 'GD — bonne',
+                       LP: 'LP — peu jouée', PL: 'PL — jouée', PO: 'PO — abîmée' };
 
   /**
    * Fenetre de detail d'une carte : son texte, les exemplaires que l'on en
@@ -2573,7 +2798,7 @@
                       ${choices(languages, entry.language, LANGUAGES)}</select>
                     <select class="select" data-field="condition" aria-label="État">
                       <option value="" ${entry.condition ? '' : 'selected'}>État non précisé</option>
-                      ${choices(CONDITIONS, entry.condition, {})}</select>
+                      ${choices(Object.keys(CONDITIONS), entry.condition, CONDITIONS)}</select>
                   </div>
                 </div>
                 <div class="row__aside">
@@ -2604,7 +2829,7 @@
           <span class="grow"></span>
           <button class="btn btn--sm btn--ghost" type="button" data-pick-cancel>Annuler</button>
         </div>` : `
-        <p class="xs dim card-detail__hint">Un clic sur une édition la montre partout où cette
+        <p class="xs dim card-detail__hint">L’édition choisie se montre partout où cette
           carte n’est pas un exemplaire de votre collection : decks, analyses, achats.
           ${preferred ? `<button class="btn btn--sm btn--ghost" type="button" data-pref-reset
             >Revenir au choix automatique</button>` : ''}</p>`;
@@ -2822,7 +3047,10 @@
         if (picking === id) picking = null; else startPicking(id);
         redraw();
         const guide = el('.card-detail__pick', dialog.body);
-        if (guide) guide.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (guide) {
+          guide.scrollIntoView({ block: 'nearest',
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
         return;
       }
 
@@ -2939,6 +3167,7 @@
    *     contenu du deck peut arriver apres l'ouverture de la fenetre
    *   basics  {boolean} proposer d'emblee les terrains de base, qu'on ajoute
    *     et retire par dizaines sans avoir a les chercher
+   *   onClose {()=>void} une fois la fenetre refermee
    * @returns {object} la fenetre { root, body, close }
    */
   /** Les terrains de base, Wastes compris pour les decks incolores. */
@@ -2947,7 +3176,7 @@
   MM.addCardDialog = function ({ title = 'Ajouter une carte au deck',
                                  deckQty = () => 0,
                                  ready = () => Promise.resolve(),
-                                 basics = false } = {}) {
+                                 basics = false, onClose = null } = {}) {
     const dialog = MM.modal({
       title,
       wide: true,
@@ -2965,7 +3194,10 @@
                </div>
                <div id="mmAddResults"></div>
              </div>`,
-      onClose: () => document.removeEventListener('mm:card-change', onChange),
+      onClose() {
+        document.removeEventListener('mm:card-change', onChange);
+        if (onClose) onClose();
+      },
     });
 
     const input = el('#mmAddCard', dialog.root);
@@ -3174,17 +3406,26 @@
           + (refShare === null ? '' : `, contre ${Math.round(refShare)} % pour ce commandant`);
         return `
         <span class="curve__bar" data-bucket="${index}" title="${esc(title)}">
-          <span class="curve__pct">${count ? `${Math.round(share)} %` : ''}</span>
-          <span class="curve__track">
+          <span class="curve__pct" aria-hidden="true">${count ? `${Math.round(share)} %` : ''}</span>
+          <span class="curve__track" aria-hidden="true">
             <span class="curve__fill" style="height:${(share / scale) * 100}%"></span>
             ${refShare === null ? '' : `<span class="curve__ref"
               style="bottom:${(refShare / scale) * 100}%"></span>`}
           </span>
-          <span class="curve__label">${label}</span>
+          <span class="curve__label" aria-hidden="true">${label}</span>
         </span>`;
       }).join('');
 
+      // Les barres ne disent rien a qui ne les voit pas : la courbe entiere se
+      // lit d'une traite, dans l'ordre des couts. A cote et non en role="img" :
+      // un ecran qui fait des barres des boutons les rendrait muettes.
+      const reading = shares.map((share, index) =>
+        `coût ${index}${index === BUCKETS - 1 ? ' et plus' : ''} : `
+        + `${MM.fmt.plural(buckets[index], 'carte')}, ${Math.round(share)} %`
+        + (refShares ? ` contre ${Math.round(refShares[index])} % en moyenne` : '')).join(' ; ');
+
       return `<div class="curve-block">
+        <p class="sr-only">Courbe de mana. ${esc(reading)}.</p>
         <div class="curve" style="--curve-h:${height}px">${bars}</div>
         ${average && total ? MM.mana.averageLine(list, commander, reference) : ''}
       </div>`;
@@ -3212,8 +3453,8 @@
         <b class="curve-avg__value">${MM.fmt.dec(average)}</b>
         ${ref ? `<span class="curve-avg__ref">
           <i class="curve-avg__key" aria-hidden="true"></i>
-          vs <b>${MM.fmt.dec(ref.avg_mana_value)}</b>
-          <span class="dim">des decks ${esc(ref.commander)}</span></span>, ${gap}` : ''}
+          contre <b>${MM.fmt.dec(ref.avg_mana_value)}</b>
+          <span class="dim">pour les decks ${esc(ref.commander)},</span></span> ${gap}` : ''}
       </div>`;
     },
 
@@ -3249,8 +3490,9 @@
           <span class="mana-row__label">${esc(label)}</span>
           ${shown.map((color) => `
             <span class="mana-count mana-count--${color}"
-                  title="${counts[color]} sur ${total} — ${esc(label.toLowerCase())} ${color}">
-              <span class="mana-count__n"><span class="pip pip--${color}"></span>${counts[color]}</span>
+                  title="${counts[color]} sur ${total} — ${esc(label.toLowerCase())}, ${MM.fmt.color(color)}">
+              <span class="mana-count__n"><span class="pip pip--${color}" role="img"
+                aria-label="${MM.fmt.color(color)}"></span>${counts[color]}</span>
               <span class="dim">${Math.round((counts[color] / total) * 100)} %</span></span>`).join('')}
           ${extra || ''}
         </div>`;
@@ -3275,7 +3517,7 @@
           <span class="mana-count"><span class="strong">${MM.fmt.dec(average)}</span></span>
           ${ref ? `<span class="xs dim">
             <i class="curve-avg__key" aria-hidden="true"></i>
-            vs ${MM.fmt.dec(ref.avg_mana_value)} pour ce commandant,
+            contre ${MM.fmt.dec(ref.avg_mana_value)} pour ce commandant,
             ${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta)))}</span>` : ''}
         </div>`;
     },
@@ -3289,7 +3531,7 @@
       return `<span class="xs dim"
         title="Moyenne estimée : sur les 100 cartes d’un deck, ce qui n’est pas un sort est un terrain">
         <i class="curve-avg__key" aria-hidden="true"></i>
-        vs ${MM.fmt.dec(reference.lands, 1)} pour ce commandant,
+        contre ${MM.fmt.dec(reference.lands, 1)} pour ce commandant,
         ${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta), 1))}</span>`;
     },
 
@@ -3539,7 +3781,8 @@
     return MM.empty({
       icon: 'crown',
       title: 'Ce deck n’a pas de commandant',
-      text: `L'import n'a pas su identifier le commandant de « ${deck.name} ». `
+      text: `L’import n’a pas su identifier le commandant de ${
+        deck.name ? `« ${deck.name} »` : 'ce deck'}. `
         + 'Désignez-le depuis la fiche du deck : la couronne, à côté du nom de chaque '
         + 'carte légendaire, en fait le commandant.',
       action: { href: `/decks/${encodeURIComponent(deck.deck_id)}`,
@@ -3566,6 +3809,20 @@
           : `<button class="btn btn--primary" type="button" data-act="${esc(action.act)}"
                >${esc(action.label)}</button>`) : ''}
       </div>`;
+  };
+
+  /**
+   * Barre de progression.
+   * @param {number} percent de 0 a 100
+   * @param {string} label ce qu'elle mesure ; vide si le chiffre est deja ecrit
+   *   a cote, auquel cas la barre n'est qu'un dessin
+   */
+  MM.progress = function (percent, label = '') {
+    const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    return `<div class="progress" ${label
+      ? `role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"
+         aria-label="${esc(label)}"` : 'aria-hidden="true"'}><div class="progress__bar"
+      style="width:${value}%"></div></div>`;
   };
 
   /** Un chargement qui echoue le dit a la place de la liste, avec de quoi

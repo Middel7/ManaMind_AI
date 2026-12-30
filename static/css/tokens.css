@@ -18,6 +18,9 @@
   --line:          rgba(255, 255, 255, 0.085);
   --line-strong:   rgba(255, 255, 255, 0.17);
   --line-accent:   rgba(224, 169, 74, 0.38);
+  /* Contour d'un champ ou d'un interrupteur : 3:1, le seuil de ce qui se
+     manipule. --line reste le filet decoratif. */
+  --line-control:  rgba(255, 255, 255, 0.38);
 
   /* ── Texte ─────────────────────────────────────────────────────────────── */
   --text:          #F3F0EA;

@@ -30,8 +30,13 @@ img, svg, video { display: block; max-width: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: none; padding: 0; }
 a { color: inherit; text-decoration: none; }
+/* Dans une phrase, l'or et le gris voisin ont la meme clarte : seul un trait
+   distingue le lien pour qui ne percoit pas la teinte. */
+p a:not(.btn), .note a, .checks__item > span a, .card-detail__mine a {
+  text-decoration: underline; text-underline-offset: 0.15em;
+}
 ul, ol { margin: 0; padding: 0; list-style: none; }
-h1, h2, h3, h4, p { margin: 0; }
+h1, h2, h3, h4, p, dl, dd { margin: 0; }
 table { border-collapse: collapse; width: 100%; }
 
 :focus-visible {
@@ -39,6 +44,9 @@ table { border-collapse: collapse; width: 100%; }
   outline-offset: 2px;
   border-radius: var(--r-sm);
 }
+
+/* Rognes par leur rangee, ces contours de focus ne se voyaient que d'un cote. */
+.nav__item:focus-visible, .view-tab:focus-visible { outline-offset: -2px; }
 
 ::selection { background: var(--accent-glow); color: var(--text); }
 
@@ -307,14 +315,12 @@ button.nav__item { width: 100%; }
   background: var(--overlay);
   border: 1px solid var(--line);
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-decoration: none;
   position: relative;
-  opacity: 0.85;
-  transition: opacity var(--dur) var(--ease);
 }
-.version-tag:hover { opacity: 1; color: var(--text); }
+.version-tag:hover { color: var(--text); }
 
 /* Reglage du zoom des cartes : moins, pourcentage, plus. Meme pastille que le
    numero de version voisin, pour que le coin reste d'un seul tenant. */
@@ -330,8 +336,8 @@ button.nav__item { width: 100%; }
 }
 .zoom__label { padding-inline: var(--sp-1); white-space: nowrap; }
 .zoom__btn {
-  /* 20 px : la pastille garde la hauteur du numero de version */
-  width: 20px; height: 20px;
+  /* 24 px : le minimum pour viser sans deborder sur le bouton voisin */
+  width: 24px; height: 24px;
   display: inline-grid; place-items: center;
   border-radius: var(--r-full);
   border: 0; background: transparent; color: var(--text-2);
@@ -340,7 +346,7 @@ button.nav__item { width: 100%; }
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .zoom__btn:hover:not(:disabled) { background: var(--surface-2); color: var(--accent); }
-.zoom__btn:disabled { opacity: 0.35; cursor: default; }
+.zoom__btn:disabled { opacity: 0.6; cursor: default; }
 /* Le reglage du menu lateral ne sert que sur telephone, ou le coin haut droit
    est deja occupe par la barre du haut. */
 .sidebar .zoom { display: none; align-self: flex-start; margin: var(--sp-2) var(--sp-3); }
@@ -466,6 +472,9 @@ button.nav__item { width: 100%; }
 /* Le bandeau occupe toute la largeur et se fait le plus bas possible : le
    contenu s'etale au lieu d'etre empile dans une colonne de 720 px. */
 .hero__body {
+  /* Sur une illustration claire, le gris le plus doux se perdait : le bandeau
+     n'emploie que les deux premiers niveaux de texte. */
+  --text-3: var(--text-2);
   position: relative;
   padding: var(--sp-5) var(--sp-6);
   display: flex;
@@ -514,8 +523,7 @@ button.nav__item { width: 100%; }
   position: absolute;
   right: var(--sp-4); bottom: var(--sp-3);
   font-size: var(--text-xs);
-  color: var(--text-3);
-  opacity: 0.7;
+  color: var(--text-2);
 }
 
 /* ═══ Boutons ════════════════════════════════════════════════════════════ */
@@ -540,7 +548,7 @@ button.nav__item { width: 100%; }
 
 .btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line-strong); }
 .btn:active:not(:disabled) { transform: translateY(1px); }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn svg { width: 16px; height: 16px; }
 
 .btn--primary {
@@ -579,9 +587,9 @@ button.nav__item { width: 100%; }
 /* Un bouton bascule enfonce se voit, groupe ou seul : reserve au groupe, ce
    style laissait un bouton isole comme « Problemes seulement » identique
    qu'il soit actif ou non, et l'on desactivait le filtre sans le savoir. */
-.btn[aria-pressed="true"]:not(.btn--primary) {
+.btn:is([aria-pressed="true"], [aria-current="true"]):not(.btn--primary) {
   background: var(--accent-wash);
-  border-color: var(--line-accent);
+  border-color: var(--accent);
   color: var(--accent-bright);
 }
 .btn-group .btn[aria-pressed="true"] { z-index: 1; }
@@ -602,7 +610,9 @@ button.nav__item { width: 100%; }
   width: 100%;
   padding: 9px 12px;
   border-radius: var(--r-md);
-  border: 1px solid var(--line);
+  /* Le fond du champ se confond avec la page (1,02) : c'est son contour seul
+     qui dit qu'on peut y ecrire. */
+  border: 1px solid var(--line-control);
   background: var(--bg-sunken);
   color: var(--text);
   font-size: var(--text-sm);
@@ -638,7 +648,7 @@ button.nav__item { width: 100%; }
 .select {
   appearance: none;
   padding-right: 34px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 8l3-3.5' stroke='%236B6862' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5L6 8l3-3.5' stroke='%23918D85' stroke-width='1.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 11px center;
   background-size: 12px;
@@ -677,7 +687,7 @@ button.nav__item { width: 100%; }
   flex-shrink: 0;
   border-radius: var(--r-full);
   background: var(--surface-3);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-control);
   position: relative;
   transition: background var(--dur) var(--ease);
 }
@@ -694,7 +704,7 @@ button.nav__item { width: 100%; }
 
 /* La case est invisible : c'est sa glissiere qui montre le focus. */
 .switch input:focus-visible + .switch__track { outline: 2px solid var(--accent); outline-offset: 2px; }
-.switch input:checked + .switch__track { background: var(--accent-wash); border-color: var(--line-accent); }
+.switch input:checked + .switch__track { background: var(--accent-wash); border-color: var(--accent); }
 .switch input:checked + .switch__track::after { transform: translateX(16px); background: var(--accent); }
 
 /* Choix exclusif entre deux ou trois etats, qui se lit comme un statut :
@@ -800,6 +810,59 @@ button.nav__item { width: 100%; }
 
 .panel--accent { border-color: var(--line-accent); background: var(--accent-wash); }
 
+/* Volet : <details class="fold">. Le resume se lit seul, le detail attend
+   qu'on le demande. Les volets d'une meme liste se touchent, pour se parcourir
+   comme un sommaire. */
+.fold {
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.folds { display: flex; flex-direction: column; }
+.folds > .fold { border-radius: 0; }
+.folds > .fold + .fold { border-top: 0; }
+.folds > .fold:first-child { border-radius: var(--r-md) var(--r-md) 0 0; }
+.folds > .fold:last-child { border-radius: 0 0 var(--r-md) var(--r-md); }
+.folds > .fold:only-child { border-radius: var(--r-md); }
+
+.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 48px;
+  padding: var(--sp-3) var(--sp-4);
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  transition: background var(--dur-fast) var(--ease);
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary:hover { background: var(--surface); }
+/* Le chevron se dessine ici plutot que dans chaque page : un volet reste une
+   balise du navigateur, sans script. */
+.fold > summary::after {
+  content: "";
+  flex: none;
+  width: 8px; height: 8px;
+  margin: -4px 4px 0 auto;
+  border: solid var(--text-3);
+  border-width: 0 1.7px 1.7px 0;
+  transform: rotate(45deg);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.fold[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; }
+/* Ce que le volet contient, dit a droite du titre sans l'ouvrir. */
+.fold__meta {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-3);
+  text-align: right;
+}
+.fold > summary:has(.fold__meta)::after { margin-left: 0; }
+.fold__body { padding: var(--sp-2) var(--sp-4) var(--sp-4); }
+
 /* ═══ Statistiques ═══════════════════════════════════════════════════════ */
 
 .stats {
@@ -876,7 +939,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 }
 
 .step:hover { border-color: var(--line-strong); }
-.step--done { opacity: 0.62; }
+.step--done .step__title { color: var(--text-2); }
 
 .step__mark {
   width: 24px; height: 24px;
@@ -918,7 +981,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   background: var(--surface); border-radius: var(--r-sm); overflow: hidden;
 }
 .gap-row__deck, .gap-row__meta { position: absolute; top: 0; bottom: 0; }
-.gap-row__meta { background: var(--surface-3); }
+.gap-row__meta { background: var(--text-3); }
 .gap-row__deck { background: var(--accent); opacity: 0.85; }
 /* Largeur fixe : les chiffres de toutes les lignes s'alignent en colonne. */
 .gap-row__delta { width: 68px; text-align: right; font-size: var(--text-xs);
@@ -980,54 +1043,97 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .view-tab__short { display: inline; }
 }
 
-/* ═══ Analyse poussee ════════════════════════════════════════════════════ */
+/* ═══ Diagnostic d'un deck ═══════════════════════════════════════════════ */
 
-/* Partagee par les resultats d'analyse (onglet) et /analyse/poussee. */
+/* Habille diagnostic.js : les constats, les volets, puis les fenetres de cartes. */
 
-/* Trois colonnes : le titre a gauche, la courbe au milieu, symboles,
-   sources, terrains et cout moyen a droite. En ligne, le titre volait a la
-   courbe toute une rangee de hauteur. */
-.deep-mana {
-  display: grid; gap: var(--sp-5) var(--sp-8); align-items: center;
-  grid-template-columns: minmax(180px, 0.55fr) minmax(0, 1.45fr) max-content;
+.findings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--sp-3);
+  list-style: none;
 }
-.deep-mana .curve-block { max-width: none; min-width: 0; }
-.deep-mana .mana-rows { margin-left: 0; }
-/* Sous 1400 px, trois colonnes ecrasaient la courbe : le titre passe au-dessus. */
-@media (max-width: 1400px) {
-  .deep-mana { grid-template-columns: minmax(0, 1fr) max-content; }
-  .deep-mana > :first-child { grid-column: 1 / -1; }
+.finding {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
-@media (max-width: 860px) {
-  .deep-mana { grid-template-columns: minmax(0, 1fr); }
+/* Le bouton tombe au bas du constat : d'un encadre a l'autre, il s'aligne. */
+.finding > .btn { margin-top: auto; }
+.finding--watch { border-color: var(--line-accent); }
+.finding__head {
+  align-self: stretch;
+  display: flex; align-items: baseline; justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px var(--sp-3);
 }
+/* Un mot et un pictogramme : la teinte ne fait que les souligner. */
+.finding__tag {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--text-xs); font-weight: 500;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.finding__tag svg { width: 13px; height: 13px; flex: none; }
+.finding--note .finding__tag { color: var(--info); }
+.finding__figures { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5); }
+.finding__figures dt { font-size: var(--text-xs); color: var(--text-3); }
+.finding__figures dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Les points d'appui, sans encadre : a egalite avec les constats, ils
+   noyaient ceux sur lesquels il y a quelque chose a decider. */
+.strengths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--sp-3) var(--sp-6);
+}
+.strength { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.strength > svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--ok); }
+
+/* La courbe garde une largeur ou ses barres se comparent encore d'un regard. */
+.deep-curve { max-width: 640px; }
+.deep-curve .curve-block { max-width: none; }
 
 /* Chaque barre de la courbe ouvre les cartes de son cout : elle se signale
    au survol, comme les lignes des categories. */
-.deep-mana .curve__bar[data-bucket] {
+.deep-curve .curve__bar {
   cursor: pointer;
   border-radius: var(--r-sm);
   transition: background var(--dur-fast) var(--ease);
 }
-.deep-mana .curve__bar[data-bucket]:hover { background: var(--surface); }
-.deep-mana .curve__bar[data-bucket]:hover .curve__label { color: var(--accent); }
+.deep-curve .curve__bar:hover { background: var(--surface); }
+.deep-curve .curve__bar:hover .curve__label { color: var(--accent); }
+
+.deep-color { display: flex; align-items: center; gap: var(--sp-2); }
+
+/* Reperes de la legende, au dessin des barres qu'ils expliquent. */
+.deep-key { flex: none; height: 12px; }
+.deep-key--deck { width: 16px; border-radius: 2px; background: var(--accent); }
+.deep-key--other { width: 2px; background: var(--text); }
 
 /* Les deux chiffres d'une ligne se lisent ensemble : celui du deck prime,
    la moyenne des autres decks reste en retrait. 68 px de .gap-row__delta ne
    tenaient pas « 46 / 31,2 » sans retour a la ligne. */
-.deep-panel .gap-row__delta { width: 84px; }
+.fold__body .gap-row__delta { width: 84px; }
 
-/* Les noms de categorie sont plus longs que ceux des familles des
-   resultats : a 190 px, « Terrains et synergies de terrain » se coupait. */
+/* Les noms de categorie sont plus longs que ceux des familles : a 190 px,
+   « Terrains et synergies de terrain » se coupait. */
 .deep-panel .gap-row__label { flex-basis: 250px; }
 
 /* La moyenne des decks similaires en trait, pas en barre : sous une barre
    doree plus longue, une barre claire disparaissait, et avec elle la
    moitie de la comparaison des que le deck depassait la moyenne. */
-.deep-panel .gap-row__tick {
+.gap-row__tick {
   position: absolute; top: 0; bottom: 0;
-  width: 2px; margin-left: -1px;   /* trait centre sur la valeur */
+  width: 2px; margin-left: -2px;   /* la plus grande moyenne touche le bord : au-dela, il la coupait */
   background: var(--text);
+  /* Le lisere garde le trait lisible quand il croise une barre doree. */
+  box-shadow: 0 0 0 1px var(--bg);
 }
 
 /* Chaque ligne ouvre les cartes de sa categorie : un bouton, pour le
@@ -1158,7 +1264,10 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   gap: var(--sp-1);
   pointer-events: none;
 }
-.mtg-card__badges .badge { background: var(--overlay); pointer-events: auto; }
+.mtg-card__badges .badge {
+  background: var(--overlay); pointer-events: auto;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
 
 .mtg-card__foot {
   /* Les details de la vignette suivent sa largeur, pas celle de l'ecran : le
@@ -1284,7 +1393,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .stepper button svg { width: 14px; height: 14px; }
 
 .stepper button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
-.stepper button:disabled { opacity: 0.35; cursor: not-allowed; }
+.stepper button:disabled { opacity: 0.6; cursor: not-allowed; }
 /* Rogne par l'arrondi, le contour de focus ne se voyait que d'un cote. */
 .stepper button:focus-visible { outline-offset: -2px; }
 
@@ -1334,6 +1443,20 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .qty__label { justify-content: center; }
   .qty .stepper { justify-content: space-between; }
   .qty .stepper button { flex: 1; }
+}
+
+/* Au doigt, zoom reduit ou terrains de base : deux boutons de la taille d'un
+   pouce et leur nombre ne tiennent plus cote a cote, et le « + » d'une carte
+   recouvrait le « − » de sa voisine. Le nombre monte au-dessus, et les boutons
+   se partagent la largeur. 131 px : deux boutons, le nombre et les marges. */
+@media (pointer: coarse) {
+  @container vignette (max-width: 131px) {
+    .qty__label { white-space: normal; text-align: center; }
+    .qty__label svg { display: none; }
+    .qty .stepper { flex-wrap: wrap; }
+    .qty .stepper__value { order: -1; flex: 1 0 100%; }
+    .qty .stepper button { flex: 1 0 40%; width: auto; }
+  }
 }
 
 /* ═══ Menu contextuel ════════════════════════════════════════════════════ */
@@ -1609,8 +1732,10 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
    du remplissage sans jamais le masquer. */
 .curve__ref {
   position: absolute; left: -1px; right: -1px; height: 0;
-  border-top: 2px dashed var(--text-3);
-  opacity: 0.75; pointer-events: none;
+  border-top: 2px dashed var(--text);
+  /* Le lisere sombre garde le trait visible quand il croise une barre doree. */
+  filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1px var(--bg));
+  pointer-events: none;
 }
 /* La part et le cout se centrent sur leur barre : la colonne est etiree, sans
    quoi les deux se collaient a gauche. */
@@ -1637,7 +1762,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
    sont faits les pointilles de la courbe, sans legende a part. */
 .curve-avg__key {
   display: inline-block; width: 14px; vertical-align: middle;
-  border-top: 2px dashed var(--text-3); opacity: 0.75;
+  border-top: 2px dashed var(--text);
 }
 .curve-avg__delta { white-space: nowrap; }
 
@@ -1784,7 +1909,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 }
 .mana-token--W { background: var(--mtg-w); }
 .mana-token--U { background: var(--mtg-u); }
-.mana-token--B { background: var(--mtg-b); color: #e8e8e8; }
+.mana-token--B { background: var(--mtg-b); }
 .mana-token--R { background: var(--mtg-r); }
 .mana-token--G { background: var(--mtg-g); }
 
@@ -1847,11 +1972,11 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 /* Un filtre sans aucune carte reste visible plutot que de disparaitre : la
    liste des familles ne bouge pas d'un ecran a l'autre, et l'infobulle dit
    pourquoi celle-ci est vide. */
-.chip:disabled { opacity: 0.45; cursor: not-allowed; }
+.chip:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .chip[aria-pressed="true"] {
   background: var(--accent-wash);
-  border-color: var(--line-accent);
+  border-color: var(--accent);
   color: var(--accent-bright);
 }
 
@@ -2057,7 +2182,14 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   color: var(--text-3);
 }
 
-.empty__title { font-family: var(--font-display); font-size: var(--text-xl); color: var(--text); }
+/* Le titre est tantot un paragraphe, tantot un <h1> : sans graisse imposee, le
+   second sortait en gras, que Marcellus n'a pas et que le navigateur simulait. */
+.empty__title {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 400;
+  color: var(--text);
+}
 .empty__text { max-width: 440px; font-size: var(--text-sm); }
 
 .skeleton {
@@ -2093,6 +2225,19 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Contraste force de Windows : les fonds disparaissent, et avec eux l'etat
+   d'une pastille, d'un interrupteur ou la hauteur d'une barre. */
+@media (forced-colors: active) {
+  .chip[aria-pressed="true"], .btn[aria-pressed="true"], .segmented__opt[aria-checked="true"],
+  .view-tab[aria-selected="true"], .nav__item[aria-current], .tab[aria-current], .subnav__item[aria-current] {
+    forced-color-adjust: none; background: Highlight; color: HighlightText;
+  }
+  .switch__track::after { background: ButtonText; }
+  .switch input:checked + .switch__track { forced-color-adjust: none; background: Highlight; }
+  .switch input:checked + .switch__track::after { background: HighlightText; }
+  .pip, .mana-token, .progress__bar, .curve__fill, .gap-row__deck, .gap-row__meta { forced-color-adjust: none; }
 }
 
 /* ═══ Ecran de depart d'un outil ═════════════════════════════════════════ */
@@ -2324,6 +2469,12 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .topbar { gap: var(--sp-2); padding: 0 var(--sp-4); }
 
   .content { padding: var(--sp-5) var(--sp-4) calc(var(--bottombar-h) + var(--sp-10)); }
+  /* Au clavier, le navigateur amenait le bouton vise tout au bord de l'ecran,
+     donc sous la barre du haut ou celle du bas. */
+  html {
+    scroll-padding-block: calc(var(--topbar-h) + var(--sp-2))
+      calc(var(--bottombar-h) + env(safe-area-inset-bottom, 0px) + var(--sp-2));
+  }
 
   /* Barre d'onglets, avec l'amelioration d'un deck sous le pouce */
   .bottombar {
@@ -2462,7 +2613,11 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
      deborde de 8 px de chaque cote, soit --tap. */
   .mtg-card__more { position: relative; }
   .mtg-card__more::after { content: ""; position: absolute; inset: -8px; }
-  .mtg-card__why { min-height: 32px; }
+  /* Le nom s'appuie sur 28 px sans decaler ce qui l'entoure. */
+  .mtg-card__name { padding-block: 5px; margin-block: -5px; }
+  .subnav__item { min-height: var(--tap); }
+  .mtg-card__why { position: relative; min-height: 32px; }
+  .mtg-card__why::after { content: ""; position: absolute; inset: -6px 0; }
 
   /* ── Formulaires ──────────────────────────────────────────────────────── */
 
@@ -2493,6 +2648,15 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
     position: absolute;
     inset: -12px;
   }
+  /* Meme principe pour le zoom : 24 px dessines, 44 sous le doigt, sans
+     empieter l'un sur l'autre a l'horizontale que de la moitie de l'ecart. */
+  .zoom__btn { position: relative; }
+  .zoom__btn::before { content: ""; position: absolute; inset: -10px; }
+  .sidebar .zoom { margin-block: var(--sp-3); }
+  .sidebar__legal { display: flex; align-items: center; min-height: var(--tap); }
+  .segmented__opt, summary { min-height: var(--tap); }
+  /* Le bouton de fermeture fait deja la hauteur du message. */
+  .toast { padding-block: var(--sp-1); }
 
   /* ── Lignes cliquables ────────────────────────────────────────────────── */
 
@@ -2515,6 +2679,6 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 }
 
 @media print {
-  .sidebar, .bottombar, .topbar, .toasts, .subnav, .corner { display: none !important; }
+  .sidebar, .bottombar, .topbar, .toasts, .subnav, .corner, .skip-link { display: none !important; }
   body { background: #fff; color: #000; }
 }
