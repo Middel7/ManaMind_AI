@@ -62,8 +62,6 @@ def _json_response(data: dict, status_code: int = 200) -> Response:
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
-from slowapi import _rate_limit_exceeded_handler
-from slowapi.errors import RateLimitExceeded
 
 ROOT = Path(__file__).resolve().parent
 UPLOADS_DIR = ROOT / "uploads"
@@ -84,6 +82,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 # Le limiter est défini dans _shared.py pour être partagé avec les routers
 # (importé APRÈS sys.path.insert pour que le module manamind soit trouvable)
+from manamind.routers import erreurs
 from manamind.routers._shared import limiter
 
 def _extract_commander_from_deck(content: str) -> str | None:
@@ -168,7 +167,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+erreurs.installer(app, ROOT / "introuvable.html")
 
 
 async def _bad_body_handler(request: Request, exc: Exception) -> Response:
