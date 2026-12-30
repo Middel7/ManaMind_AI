@@ -58,7 +58,11 @@ MANAMIND_TABLES = frozenset({
     "user_hidden_moves",
     "user_moxfield_decks",
     "user_opened_sets",
+    "user_import_receipts",
     "invitations",
+    # Combos à deux cartes, copiés de Commander Spellbook
+    "two_card_combos",
+    "combo_sync",
     # Decks scrapés et leur progression d'import
     "deck_cards",
     "deck_cards_import_progress",
