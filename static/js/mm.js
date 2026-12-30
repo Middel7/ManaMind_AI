@@ -440,6 +440,20 @@
    */
   const traps = [];
 
+  /** L'element qui en remplace un autre apres un nouveau dessin : meme id, ou
+   *  memes data-* dans la vignette de la meme carte. Null s'il n'y en a pas. */
+  function twin(old) {
+    const card = old.closest('.mtg-card');
+    const name = card && card.dataset.name;
+    const same = Object.entries(old.dataset).map(([key, value]) =>
+      `[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${
+        CSS.escape(value)}"]`).join('');
+    const root = name ? els('.mtg-card').find((item) => item.dataset.name === name) : document;
+    return (old.id && document.getElementById(old.id))
+      || (root && same && el(`${same}:not(:disabled)`, root))
+      || (root && name && el('.mtg-card__name', root)) || null;
+  }
+
   function trapFocus(container) {
     const previous = document.activeElement;
     traps.push(container);
@@ -473,9 +487,12 @@
       document.removeEventListener('keydown', onTab, true);
       traps.splice(traps.indexOf(container), 1);
       if (!rendre) return;
-      if (previous && previous.isConnected && previous !== document.body) previous.focus();
-      // Le declencheur a disparu, sa liste ayant ete redessinee : la page
-      // reprend la main plutot que de renvoyer Tab tout en haut du document.
+      // Le declencheur a pu etre redessine pendant que la fenetre etait ouverte.
+      const back = previous && previous !== document.body
+        && (previous.isConnected ? previous : twin(previous));
+      if (back) back.focus();
+      // Il a disparu avec sa liste : la page reprend la main plutot que de
+      // renvoyer Tab tout en haut du document.
       else if (el('#page')) {
         el('#page').setAttribute('tabindex', '-1');
         el('#page').focus({ preventScroll: true });
@@ -2499,23 +2516,19 @@
    *
    *   MM.keepFocus(() => { host.innerHTML = liste(); });
    *
-   * Le focus revient sur l'element qui porte les memes data-*, dans la vignette
-   * de la meme carte s'il y en avait une.
+   * Le focus revient sur l'element qui porte le meme id ou les memes data-*,
+   * dans la vignette de la meme carte s'il y en avait une.
+   *
+   * @param {() => void} draw
+   * @param {Element} old l'element actionne, quand il a pu perdre le focus avant
+   *   le dessin : un champ desactive le temps d'un enregistrement le rend aussitot
    */
-  MM.keepFocus = function (draw) {
-    const old = document.activeElement;
-    const within = (node, selector) => (node && node.closest ? node.closest(selector) : null);
-    const card = within(old, '.mtg-card');
-    const name = card && card.dataset.name;
-    const same = old ? Object.entries(old.dataset).map(([key, value]) =>
-      `[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${
-        CSS.escape(value)}"]`).join('') : '';
+  MM.keepFocus = function (draw, old = document.activeElement) {
     const result = draw();
-    if (old && old !== document.body && !old.isConnected) {
-      const root = name ? els('.mtg-card').find((node) => node.dataset.name === name) : document;
-      const next = (old.id && document.getElementById(old.id))
-        || (root && same && el(`${same}:not(:disabled)`, root))
-        || (root && name && el('.mtg-card__name', root));
+    // Le focus parti ailleurs entre-temps n'est pas repris.
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (old && old !== document.body && !old.isConnected && lost) {
+      const next = twin(old);
       if (next) next.focus({ preventScroll: true });
     }
     return result;
@@ -2792,11 +2805,14 @@
                          ? ` #${esc(entry.collector_number)}` : ''}</span>`
                     : MM.availability.chip('edition')}</p>
                   <div class="cluster card-detail__fields">
-                    <select class="select" data-field="finish" aria-label="Finition">
+                    <select class="select" id="mmCopy${entry.id}-finish" data-field="finish"
+                      aria-label="Finition">
                       ${choices(finishes, entry.finish, FINISH_LABELS)}</select>
-                    <select class="select" data-field="language" aria-label="Langue">
+                    <select class="select" id="mmCopy${entry.id}-language" data-field="language"
+                      aria-label="Langue">
                       ${choices(languages, entry.language, LANGUAGES)}</select>
-                    <select class="select" data-field="condition" aria-label="État">
+                    <select class="select" id="mmCopy${entry.id}-condition" data-field="condition"
+                      aria-label="État">
                       <option value="" ${entry.condition ? '' : 'selected'}>État non précisé</option>
                       ${choices(Object.keys(CONDITIONS), entry.condition, CONDITIONS)}</select>
                   </div>
@@ -2920,7 +2936,7 @@
           </div>
           <div class="mtg-card__foot">
             <button class="mtg-card__name" type="button" data-no-detail
-                    aria-label="${gesture} : ${esc(edition)}"
+                    data-edition="${esc(p.scryfall_id)}" aria-label="${gesture} : ${esc(edition)}"
               ><span class="clamp-2">${esc(edition)}</span></button>
             <span class="mtg-card__meta">
               <span>${esc(p.set_code || '')}${p.collector_number
@@ -2989,21 +3005,27 @@
     }
 
     /** Redessine sans perdre la position de lecture : la liste des editions
-     *  defile a part, et la fenetre elle-meme peut defiler. */
-    function redraw() {
+     *  defile a part, et la fenetre elle-meme peut defiler.
+     *  @param {Element} from le controle actionne, qui reprend le focus */
+    function redraw(from) {
       const grid = el('.editions', dialog.body);
       const gridTop = grid ? grid.scrollTop : 0;
       const bodyTop = dialog.body.scrollTop;
-      render();
+      MM.keepFocus(render, from);
+      // Le controle a pu disparaitre avec son geste (« Annuler ») : la fenetre
+      // garde le focus, sans quoi Tab repartirait de son premier bouton.
+      if (dialog.root.isConnected && document.activeElement === document.body) {
+        el('.modal__box', dialog.root).focus({ preventScroll: true });
+      }
       const fresh = el('.editions', dialog.body);
       if (fresh) fresh.scrollTop = gridTop;
       dialog.body.scrollTop = bodyTop;
     }
 
     /** Relit la fiche apres un changement, et previent l'ecran en dessous. */
-    async function refresh() {
+    async function refresh(from) {
       await load();
-      redraw();
+      redraw(from);
       document.dispatchEvent(new CustomEvent('mm:card-change', {
         detail: { card_name: data.card.name, scope: 'printing', delta: 0, id: null },
       }));
@@ -3016,7 +3038,7 @@
       if (art) {
         byArt = art.checked;
         try { localStorage.setItem('mm.editions.flat', byArt ? '0' : '1'); } catch { /* stockage refuse */ }
-        redraw();
+        redraw(art);
         return;
       }
       const qty = event.target.closest('[data-pick-qty]');
@@ -3033,7 +3055,7 @@
           ? 'Exemplaire regroupé avec ceux qui avaient déjà cette description.'
           : 'Exemplaire mis à jour.');
         if (picking === lineId) picking = result.id;
-        await refresh();
+        await refresh(field);
       } catch (error) {
         MM.toast.error(error.message);
         field.disabled = false;
@@ -3045,7 +3067,7 @@
       if (change) {
         const id = Number(change.dataset.change);
         if (picking === id) picking = null; else startPicking(id);
-        redraw();
+        redraw(change);
         const guide = el('.card-detail__pick', dialog.body);
         if (guide) {
           guide.scrollIntoView({ block: 'nearest',
@@ -3054,19 +3076,25 @@
         return;
       }
 
-      if (event.target.closest('[data-pick-cancel]')) {
+      const cancel = event.target.closest('[data-pick-cancel]');
+      if (cancel) {
+        const line = picking;
         picking = null;
-        redraw();
+        redraw(cancel);
+        // Le bouton qui avait ouvert ce choix.
+        const opener = el(`[data-change="${line}"]`, dialog.body);
+        if (opener) opener.focus({ preventScroll: true });
         return;
       }
 
       if (event.target.closest('[data-pick-qty]')) return;
 
-      if (event.target.closest('[data-pref-reset]')) {
+      const reset = event.target.closest('[data-pref-reset]');
+      if (reset) {
         try {
           await MM.api.del(`/api/v2/cards/${encodeURIComponent(data.card.name)}/printing`);
           MM.toast.ok('L’édition affichée est de nouveau choisie automatiquement.');
-          await refresh();
+          await refresh(reset);
         } catch (error) { MM.toast.error(error.message); }
         return;
       }
@@ -3084,7 +3112,7 @@
             finish: printing.finishes.includes('nonfoil') ? 'nonfoil' : printing.finishes[0],
           });
           MM.toast.ok(`Exemplaire ${printing.set_code} ajouté à votre collection.`);
-          await refresh();
+          await refresh(add);
         } catch (error) {
           MM.toast.error(error.message);
           add.disabled = false;
@@ -3107,7 +3135,7 @@
             { scryfall_id: printing });
           MM.toast.ok('Édition affichée enregistrée.');
         }
-        await refresh();
+        await refresh(el('[data-edition]', picked));
       } catch (error) {
         MM.toast.error(error.message);
       }
@@ -3522,19 +3550,6 @@
         </div>`;
     },
 
-    /** La comparaison du nombre de terrains a celui des decks du meme
-     *  commandant, au gabarit de celle du cout moyen. Seule l'analyse poussee
-     *  connait cette moyenne (`reference.lands`) : ailleurs, rien ne s'ajoute. */
-    landsRef(front, reference = null) {
-      if (!reference || reference.lands == null) return '';
-      const delta = front - reference.lands;
-      return `<span class="xs dim"
-        title="Moyenne estimée : sur les 100 cartes d’un deck, ce qui n’est pas un sort est un terrain">
-        <i class="curve-avg__key" aria-hidden="true"></i>
-        contre ${MM.fmt.dec(reference.lands, 1)} pour ce commandant,
-        ${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta), 1))}</span>`;
-    },
-
     /** L'ecart a la moyenne dit en toutes lettres : un « (+2,3) » se lisait
      *  comme une addition a la moyenne, pas comme une difference. */
     gap(delta, shown) {
@@ -3560,7 +3575,6 @@
             ${land.back ? `<span class="xs dim"
               title="Cartes dont seule la face arrière est un terrain"
               >+ ${land.back} au verso</span>` : ''}
-            ${MM.mana.landsRef(land.front, reference)}
           </div>
           ${average ? MM.mana.avgRow(list, commander, reference) : ''}
         </div>`;
