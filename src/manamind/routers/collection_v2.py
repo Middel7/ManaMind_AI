@@ -13,6 +13,7 @@ from sqlalchemy import text
 from manamind import collection_store as store
 from manamind.auth import COOKIE_NAME, get_current_user
 from manamind.db.engine import SessionLocal
+from manamind.disponibilite import Inventaire
 
 from ._shared import _json_response, preferred_printing_first
 
@@ -249,8 +250,7 @@ def api_card_suggest(
             SELECT c.id, c.name, c.type_line, c.mana_cost, c.mana_value,
                    c.color_identity, c.edhrec_rank, tr.printed_name,
                    p.scryfall_id, p.set_code, p.collector_number, p.rarity,
-                   p.image_small, p.image_normal,
-                   COALESCE(owned.qty, 0) AS owned
+                   p.image_small, p.image_normal
             FROM scryfall_cards c
             JOIN matched m ON m.id = c.id
             -- Nom traduit ayant conduit au resultat, pour le montrer a l'ecran
@@ -279,16 +279,6 @@ def api_card_suggest(
                          pr.released_at DESC NULLS LAST
                 LIMIT 1
             ) p ON TRUE
-            LEFT JOIN LATERAL (
-                SELECT SUM(uc.quantity) AS qty
-                FROM user_collection uc
-                WHERE uc.user_id = :uid
-                  -- Repli sur la face avant, comme partout ailleurs : une carte
-                  -- recto-verso saisie « A » ne se reconnaissait pas dans
-                  -- « A // B » et passait pour absente de la collection.
-                  AND split_part(mm_normalize_name(uc.card_name), ' // ', 1)
-                    = split_part(c.normalized_name, ' // ', 1)
-            ) owned ON TRUE
             WHERE c.type_line NOT ILIKE '%Token%'
               -- Cartes d'art (« Card // Card ») : hors du projet.
               AND c.type_line NOT LIKE 'Card%'
@@ -317,6 +307,7 @@ def api_card_suggest(
             "starts": f"{term}%",
             "exact": term, "limit": limit,
         }).fetchall()
+        inventaire = Inventaire.charger(session, user["id"])
 
     return _json_response({"cards": [
         {
@@ -333,7 +324,7 @@ def api_card_suggest(
             "mana_cost": r.mana_cost or "",
             "mana_value": r.mana_value,
             "color_identity": list(r.color_identity or []),
-            "owned": int(r.owned or 0),
+            **inventaire.champs(r.name),
         }
         for r in rows
     ]})
@@ -368,9 +359,14 @@ async def api_adjust(request: Request) -> Response:
                 WHERE user_id = :uid AND id = :id
             """), {"uid": user["id"], "id": int(item_id)}).fetchall()
         else:
+            # Repli sur la face avant : la vignette affiche le nom complet
+            # d'une carte recto verso, la ligne n'en porte parfois que le recto
+            # — le retrait répondait « absente » d'une carte comptée possédée.
             rows = session.execute(text("""
                 SELECT id, quantity FROM user_collection
-                WHERE user_id = :uid AND mm_normalize_name(card_name) = mm_normalize_name(:n)
+                WHERE user_id = :uid
+                  AND split_part(mm_normalize_name(card_name), ' // ', 1)
+                    = split_part(mm_normalize_name(:n), ' // ', 1)
                 ORDER BY quantity DESC, id
             """), {"uid": user["id"], "n": name}).fetchall()
 
@@ -393,9 +389,14 @@ async def api_adjust(request: Request) -> Response:
                     "UPDATE user_collection SET quantity = :q, updated_at = now() "
                     "WHERE id = :i"), {"q": new_qty, "i": first.id})
             session.commit()
+            store.invalidate_stats(user["id"])
             total = sum(r.quantity for r in rows[1:]) + max(0, new_qty)
 
-    return _json_response({"ok": True, "card_name": name, "quantity": total})
+    # Le statut a pu changer avec la quantité : la vignette le reprend d'ici
+    # plutôt que de le recalculer de son côté.
+    with SessionLocal() as session:
+        champs = Inventaire.charger(session, user["id"]).champs(name)
+    return _json_response({"ok": True, "card_name": name, "quantity": total, **champs})
 
 
 @router.post("/api/v2/cards/resolve")
@@ -411,45 +412,19 @@ async def api_cards_resolve(request: Request) -> Response:
     if not isinstance(names, list) or not names:
         return _json_response({"cards": {}})
     names = [str(n) for n in names[:400]]
+    # Facultatif : le deck que l'ecran consulte. Chaque carte dit alors combien
+    # il en cite, sans que la page ait a comparer des noms.
+    deck_id = str(body["deck_id"]) if body.get("deck_id") else None
 
     with SessionLocal() as session:
         rows = session.execute(text("""
-            -- Engagement en deck, agrege une seule fois : correle nom par nom,
-            -- le compte relancerait un parcours complet pour chacun des 400.
-            WITH deck_use AS (
-                SELECT split_part(mm_normalize_name(dc.card_name), ' // ', 1) AS key,
-                       count(DISTINCT dc.deck_id) AS decks
-                FROM user_deck_cards dc
-                WHERE dc.user_id = :uid
-                  -- Les cartes d'un deck supprime restent en table : comptees,
-                  -- elles retenaient des exemplaires pour un deck qui n'est
-                  -- plus, et la carte passait pour entierement engagee.
-                  AND EXISTS (
-                      SELECT 1 FROM user_moxfield_decks d
-                      WHERE d.user_id = dc.user_id AND d.deck_id = dc.deck_id
-                  )
-                GROUP BY 1
-            )
             SELECT n.raw,
                    c.name, c.type_line, c.mana_cost, c.mana_value, c.color_identity,
                    COALESCE(c.game_changer, false) AS game_changer,
                    art.scryfall_id, art.image_small, art.image_normal,
                    art.rarity, art.set_code,
                    price.price AS unit_price,
-                   COALESCE(owned.qty, 0) AS owned,
-                   COALESCE(du.decks, 0) AS decks_used,
-                   COALESCE(g.global_frequency, 0) AS global_frequency,
-                   -- Commune ou peu commune d'une extension que l'utilisateur a
-                   -- déclaré avoir ouverte : tenue pour acquise sans être saisie,
-                   -- comme dans les suggestions tirées de la collection.
-                   EXISTS (
-                       SELECT 1
-                       FROM scryfall_card_printings op
-                       JOIN user_opened_sets os
-                         ON os.user_id = :uid AND LOWER(os.set_code) = LOWER(op.set_code)
-                       WHERE op.card_id = c.id AND op.lang = 'en'
-                         AND op.rarity IN ('common', 'uncommon')
-                   ) AS opened
+                   COALESCE(g.global_frequency, 0) AS global_frequency
             FROM unnest(CAST(:names AS text[])) AS n(raw)
             LEFT JOIN LATERAL (
                 SELECT sc.id, sc.name, sc.type_line, sc.mana_cost, sc.mana_value,
@@ -503,23 +478,12 @@ async def api_cards_resolve(request: Request) -> Response:
             ) art ON TRUE
             -- Prix de reference : tendance de l'edition la moins chere
             LEFT JOIN card_min_price price ON price.card_id = c.id
-            LEFT JOIN LATERAL (
-                SELECT SUM(uc.quantity) AS qty
-                FROM user_collection uc
-                WHERE uc.user_id = :uid
-                  -- Repli sur la face avant, comme partout ailleurs : une carte
-                  -- recto-verso saisie « A » ne se reconnaissait pas dans
-                  -- « A // B » et passait pour absente de la collection.
-                  AND split_part(mm_normalize_name(uc.card_name), ' // ', 1)
-                    = split_part(c.normalized_name, ' // ', 1)
-            ) owned ON TRUE
-            LEFT JOIN deck_use du
-              ON du.key = split_part(c.normalized_name, ' // ', 1)
             -- Part des decks publics qui jouent la carte, toutes couleurs
             -- confondues : c'est ce qui distingue un incontournable.
             LEFT JOIN deck_stat_global g
               ON mm_normalize_name(g.card_name) = c.normalized_name
         """), {"names": names, "uid": user["id"]}).fetchall()
+        inventaire = Inventaire.charger(session, user["id"])
 
     cards = {}
     for r in rows:
@@ -536,13 +500,8 @@ async def api_cards_resolve(request: Request) -> Response:
             "color_identity": list(r.color_identity or []),
             "game_changer": bool(r.game_changer),
             "unit_price": float(r.unit_price) if r.unit_price is not None else None,
-            "owned": int(r.owned or 0),
-            # Un deck ne joue qu'un exemplaire d'une carte : autant de decks,
-            # autant de copies engagees.
-            "used": int(r.decks_used or 0),
             "global_frequency": float(r.global_frequency or 0),
-            "free": max(0, int(r.owned or 0) - int(r.decks_used or 0)),
-            "opened": bool(r.opened),
+            **inventaire.champs(r.name or r.raw, deck_id),
         }
     return _json_response({"cards": cards})
 
@@ -646,12 +605,7 @@ def api_card_detail(card_name: str, request: Request) -> Response:
             ORDER BY uc.quantity DESC, uc.id
         """), {"uid": user["id"], "name": card.name}).fetchall()
 
-        owned = session.execute(text("""
-            SELECT COALESCE(SUM(quantity), 0) FROM user_collection
-            WHERE user_id = :uid
-              AND split_part(mm_normalize_name(card_name), ' // ', 1)
-                = split_part(mm_normalize_name(:name), ' // ', 1)
-        """), {"uid": user["id"], "name": card.name}).scalar()
+        inventaire = Inventaire.charger(session, user["id"])
 
         preferred = session.execute(text("""
             SELECT scryfall_id FROM user_preferred_printings
@@ -669,6 +623,8 @@ def api_card_detail(card_name: str, request: Request) -> Response:
                 = split_part(mm_normalize_name(:name), ' // ', 1)
             ORDER BY 2
         """), {"uid": user["id"], "name": card.name}).fetchall()
+
+    engages = inventaire.decks(card.name)
 
     def _num(value):
         return float(value) if value is not None else None
@@ -691,7 +647,7 @@ def api_card_detail(card_name: str, request: Request) -> Response:
             # Rang de popularite dans les decks publics, du plus joue au moins joue.
             "popularity_rank": card.edhrec_rank,
         },
-        "owned": int(owned or 0),
+        **inventaire.champs(card.name),
         # L'edition que l'utilisateur veut voir pour cette carte, s'il en a
         # choisi une : elle prime sur l'illustration par defaut.
         "preferred_printing": preferred,
@@ -707,7 +663,10 @@ def api_card_detail(card_name: str, request: Request) -> Response:
              "unit_price": _num(r.unit_price)}
             for r in items
         ],
-        "decks": [{"deck_id": r.deck_id, "name": r.name} for r in decks],
+        # Exemplaires que chaque deck engage : c'est ce qui explique qu'une
+        # carte possédée ne soit plus libre.
+        "decks": [{"deck_id": r.deck_id, "name": r.name,
+                   "quantity": engages.get(r.deck_id, 1)} for r in decks],
         "printings": [
             {
                 "scryfall_id": r.scryfall_id,

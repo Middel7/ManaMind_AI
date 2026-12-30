@@ -163,6 +163,23 @@ def api_deck_txt(deck_id: str, request: Request) -> JSONResponse:
     return _json_response({"ok": True, "content": content or "", "commander": entry["commander"]})
 
 
+def _apres_reglage(user_id: int, commander: str, card: str, deck_id: str | None) -> dict:
+    """L'état d'une carte après un ajout ou un retrait dans un deck.
+
+    Le statut a pu changer — le dernier exemplaire libre vient d'être engagé :
+    la vignette le reprend d'ici plutôt que de le recalculer de son côté.
+    """
+    from manamind.db.engine import SessionLocal
+    from manamind.disponibilite import Inventaire
+    from manamind.user_decks import deck_card_quantity
+
+    with SessionLocal() as sess:
+        champs = Inventaire.charger(sess, user_id).champs(card)
+    return {"ok": True, "card_name": card,
+            "deck_quantity": deck_card_quantity(user_id, commander, card, deck_id),
+            **champs}
+
+
 @router.post("/api/deck-card/add")
 async def api_deck_card_add(request: Request) -> JSONResponse:
     from manamind.auth import get_current_user, COOKIE_NAME
@@ -176,7 +193,7 @@ async def api_deck_card_add(request: Request) -> JSONResponse:
     try:
         from manamind.user_decks import add_card_to_deck_db
         add_card_to_deck_db(user["id"], commander, card, deck_id)
-        return _json_response({"ok": True})
+        return _json_response(_apres_reglage(user["id"], commander, card, deck_id))
     except Exception as e:
         return _json_response({"error": str(e)}, status_code=500)
 
@@ -196,8 +213,9 @@ async def api_deck_card_remove(request: Request) -> JSONResponse:
         found = remove_card_from_deck_db(user["id"], commander, card, deck_id,
                                          all_copies=bool(body.get("all")))
         if not found:
-            return _json_response({"ok": False, "error": f"« {card} » n'est pas dans le deck de {commander}"}, status_code=404)
-        return _json_response({"ok": True})
+            return _json_response({"ok": False, "error": f"« {card} » n'est pas dans ce deck"},
+                                  status_code=404)
+        return _json_response(_apres_reglage(user["id"], commander, card, deck_id))
     except Exception as e:
         return _json_response({"error": str(e)}, status_code=500)
 

@@ -19,6 +19,8 @@ from typing import Any
 from sqlalchemy import text
 
 from manamind.db.engine import SessionLocal
+from manamind.disponibilite import LIBRE, UTILISEE, Inventaire, cle_sql
+from manamind.disponibilite import cle as _key
 
 # Cache des agregats du dashboard : { user_id: (timestamp, stats) }
 _STATS_CACHE: dict[int, tuple[float, dict]] = {}
@@ -183,17 +185,6 @@ def _norm(value: str | None) -> str:
     return (value or "").strip().lower()
 
 
-def _key(value: str | None) -> str:
-    """Cle de rapprochement d'un nom de carte : face avant, sans diacritiques.
-
-    Les decklists ne citent que la face avant des cartes recto-verso, alors que
-    scryfall_cards porte le nom complet : sans cela, une carte presente dans un
-    deck apparaitrait comme inutilisee.
-    """
-    from mtgdb.db.models.card import normalize_card_name
-    return normalize_card_name(value or "").split(" // ")[0].strip()
-
-
 def _iso(value: Any) -> str | None:
     return value.isoformat() if isinstance(value, datetime) else None
 
@@ -282,11 +273,28 @@ def list_items(
 ) -> dict:
     """Liste paginee des exemplaires, avec filtres et usage en deck.
 
+    in_deck : "yes" ou "no" selon que la carte figure dans un deck, "free"
+    quand il en reste un exemplaire libre, "taken" quand ils sont tous pris.
     edition="unknown" ne garde que les exemplaires dont l'edition reste a
     preciser.
     """
     where = ["uc.user_id = :uid"]
     params: dict[str, Any] = {"uid": user_id}
+    with SessionLocal() as session:
+        inventaire = Inventaire.charger(session, user_id)
+    if in_deck in (LIBRE, UTILISEE, "yes", "no"):
+        # La reponse vient de l'inventaire : la recalculer ici en donnerait un
+        # jour une autre que la vignette. Jointure, et non « = ANY(...) » :
+        # comparer chaque ligne a des milliers de cles prenait 16 s sur une
+        # collection de 12 000 lignes.
+        where.append(f"""uc.id IN (
+            SELECT mienne.id
+            FROM user_collection mienne
+            JOIN unnest(CAST(:cles AS text[])) AS retenue(cle)
+              ON retenue.cle = {cle_sql("mienne.card_name")}
+            WHERE mienne.user_id = :uid)""")
+        params["cles"] = (inventaire.cles_de_statut(in_deck) if in_deck in (LIBRE, UTILISEE)
+                          else inventaire.cles_en_deck(in_deck == "yes"))
     if edition == "unknown":
         where.append("uc.printing_id IS NULL")
 
@@ -318,23 +326,15 @@ def list_items(
         wanted = [c.upper() for c in colors if c.upper() in ("W", "U", "B", "R", "G", "C")]
         clauses = []
         if any(c != "C" for c in wanted):
-            clauses.append("sc.color_identity && :colors")
+            # Les deux côtés en text[] : la colonne est un varchar[], et
+            # PostgreSQL ne sait pas la croiser avec un tableau de textes. Sans
+            # conversion, filtrer par couleur répondait en erreur.
+            clauses.append("CAST(sc.color_identity AS text[]) && CAST(:colors AS text[])")
             params["colors"] = [c for c in wanted if c != "C"]
         if "C" in wanted:
             clauses.append("(sc.color_identity IS NULL OR cardinality(sc.color_identity) = 0)")
         if clauses:
             where.append("(" + " OR ".join(clauses) + ")")
-    if in_deck in ("yes", "no"):
-        clause = """
-            EXISTS (
-                SELECT 1 FROM user_deck_cards dc
-                WHERE dc.user_id = uc.user_id
-                  AND split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-                      = split_part(COALESCE(sc.normalized_name,
-                                            mm_normalize_name(uc.card_name)), ' // ', 1)
-            )
-        """
-        where.append(clause if in_deck == "yes" else f"NOT {clause}")
     if types:
         type_clauses = []
         for idx, type_name in enumerate(types):
@@ -386,6 +386,10 @@ def list_items(
     for row in rows:
         item = _row_to_item(row)
         item["in_decks"] = usage.get(_key(row.card_name), [])
+        # `quantity` compte cette ligne, `owned` toutes les editions de la
+        # carte : trois Sol Ring de trois editions, deux decks, il en reste un
+        # libre — et non aucun sur chacune des trois lignes.
+        item.update(inventaire.champs(row.card_name))
         items.append(item)
 
     return {"items": items, "total": total, "limit": params["limit"], "offset": params["offset"]}
@@ -500,7 +504,6 @@ def _compute_stats(user_id: int) -> dict:
         base = session.execute(text("""
             SELECT COUNT(*)                                   AS lines,
                    COALESCE(SUM(quantity), 0)                 AS copies,
-                   COUNT(DISTINCT LOWER(TRIM(card_name)))     AS distinct_cards,
                    COUNT(*) FILTER (WHERE finish <> 'nonfoil') AS foils,
                    MAX(updated_at)                            AS last_update,
                    MIN(added_at)                              AS first_add
@@ -525,20 +528,7 @@ def _compute_stats(user_id: int) -> dict:
             WHERE user_id = :uid AND added_at > NOW() - INTERVAL '30 days'
         """), {"uid": user_id}).scalar()
 
-        # Cartes de la collection qu'aucun deck n'utilise
-        dormant = session.execute(text("""
-            SELECT COUNT(*)
-            FROM user_collection uc
-            LEFT JOIN scryfall_cards sc ON sc.id = uc.card_id
-            WHERE uc.user_id = :uid
-              AND NOT EXISTS (
-                  SELECT 1 FROM user_deck_cards dc
-                  WHERE dc.user_id = uc.user_id
-                    AND split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-                        = split_part(COALESCE(sc.normalized_name,
-                                              mm_normalize_name(uc.card_name)), ' // ', 1)
-              )
-        """), {"uid": user_id}).scalar()
+        bilan = Inventaire.charger(session, user_id).bilan()
 
         top = session.execute(text(f"""
             SELECT uc.card_name, uc.quantity, uc.finish,
@@ -556,11 +546,14 @@ def _compute_stats(user_id: int) -> dict:
     return {
         "lines": base.lines,
         "copies": int(base.copies),
-        "distinct_cards": base.distinct_cards,
+        "distinct_cards": bilan["cards"],
         "foils": base.foils,
         "decks": decks.n,
         "added_last_30d": recent or 0,
-        "dormant": dormant or 0,
+        # Des cartes, et non des lignes : trois editions de Sol Ring dont une
+        # est jouee ne font pas deux cartes inutilisees.
+        "dormant": bilan["idle"],
+        "availability": bilan,
         "value_eur": round(float(value.total or 0), 2),
         "unpriced": value.unpriced or 0,
         "last_update": _iso(base.last_update),
@@ -627,7 +620,8 @@ def dormant_items(user_id: int, limit: int = 24) -> list[dict]:
     """
     with SessionLocal() as session:
         rows = session.execute(text(query), {"uid": user_id, "limit": limit}).fetchall()
-    return [_row_to_item(r) for r in rows]
+        inventaire = Inventaire.charger(session, user_id)
+    return inventaire.completer([_row_to_item(r) for r in rows])
 
 
 # ── Ecriture ──────────────────────────────────────────────────────────────────

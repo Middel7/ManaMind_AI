@@ -21,6 +21,7 @@ from manamind.db.engine import SessionLocal
 from manamind.deck_bracket import (
     BRACKETS, bracket_summary, compatible_game_changers, deck_flags, manual_brackets,
 )
+from manamind.disponibilite import Inventaire
 
 from ._shared import _json_response
 
@@ -136,7 +137,11 @@ def api_decks(request: Request) -> Response:
             agg AS (
                 SELECT dc.deck_id,
                        SUM(dc.quantity) AS cards,
-                       SUM(dc.quantity) FILTER (WHERE o.key IS NOT NULL) AS owned,
+                       -- Autant d'exemplaires que la collection en compte, au
+                       -- plus : une seule Foret possedee couvrait les trente du
+                       -- deck, et la liste annoncait 100 % la ou la fiche disait
+                       -- le contraire.
+                       SUM(LEAST(COALESCE(dc.quantity, 1), COALESCE(o.qty, 0))) AS owned,
                        SUM(COALESCE(dc.quantity, 1) * pr.unit_price) AS value_eur
                 FROM user_deck_cards dc
                 LEFT JOIN owned_idx o
@@ -164,6 +169,11 @@ def api_decks(request: Request) -> Response:
         """), {"uid": user["id"]}).fetchall()
         flags = deck_flags(session, user["id"])
         manual = manual_brackets(session, user["id"])
+        # Collection vide : « 0 % en collection » dirait que rien n'est
+        # possédé, alors qu'on n'en sait rien.
+        known_collection = session.execute(text(
+            "SELECT EXISTS (SELECT 1 FROM user_collection WHERE user_id = :uid)"
+        ), {"uid": user["id"]}).scalar()
 
     decks = []
     for row in rows:
@@ -178,6 +188,7 @@ def api_decks(request: Request) -> Response:
             "card_count": cards,
             "owned_count": owned,
             "owned_ratio": round(owned / cards, 3) if cards else 0,
+            "collection_known": bool(known_collection),
             "value_eur": round(float(row.value_eur or 0), 2),
             "locally_modified": bool(row.locally_modified),
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -325,30 +336,12 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
             return _json_response({"error": "Deck introuvable"}, status_code=404)
 
         rows = session.execute(text(f"""
-            WITH owned_idx AS ({_OWNED_SQL}),
-            -- Exemplaires engages dans un deck, pour dire ce qui reste libre.
-            deck_use AS (
-                SELECT split_part(mm_normalize_name(dc.card_name), ' // ', 1) AS key,
-                       count(DISTINCT dc.deck_id) AS decks
-                FROM user_deck_cards dc
-                WHERE dc.user_id = :uid
-                  -- Les cartes d'un deck supprime restent en table : comptees,
-                  -- elles retenaient des exemplaires pour un deck qui n'est
-                  -- plus, et la carte passait pour entierement engagee.
-                  AND EXISTS (
-                      SELECT 1 FROM user_moxfield_decks d
-                      WHERE d.user_id = dc.user_id AND d.deck_id = dc.deck_id
-                  )
-                GROUP BY 1
-            )
             SELECT dc.card_name, dc.quantity,
                    sc.type_line, sc.mana_cost, sc.mana_value,
                    sc.color_identity, sc.oracle_text,
                    COALESCE(sc.game_changer, false) AS game_changer,
                    art.scryfall_id, art.image_small, art.image_normal,
                    art.rarity, art.set_code, art.collector_number,
-                   COALESCE(owned.qty, 0) AS owned,
-                   COALESCE(du.decks, 0) AS decks_used,
                    price.unit_price
             FROM user_deck_cards dc
             LEFT JOIN LATERAL (
@@ -362,13 +355,10 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
             ) sc ON TRUE
             {_ART_SQL.format(name_expr="dc.card_name")}
             {_PRICE_SQL.format(name_expr="dc.card_name")}
-            LEFT JOIN owned_idx owned
-              ON owned.key = split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-            LEFT JOIN deck_use du
-              ON du.key = split_part(mm_normalize_name(dc.card_name), ' // ', 1)
             WHERE dc.user_id = :uid AND dc.deck_id = :did
             ORDER BY dc.card_name
         """), {"uid": user["id"], "did": deck_id}).fetchall()
+        inventaire = Inventaire.charger(session, user["id"])
 
         flags = deck_flags(session, user["id"], deck_id).get(deck_id)
         manual = session.execute(text("""
@@ -383,16 +373,15 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
     for row in rows:
         price = float(row.unit_price) if row.unit_price is not None else None
         quantity = int(row.quantity or 1)
+        faits = inventaire.faits(row.card_name)
         total_copies += quantity
-        owned_copies += min(int(row.owned or 0), quantity)
+        owned_copies += min(faits.possedees, quantity)
         if price:
             total_value += price * quantity
         cards.append({
             "card_name": row.card_name,
             "quantity": quantity,
-            "owned": int(row.owned or 0),
-            "used": int(row.decks_used or 0),
-            "free": max(0, int(row.owned or 0) - int(row.decks_used or 0)),
+            **faits.champs(),
             "type_line": row.type_line or "",
             "mana_cost": row.mana_cost or "",
             "mana_value": row.mana_value,
@@ -422,6 +411,8 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
             "owned_ratio": round(owned_copies / total_copies, 3) if total_copies else 0,
             "value_eur": round(total_value, 2),
             "bracket": bracket_summary(flags, manual, detail=True),
+            # Collection vide : l'écran ne peut pas parler de cartes absentes.
+            "collection_known": inventaire.renseignee,
         },
         "cards": cards,
     })

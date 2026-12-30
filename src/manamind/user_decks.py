@@ -197,14 +197,21 @@ def add_card_to_deck_db(user_id: int, commander: str, card_name: str,
         raise ValueError("Deck introuvable")
     did, cmd = target
     with SessionLocal() as sess:
+        # La ligne du deck peut nommer une carte recto verso par son seul recto,
+        # et la vignette par son nom complet : l'ajout créait alors une seconde
+        # ligne pour la même carte.
+        existing = _deck_line(sess, user_id, did, card_name)
         sess.execute(text("""
             INSERT INTO user_deck_cards (user_id, deck_id, commander, card_name, quantity)
             VALUES (:uid, :did, :cmd, :name, 1)
             ON CONFLICT (user_id, deck_id, card_name) DO UPDATE
               SET quantity = user_deck_cards.quantity + 1
-        """), {"uid": user_id, "did": did, "cmd": cmd, "name": card_name})
+        """), {"uid": user_id, "did": did, "cmd": cmd,
+               "name": existing.card_name if existing else card_name})
         sess.commit()
-    mark_locally_modified(user_id, _deck_id_for_commander(user_id, commander), True)
+    # Le deck visé, et non le premier du même commandant : deux decks peuvent
+    # partager le leur.
+    mark_locally_modified(user_id, did, True)
 
 
 def remove_card_from_deck_db(user_id: int, commander: str, card_name: str,
@@ -220,27 +227,47 @@ def remove_card_from_deck_db(user_id: int, commander: str, card_name: str,
         return False
     did, _ = target
     with SessionLocal() as sess:
-        qty = sess.execute(text("""
-            SELECT quantity FROM user_deck_cards
-            WHERE user_id = :uid AND deck_id = :did
-              AND mm_normalize_name(card_name) = mm_normalize_name(:name)
-        """), {"uid": user_id, "did": did, "name": card_name}).scalar()
-        if qty is None:
+        line = _deck_line(sess, user_id, did, card_name)
+        if line is None:
             return False
-        if all_copies or qty <= 1:
-            sess.execute(text("""
-                DELETE FROM user_deck_cards
-                WHERE user_id = :uid AND deck_id = :did
-                  AND mm_normalize_name(card_name) = mm_normalize_name(:name)
-            """), {"uid": user_id, "did": did, "name": card_name})
+        if all_copies or line.quantity <= 1:
+            sess.execute(text("DELETE FROM user_deck_cards WHERE id = :id"),
+                         {"id": line.id})
         else:
-            sess.execute(text("""
-                UPDATE user_deck_cards SET quantity = quantity - 1
-                WHERE user_id = :uid AND deck_id = :did
-                  AND mm_normalize_name(card_name) = mm_normalize_name(:name)
-            """), {"uid": user_id, "did": did, "name": card_name})
+            sess.execute(text(
+                "UPDATE user_deck_cards SET quantity = quantity - 1 WHERE id = :id"
+            ), {"id": line.id})
         sess.commit()
     return True
+
+
+def _deck_line(sess, user_id: int, deck_id: str, card_name: str):
+    """La ligne d'un deck qui porte cette carte, ou None.
+
+    Le nom exact prime ; à défaut, la même face avant : les statistiques
+    nomment une carte recto verso par son recto, et « Retirer » répondait
+    alors que la carte n'était pas dans le deck.
+    """
+    return sess.execute(text("""
+        SELECT id, card_name, quantity FROM user_deck_cards
+        WHERE user_id = :uid AND deck_id = :did
+          AND split_part(mm_normalize_name(card_name), ' // ', 1)
+            = split_part(mm_normalize_name(:name), ' // ', 1)
+        ORDER BY (mm_normalize_name(card_name) = mm_normalize_name(:name)) DESC, id
+        LIMIT 1
+    """), {"uid": user_id, "did": deck_id, "name": card_name}).fetchone()
+
+
+def deck_card_quantity(user_id: int, commander: str, card_name: str,
+                       deck_id: str | None = None) -> int:
+    """Exemplaires d'une carte dans un deck, 0 si elle n'y est pas."""
+    target = resolve_deck(user_id, deck_id, commander)
+    if target is None:
+        return 0
+    with SessionLocal() as sess:
+        line = _deck_line(sess, user_id, target[0], card_name)
+    return int(line.quantity or 0) if line else 0
+
 
 def get_deck_txt_content(user_id: int, commander: str,
                          deck_id: str | None = None) -> Optional[str]:
@@ -268,15 +295,6 @@ def get_deck_txt_content(user_id: int, commander: str,
     cmd_lines = [f"1 {part}" for part in split_commanders(commander)]
     # Ligne vide entre le corps et le commandant = section détectée par le parser
     return "\n".join(body_lines) + "\n\n" + "\n".join(cmd_lines)
-
-
-def _deck_id_for_commander(user_id: int, commander: str) -> Optional[str]:
-    with SessionLocal() as sess:
-        row = sess.execute(text("""
-            SELECT deck_id FROM user_moxfield_decks
-            WHERE user_id = :uid AND LOWER(TRIM(commander)) = LOWER(TRIM(:cmd))
-        """), {"uid": user_id, "cmd": commander}).fetchone()
-    return row[0] if row else None
 
 
 def get_all_commanders_for_user(user_id: int) -> list[str]:

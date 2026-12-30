@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 from pathlib import Path
 
 from .commanders import split_commanders
+from .disponibilite import Inventaire, cartes_des_extensions, cle, extensions_ouvertes
 
 ROOT = Path(__file__).resolve().parents[2]
 # TODO: supprimer après migration complète — MY_DECKS_DIR et COMMANDERS_FILE sont des fallbacks legacy
@@ -20,20 +20,15 @@ CARD_TYPES = ["Land", "Creature", "Instant", "Sorcery", "Enchantment", "Artifact
 # ── Normalisation ─────────────────────────────────────────────────────────────
 
 def _normalize(name: str) -> str:
-    """Clé de comparaison d'un nom de carte : sans accents, sans casse, face avant.
+    """Clé de comparaison d'un nom de carte (voir disponibilite.cle).
 
     Une carte recto-verso s'écrit « A // B » dans une decklist et « A » dans
     les statistiques d'inclusion : comparer les deux écritures telles quelles
     les tenait pour deux cartes différentes. L'écran « Améliorer » proposait
     ainsi d'ajouter des cartes déjà présentes dans le deck, et leurs
     exemplaires passaient pour libres alors qu'ils étaient engagés.
-
-    C'est la règle déjà appliquée côté SQL partout dans le projet :
-    `split_part(mm_normalize_name(...), ' // ', 1)`.
     """
-    name = unicodedata.normalize("NFKD", name)
-    stripped = "".join(c for c in name if not unicodedata.combining(c)).lower().strip()
-    return stripped.split(" // ")[0].strip()
+    return cle(name)
 
 
 def _cmd_norms(commander_name: str) -> set[str]:
@@ -209,36 +204,11 @@ def load_opened_set_cards(user_id: int = 1) -> dict[str, str]:
     Retourne un dict vide si la DB est indisponible ou aucun set enregistré.
     """
     try:
-        from sqlalchemy import text as _text
         from manamind.db.engine import SessionLocal as _SessionLocal
-        with _SessionLocal() as s:
-            codes = [
-                r.set_code.lower()
-                for r in s.execute(_text(
-                    "SELECT set_code FROM user_opened_sets WHERE user_id = :uid"
-                ), {"uid": user_id}).fetchall()
-            ]
-        if not codes:
-            return {}
-        from manamind.db.models.card import Card as _Card
-        from manamind.db.models.card_printing import CardPrinting as _CardPrinting
-        from sqlalchemy import select as _select
         with _SessionLocal() as session:
-            stmt = (
-                _select(_Card.name, _Card.normalized_name)
-                .join(_CardPrinting, _CardPrinting.card_id == _Card.id)
-                .where(
-                    _CardPrinting.set_code.in_(codes),
-                    _CardPrinting.rarity.in_(["common", "uncommon"]),
-                    _CardPrinting.lang == "en",
-                )
-                .distinct()
-            )
-            rows = session.execute(stmt).all()
-            return {_normalize(name): name for name, _ in rows}
+            return cartes_des_extensions(session, extensions_ouvertes(session, user_id))
     except Exception:
         return {}
-
 
 
 # ── Algorithme principal ──────────────────────────────────────────────────────
@@ -970,36 +940,28 @@ def _get_deck_entries_for_user(user_id: int, commander_name: str) -> tuple[list[
 
 
 def suggest_from_collection_for_user(user_id: int, top_n: int = 40, commander_filter: str | None = None) -> dict:
-    """Variante multi-user de suggest_from_collection."""
-    from manamind.user_decks import load_config_for_user, get_deck_cards
-    from sqlalchemy import text as _t
+    """Variante multi-user de suggest_from_collection.
+
+    Les cartes proposées peuvent rejoindre un deck sans achat : un exemplaire
+    libre, ou une carte supposée par les extensions ouvertes qu'aucun deck
+    n'emploie. La règle vit dans manamind.disponibilite.
+    """
+    from manamind.user_decks import load_config_for_user
     from manamind.db.engine import SessionLocal
 
-    # Collection de l'utilisateur
     with SessionLocal() as sess:
-        coll_rows = sess.execute(_t("""
-            SELECT card_name, SUM(quantity) as qty
-            FROM user_collection WHERE user_id = :uid
-            GROUP BY card_name
-        """), {"uid": user_id}).fetchall()
-    collection = {_normalize(r.card_name): r.qty for r in coll_rows}
+        inventaire = Inventaire.charger(sess, user_id)
 
     # Tous les decks servent a mesurer ce qui est deja engage : filtrer avant
     # ce calcul faisait passer pour libre une carte jouee dans un autre deck.
     all_decks = load_config_for_user(user_id)
 
-    deck_usage: dict[str, int] = {}
     deck_cards_index: dict[str, set[str]] = {}
     for deck in all_decks:
         commander = deck.get("commander", "")
-        if not commander:
-            continue
-        entries = get_deck_cards(user_id, commander)
-        cmd_norm = _normalize(commander)
-        deck_cards_index[cmd_norm] = {_normalize(n) for n, _ in entries}
-        for card_name, _qty in entries:
-            norm = _normalize(card_name)
-            deck_usage[norm] = deck_usage.get(norm, 0) + 1
+        if commander:
+            deck_cards_index.setdefault(_normalize(commander), set()).update(
+                inventaire.cartes_du_deck(deck["deck_id"]))
 
     # Le filtre ne joue qu'apres : il choisit les commandants a analyser.
     decks_cfg = all_decks
@@ -1014,21 +976,7 @@ def suggest_from_collection_for_user(user_id: int, top_n: int = 40, commander_fi
         if not decks_cfg:
             decks_cfg = [{"commander": commander_filter}]
 
-    # Cartes disponibles : celles de la collection non deja engagees dans un deck...
-    available_collection: dict[str, tuple[int, str]] = {
-        norm: (qty, "collection") for norm, qty in collection.items()
-        if qty > deck_usage.get(norm, 0)
-    }
-    # ...plus les communes et peu communes des extensions ouvertes, qu'on
-    # considere possedees sans avoir a les saisir une par une. Zero exemplaire
-    # connu : elles ne priment jamais sur une carte reellement en collection.
-    opened_set_cards = load_opened_set_cards(user_id)
-    available_opened: dict[str, tuple[int, str]] = {
-        norm: (0, "opened_sets")
-        for norm in opened_set_cards
-        if norm not in available_collection and deck_usage.get(norm, 0) == 0
-    }
-    available: dict[str, tuple[int, str]] = {**available_opened, **available_collection}
+    available = inventaire.utilisables()
 
     best_per_card: dict[str, dict] = {}
     for deck in decks_cfg:
@@ -1041,7 +989,7 @@ def suggest_from_collection_for_user(user_id: int, top_n: int = 40, commander_fi
             continue
         this_deck = deck_cards_index.get(cmd_norm, set())
         this_cmd_norms = _cmd_norms(commander)
-        for card_norm, (qty, card_source) in available.items():
+        for card_norm, faits in available.items():
             if card_norm in this_cmd_norms or card_norm in this_deck:
                 continue
             if card_norm not in cmd_cards:
@@ -1056,18 +1004,20 @@ def suggest_from_collection_for_user(user_id: int, top_n: int = 40, commander_fi
                     "inclusion_rate":  ir,
                     "decks_with_card": data["decks_with_card"],
                     "total_decks":     data["total_decks"],
-                    "copies_owned":    qty,
-                    "copies_used":     deck_usage.get(card_norm, 0),
-                    "source":          card_source,
+                    "copies_owned":    faits.possedees,
+                    "copies_used":     faits.utilisees,
+                    # Zero exemplaire connu : la carte n'est que supposee.
+                    "source":          "collection" if faits.possedees else "opened_sets",
+                    **faits.champs(),
                 }
 
     ranked = sorted(best_per_card.values(), key=lambda r: (-r["inclusion_rate"], r["card_name"]))
     return {
         "results": [{"rank": i + 1, **r} for i, r in enumerate(ranked[:top_n])],
         "stats": {
-            "collection_size":    len(collection),
+            "collection_size":    len(inventaire.possedees()),
             "available_cards":    len(available),
-            "opened_sets_cards":  len(available_opened),
+            "opened_sets_cards":  sum(1 for f in available.values() if not f.possedees),
             "commanders_checked": len(decks_cfg),
         },
     }
