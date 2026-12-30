@@ -7,6 +7,7 @@ API qui expose l'edition, la finition, la langue, l'etat et la valeur.
 from __future__ import annotations
 
 from fastapi import APIRouter, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from sqlalchemy import text
 
@@ -399,6 +400,89 @@ async def api_adjust(request: Request) -> Response:
     return _json_response({"ok": True, "card_name": name, "quantity": total, **champs})
 
 
+# Entre cartes de même nom : celle qui existe en papier, puis celle qui n'est pas un jeton.
+_VRAIE_CARTE_D_ABORD = """
+    (EXISTS (SELECT 1 FROM scryfall_card_printings q
+             WHERE q.card_id = sc.id AND q.digital IS NOT TRUE)) DESC,
+    (sc.type_line NOT ILIKE '%Token%') DESC, sc.id
+"""
+
+_RESOUDRE_SQL = text(f"""
+    WITH demandes AS MATERIALIZED (
+        SELECT DISTINCT raw, mm_normalize_name(raw) AS cle
+        FROM unnest(CAST(:names AS text[])) AS n(raw)
+    ),
+    exactes AS MATERIALIZED (
+        SELECT DISTINCT ON (d.raw) d.raw, sc.id
+        FROM demandes d
+        JOIN scryfall_cards sc ON sc.normalized_name = d.cle AND sc.type_line NOT LIKE 'Card%'
+        ORDER BY d.raw, {_VRAIE_CARTE_D_ABORD}
+    ),
+    -- Repli : les listes ne citent souvent que la face avant d'une carte recto verso
+    -- (« Sink into Stupor » pour « Sink into Stupor // … »). Un seul parcours du catalogue
+    -- pour tous les noms restants : un parcours par nom prenait jusqu'à deux secondes.
+    faces AS (
+        SELECT DISTINCT ON (d.raw) d.raw, sc.id
+        FROM demandes d
+        JOIN scryfall_cards sc ON split_part(sc.normalized_name, ' // ', 1) = d.cle
+             -- Cartes d'art (« Card // Card ») : hors du projet.
+             AND sc.type_line NOT LIKE 'Card%'
+        WHERE NOT EXISTS (SELECT 1 FROM exactes e WHERE e.raw = d.raw)
+        ORDER BY d.raw, {_VRAIE_CARTE_D_ABORD}
+    )
+    SELECT d.raw,
+           c.name, c.type_line, c.mana_cost, c.mana_value, c.color_identity,
+           COALESCE(c.game_changer, false) AS game_changer,
+           art.scryfall_id, art.image_small, art.image_normal, art.rarity, art.set_code,
+           price.price AS unit_price
+    FROM demandes d
+    LEFT JOIN (SELECT raw, id FROM exactes UNION ALL SELECT raw, id FROM faces) t ON t.raw = d.raw
+    LEFT JOIN scryfall_cards c ON c.id = t.id
+    LEFT JOIN LATERAL (
+        SELECT p.scryfall_id, p.image_small, p.image_normal, p.rarity,
+               UPPER(p.set_code) AS set_code
+        FROM scryfall_card_printings p
+        LEFT JOIN scryfall_mtg_sets ms ON LOWER(ms.code) = LOWER(p.set_code)
+        WHERE p.card_id = c.id AND p.lang = 'en'
+        ORDER BY {_PREFERRED_BY_NAME},
+                 (p.set_code NOT ILIKE 'sl%' AND LOWER(p.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
+                 (p.digital IS NOT TRUE) DESC,
+                 (p.image_normal IS NOT NULL) DESC,
+                 (p.promo IS NOT TRUE) DESC,
+                 (COALESCE(ms.set_type, '') NOT IN ('promo', 'memorabilia')) DESC,
+                 p.released_at DESC NULLS LAST
+        LIMIT 1
+    ) art ON TRUE
+    -- Prix de référence : tendance de l'édition la moins chère
+    LEFT JOIN card_min_price price ON price.card_id = c.id
+""")
+
+
+def _resoudre(user_id: int, names: list[str], deck_id: str | None) -> dict[str, dict]:
+    """Chaque nom demandé, avec son illustration, son prix et sa disponibilité."""
+    with SessionLocal() as session:
+        rows = session.execute(_RESOUDRE_SQL, {"names": names, "uid": user_id}).fetchall()
+        inventaire = Inventaire.charger(session, user_id)
+    return {
+        r.raw: {
+            "card_name": r.name or r.raw,
+            "scryfall_id": r.scryfall_id,
+            "image_small": r.image_small,
+            "image_normal": r.image_normal,
+            "rarity": r.rarity,
+            "set_code": r.set_code,
+            "type_line": r.type_line or "",
+            "mana_cost": r.mana_cost or "",
+            "mana_value": r.mana_value,
+            "color_identity": list(r.color_identity or []),
+            "game_changer": bool(r.game_changer),
+            "unit_price": float(r.unit_price) if r.unit_price is not None else None,
+            **inventaire.champs(r.name or r.raw, deck_id),
+        }
+        for r in rows
+    }
+
+
 @router.post("/api/v2/cards/resolve")
 async def api_cards_resolve(request: Request) -> Response:
     """Resout un lot de noms en illustration, rarete et prix, en une requete.
@@ -415,95 +499,10 @@ async def api_cards_resolve(request: Request) -> Response:
     # Facultatif : le deck que l'ecran consulte. Chaque carte dit alors combien
     # il en cite, sans que la page ait a comparer des noms.
     deck_id = str(body["deck_id"]) if body.get("deck_id") else None
-
-    with SessionLocal() as session:
-        rows = session.execute(text("""
-            SELECT n.raw,
-                   c.name, c.type_line, c.mana_cost, c.mana_value, c.color_identity,
-                   COALESCE(c.game_changer, false) AS game_changer,
-                   art.scryfall_id, art.image_small, art.image_normal,
-                   art.rarity, art.set_code,
-                   price.price AS unit_price,
-                   COALESCE(g.global_frequency, 0) AS global_frequency
-            FROM unnest(CAST(:names AS text[])) AS n(raw)
-            LEFT JOIN LATERAL (
-                SELECT sc.id, sc.name, sc.type_line, sc.mana_cost, sc.mana_value,
-                       sc.color_identity, sc.game_changer, sc.normalized_name
-                FROM scryfall_cards sc
-                WHERE sc.normalized_name = mm_normalize_name(n.raw)
-                  AND sc.type_line NOT LIKE 'Card%'
-                ORDER BY (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = sc.id AND q.digital IS NOT TRUE)) DESC, (sc.type_line NOT ILIKE '%Token%') DESC, sc.id
-                LIMIT 1
-            ) exact ON TRUE
-
-            -- Repli : les listes ne citent souvent que la face avant d'une carte
-            -- recto-verso ("Sink into Stupor" pour "Sink into Stupor // ...").
-            -- Conditionne a l'echec du match exact pour ne pas scanner inutilement.
-            LEFT JOIN LATERAL (
-                SELECT sc.id, sc.name, sc.type_line, sc.mana_cost, sc.mana_value,
-                       sc.color_identity, sc.game_changer, sc.normalized_name
-                FROM scryfall_cards sc
-                WHERE exact.id IS NULL
-                  AND split_part(sc.normalized_name, ' // ', 1) = mm_normalize_name(n.raw)
-                  -- Cartes d'art (« Card // Card ») : hors du projet.
-                  AND sc.type_line NOT LIKE 'Card%'
-                ORDER BY (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = sc.id AND q.digital IS NOT TRUE)) DESC, (sc.type_line NOT ILIKE '%Token%') DESC, sc.id
-                LIMIT 1
-            ) face ON TRUE
-
-            LEFT JOIN LATERAL (
-                SELECT COALESCE(exact.id, face.id) AS id,
-                       COALESCE(exact.name, face.name) AS name,
-                       COALESCE(exact.type_line, face.type_line) AS type_line,
-                       COALESCE(exact.mana_cost, face.mana_cost) AS mana_cost,
-                       COALESCE(exact.mana_value, face.mana_value) AS mana_value,
-                       COALESCE(exact.color_identity, face.color_identity) AS color_identity,
-                       COALESCE(exact.game_changer, face.game_changer) AS game_changer,
-                       COALESCE(exact.normalized_name, face.normalized_name) AS normalized_name
-            ) c ON TRUE
-            LEFT JOIN LATERAL (
-                SELECT p.scryfall_id, p.image_small, p.image_normal, p.rarity,
-                       UPPER(p.set_code) AS set_code
-                FROM scryfall_card_printings p
-                LEFT JOIN scryfall_mtg_sets ms ON LOWER(ms.code) = LOWER(p.set_code)
-                WHERE p.card_id = c.id AND p.lang = 'en'
-                ORDER BY """ + _PREFERRED_BY_NAME + """,
-                         (p.set_code NOT ILIKE 'sl%' AND LOWER(p.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
-                         (p.digital IS NOT TRUE) DESC,
-                         (p.image_normal IS NOT NULL) DESC,
-                         (p.promo IS NOT TRUE) DESC,
-                         (COALESCE(ms.set_type, '') NOT IN ('promo', 'memorabilia')) DESC,
-                         p.released_at DESC NULLS LAST
-                LIMIT 1
-            ) art ON TRUE
-            -- Prix de reference : tendance de l'edition la moins chere
-            LEFT JOIN card_min_price price ON price.card_id = c.id
-            -- Part des decks publics qui jouent la carte, toutes couleurs
-            -- confondues : c'est ce qui distingue un incontournable.
-            LEFT JOIN deck_stat_global g
-              ON mm_normalize_name(g.card_name) = c.normalized_name
-        """), {"names": names, "uid": user["id"]}).fetchall()
-        inventaire = Inventaire.charger(session, user["id"])
-
-    cards = {}
-    for r in rows:
-        cards[r.raw] = {
-            "card_name": r.name or r.raw,
-            "scryfall_id": r.scryfall_id,
-            "image_small": r.image_small,
-            "image_normal": r.image_normal,
-            "rarity": r.rarity,
-            "set_code": r.set_code,
-            "type_line": r.type_line or "",
-            "mana_cost": r.mana_cost or "",
-            "mana_value": r.mana_value,
-            "color_identity": list(r.color_identity or []),
-            "game_changer": bool(r.game_changer),
-            "unit_price": float(r.unit_price) if r.unit_price is not None else None,
-            "global_frequency": float(r.global_frequency or 0),
-            **inventaire.champs(r.name or r.raw, deck_id),
-        }
-    return _json_response({"cards": cards})
+    # Hors de la boucle : presque chaque écran appelle cette route, et le serveur ne
+    # répondait à personne d'autre pendant qu'elle calculait.
+    return _json_response({
+        "cards": await run_in_threadpool(_resoudre, user["id"], names, deck_id)})
 
 
 @router.get("/api/v2/cards/{card_name:path}/detail")

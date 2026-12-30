@@ -245,35 +245,39 @@
     }).join('');
   }
 
-  try {
-    const facets = await MM.api.get('/api/v2/collection/facets');
-    const order = ['W', 'U', 'B', 'R', 'G', 'C'];
-    const colors = facets.colors.slice()
-      .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
-    renderChips(MM.el('#colorChips'), colors, 'colors');
-    renderChips(MM.el('#typeChips'), facets.types, 'types');
-    renderChips(MM.el('#rarityChips'),
-      facets.rarities.sort((a, b) =>
-        ['common', 'uncommon', 'rare', 'mythic'].indexOf(a.value)
-        - ['common', 'uncommon', 'rare', 'mythic'].indexOf(b.value)), 'rarities');
-    renderChips(MM.el('#finishChips'), facets.finishes, 'finishes');
+  async function loadFacets() {
+    try {
+      const facets = await MM.api.get('/api/v2/collection/facets');
+      const order = ['W', 'U', 'B', 'R', 'G', 'C'];
+      const colors = facets.colors.slice()
+        .sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
+      renderChips(MM.el('#colorChips'), colors, 'colors');
+      renderChips(MM.el('#typeChips'), facets.types, 'types');
+      renderChips(MM.el('#rarityChips'),
+        facets.rarities.sort((a, b) =>
+          ['common', 'uncommon', 'rare', 'mythic'].indexOf(a.value)
+          - ['common', 'uncommon', 'rare', 'mythic'].indexOf(b.value)), 'rarities');
+      renderChips(MM.el('#finishChips'), facets.finishes, 'finishes');
 
-    const setSelect = MM.el('#setSelect');
-    facets.sets.forEach((set) => {
-      const option = document.createElement('option');
-      option.value = set.code;
-      option.textContent = `${set.name} (${set.count})`;
-      setSelect.appendChild(option);
-    });
-    if (state.set) setSelect.value = state.set;
+      const setSelect = MM.el('#setSelect');
+      facets.sets.forEach((set) => {
+        const option = document.createElement('option');
+        option.value = set.code;
+        option.textContent = `${set.name} (${set.count})`;
+        setSelect.appendChild(option);
+      });
 
-    // Le filtre ne parait que s'il reste des editions a preciser.
-    if (facets.unknown_printing || state.edition) {
-      MM.el('#editionFilter').hidden = false;
-      MM.el('#unknownCount').textContent = MM.fmt.int(facets.unknown_printing);
+      // Le filtre ne parait que s'il reste des editions a preciser.
+      if (facets.unknown_printing || state.edition) {
+        MM.el('#editionFilter').hidden = false;
+        MM.el('#unknownCount').textContent = MM.fmt.int(facets.unknown_printing);
+      }
+      // Le rappel nomme l'extension filtree : son nom vient d'arriver.
+      syncChips();
+      filters.refresh();
+    } catch (err) {
+      MM.toast.error('Filtres indisponibles : ' + err.message);
     }
-  } catch (err) {
-    MM.toast.error('Filtres indisponibles : ' + err.message);
   }
 
   /** Les pastilles suivent l'etat, d'ou que vienne le changement : un clic, une
@@ -418,6 +422,8 @@
   // Numero du dernier chargement : changer de filtre pendant qu'une liste
   // arrive doit relancer la recherche, et la reponse devenue vieille s'ignore.
   let ticket = 0;
+  // Avant la premiere reponse, le total affiche serait un faux zero.
+  let counted = false;
 
   async function load({ reset = false } = {}) {
     if (!reset && (state.loading || state.done)) return;
@@ -468,16 +474,25 @@
 
       state.offset += data.items.length;
       if (data.items.length < limit) state.done = true;
+      counted = true;
       updateSummary();
       if (reset) {
         MM.announce(`${MM.fmt.plural(state.total, 'carte')} dans la liste.`);
         renderCatalog();
-        place.restore();
+        // Les chiffres du haut ont leur place reservee, pas les filtres d'un
+        // panneau reste ouvert : la position ne vaut qu'une fois tout pose.
+        if (place.saved) {
+          await around;
+          if (mine === ticket) place.restore();
+        }
       }
     } catch (err) {
       if (mine !== ticket) return;
-      if (reset) results.innerHTML = MM.failure(err.message);
-      else MM.toast.error(err.message);
+      if (reset) {
+        results.innerHTML = MM.failure(err.message);
+        MM.el('#summary').innerHTML = '';
+        counted = false;
+      } else MM.toast.error(err.message);
       state.done = true;
     } finally {
       if (mine === ticket) {
@@ -558,24 +573,31 @@
 
   function updateSummary() {
     const filtered = activeFilters().length || state.search;
+    // Un chiffre attendu garde sa place : la liste ne sautera pas a son arrivee.
+    const figure = (read) => (stats ? read(stats) : '…');
     MM.el('#summary').innerHTML = `
       <span><b>${MM.fmt.int(state.total)}</b>
         <span class="muted small">${filtered ? 'résultats' : 'exemplaires distincts'}</span></span>
-      ${stats ? `
-        <span><b>${MM.fmt.int(stats.copies)}</b>
+      ${stats !== null ? `
+        <span><b>${figure((all) => MM.fmt.int(all.copies))}</b>
           <span class="muted small">cartes au total</span></span>
-        <span><b>${MM.fmt.eur(stats.value_eur, { compact: true })}</b>
+        <span><b>${figure((all) => MM.fmt.eur(all.value_eur, { compact: true }))}</b>
           <span class="muted small">de valeur estimée</span></span>
-        <a class="summary__link" href="/collection/inutilisees"><b>${MM.fmt.int(stats.dormant)}</b>
+        <a class="summary__link" href="/collection/inutilisees"><b>${
+          figure((all) => MM.fmt.int(all.dormant))}</b>
           <span class="muted small">dans aucun deck</span></a>` : ''}
       <a class="btn btn--primary summary__boosters" href="/collection/boosters">${MM.icons.booster} Sélectionner les extensions que j’ai ouvertes</a>`;
   }
 
-  let stats = null;
-  try {
-    const dashboard = await MM.api.get('/api/dashboard');
-    stats = dashboard.stats;
-  } catch { /* le résumé se limite au total filtré */ }
+  // Pas encore lus, puis null s'ils ne peuvent pas l'etre : le resume se limite
+  // alors au total filtre.
+  let stats;
+  async function loadStats() {
+    try {
+      stats = (await MM.api.get('/api/dashboard')).stats;
+    } catch { stats = null; }
+    if (counted) updateSummary();
+  }
 
   /* ── Actions sur une carte ────────────────────────────────────────────── */
 
@@ -759,12 +781,15 @@
     });
   }
 
-  /* ── Défilement infini ────────────────────────────────────────────────── */
+  /* ── Defilement infini ────────────────────────────────────────────────── */
 
   new IntersectionObserver((entries) => {
     if (entries[0].isIntersecting) load();
   }, { rootMargin: '600px' }).observe(MM.el('#sentinel'));
 
+  // Tout part ensemble : attendus l'un apres l'autre, les filtres et les
+  // chiffres retardaient d'autant la premiere carte.
+  const around = Promise.all([loadFacets(), loadStats()]);
   reload();
 })();
 </script>
