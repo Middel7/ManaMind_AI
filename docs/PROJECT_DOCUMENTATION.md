@@ -200,6 +200,8 @@ n'est écrit : ni liste corrigée, ni échange proposé d'office.
 La référence est l'ensemble des decks publics du même commandant. À moins de cinq
 decks, on se rabat sur la paire que complète une carte de la liste, ou sur la moitié
 d'une paire trop peu jouée, et la page le dit. Sans cela, aucun taux n'est montré.
+Achats, nouveautés et accueil suivent la même règle (`nom_des_statistiques`) : un deck
+dont une seule moitié de paire est enregistrée y est comparé aux decks de la paire.
 La confiance se lit au nombre de decks : 5, 20 puis 100 (`DECKS_MIN`, `DECKS_MOYEN`,
 `DECKS_BON`).
 
@@ -396,8 +398,8 @@ statistiques : une collecte qui les change le périme.
 | GET | `/api/v2/collection/facets` | Valeurs de filtres avec effectifs |
 | GET | `/api/v2/collection/unused` | Cartes qu'aucun deck ne cite, la part des decks qui les jouent, et le deck que chacune pourrait rejoindre |
 | POST | `/api/v2/collection/items` | Ajout d'un exemplaire ou d'un lot (`entries`) |
-| PATCH/DELETE | `/api/v2/collection/items/{id}` | Modification, suppression d'un exemplaire |
-| POST | `/api/v2/collection/adjust` | Un exemplaire de plus ou de moins, par nom (boutons + et −) |
+| PATCH/DELETE | `/api/v2/collection/items/{id}` | Modification, suppression d'un exemplaire ; quantité de 0 à 9 999, un rangement ou une note envoyés vides s'effacent |
+| POST | `/api/v2/collection/adjust` | Un exemplaire de plus ou de moins, par nom (boutons + et −) ; `line`, la ligne touchée au geste précédent, est reprise d'abord |
 | GET | `/api/v2/cards/suggest?q=` | Complétion : tolère accents, apostrophes, ligatures, noms français |
 | POST | `/api/v2/cards/resolve` | Résout un lot de noms : image, prix, possession, statut |
 | GET | `/api/v2/cards/{nom}/detail` | Fiche d'une carte ; `can_lead` : peut mener un deck |
@@ -418,7 +420,9 @@ statistiques : une collecte qui les change le périme.
 Rien n'est écrit avant `/confirm`, qui rend les nombres **réellement** écrits. La page
 tire une clé par liste (`import_key`) : un second envoi avec la même clé ne réécrit
 rien et rend la première réponse. La même liste sous une autre clé répond
-`{ "ok": false, "duplicate": … }` tant que `allow_duplicate` n'est pas posé. Les reçus
+`{ "ok": false, "duplicate": … }` tant que `allow_duplicate` n'est pas posé. Elle se
+reconnaît à son `fingerprint`, l'empreinte de la liste telle que déposée, rendue par
+`/parse` et `/upload` : une ligne corrigée entre-temps n'en fait pas une autre. Les reçus
 (`user_import_receipts`) sont purgés après 30 jours ; ce n'est pas un historique.
 
 Un fichier JSON se lit par ses clés, sans souci de capitales ni de tirets : `cards`,
@@ -441,10 +445,10 @@ choisissaient un mauvais plan.
 | GET | `/api/v2/decks/{id}/missing` | Cartes manquantes et coût : `card_name`, `quantity`, `unit_price`, `total_eur` |
 | POST | `/api/v2/decks/{id}/bracket`, `/commander`, `/lead` | Bracket déclaré, commandant, carte illustrant le deck |
 | GET/POST/DELETE | `/api/v2/decks/{id}/tokens…` | Jetons du deck, mis de côté ou manquants |
-| POST | `/api/deck-card/add`, `/api/deck-card/remove` | Ajoute ou retire une carte **du deck** |
+| POST | `/api/deck-card/add`, `/api/deck-card/remove` | Ajoute ou retire une carte **du deck** ; le dernier exemplaire du commandant ne se retire pas (400) |
 | GET/DELETE | `/api/moxfield-decks…` | Liste courte des decks ; suppression (404 si le deck n'existe pas) |
 | POST | `/api/deck-rename/{id}` | Renomme un deck |
-| GET | `/api/deck-moves` | Cartes mieux placées dans un autre deck ; propose, ne déplace rien (`stats.dismissed` : propositions écartées) |
+| GET | `/api/deck-moves` | Cartes mieux placées dans un autre deck ; propose, ne déplace rien (`stats.dismissed` : propositions écartées) ; un commandant à moins de cinq decks publics n'y sert pas de repère |
 | GET | `/api/precons`, POST `/api/precons/{id}/add` | Préconstruits, ajout au compte |
 | GET | `/api/v2/stats/mana-curve?commander=` | Courbe et coût moyens des decks publics d'un commandant |
 | GET | `/api/deck-trim?deck=` | Ancien calcul des retraits ; plus aucun écran ne l'appelle |
@@ -454,7 +458,7 @@ choisissaient un mauvais plan.
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/api/collection-commanders` | Commandants que sa collection permet de jouer |
-| GET | `/api/v2/commander-build/{nom}` | Cartes disponibles, employées ailleurs, manquantes |
+| GET | `/api/v2/commander-build/{nom}?deck=` | Cartes disponibles, employées ailleurs, manquantes ; `deck` écarte celles que ce deck contient déjà |
 | GET | `/api/commander-suggest?card=&mode=mine\|all` | Commandants qui jouent une carte |
 | GET | `/api/commander-search?q=` | Commandants par leur nom, anglais ou français, sans souci d'accents ni d'apostrophes |
 | GET | `/api/commander-swap?deck=&sort=&max_colors=&candidate=` | Autres commandants pour un deck ; `candidate` en détaille un |
@@ -594,6 +598,7 @@ Cible : WCAG 2.2 AA, sans conformité revendiquée. Ce que le socle garantit, et
 - fenêtres : focus enfermé et rendu au bouton d'origine, page inerte derrière, Échap ferme une couche à la fois ;
 - `MM.announce(texte, { urgent })` et `MM.toast` : annonces sans déplacement du focus ; une erreur reste affichée ;
 - `MM.keepFocus(dessiner)` : redessiner une liste sans renvoyer le clavier en haut de page ;
+- double appui : le second temps est ignoré s'il tombe sur autre chose que le premier (page qui vient de s'ouvrir, ligne remontée à la place d'une autre) ;
 - cibles de 44 px au doigt, contours de champ à 3:1 (`--line-control`), `prefers-reduced-motion` ;
 - la couleur ne porte jamais le sens seule : pictogramme et mot l'accompagnent (`MM.fmt.color` nomme une couleur de mana).
 
@@ -605,6 +610,7 @@ Cible : WCAG 2.2 AA, sans conformité revendiquée. Ce que le socle garantit, et
 - **Accueil** : ce qu'il y a à faire d'abord. Chaque carte d'action ouvre la page filtrée qui montre le même nombre ; une section vide disparaît.
 - **Améliorer** : Diagnostic, Cartes à ajouter, Cartes à retirer, Nouveautés, Optimiser entre mes decks. Une carte à la fois, jamais d'échange automatique ni de validation en lot.
 - **Trouver un commandant** : avec ma collection, depuis une carte, depuis un deck.
+- **Terminer le deck** (`/decks/nouveau?deck=`) : « Vos cartes » (un exemplaire est libre), « À vérifier » (supposées par une extension ouverte), « Dans vos decks », « À acheter ». Une carte déjà dans le deck n'est dans aucune.
 - **Fiche d'un deck** : la liste des cartes et les jetons qu'elles mettent en jeu. Les jetons vivent dans `user_deck_tokens` et n'entrent ni dans le compte de cartes, ni dans la courbe, ni dans la valeur.
 
 ### Direction artistique

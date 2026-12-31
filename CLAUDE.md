@@ -13,7 +13,7 @@ Ce fichier-ci ne la résume pas — il fixe les règles à tenir en écrivant du
 
 ```powershell
 .venv\Scripts\python.exe start.py        # serveur sur 127.0.0.1:8080
-.venv\Scripts\python.exe -m pytest       # 1 200 tests, ~6 s
+.venv\Scripts\python.exe -m pytest       # 1 250 tests, ~6 s
 ```
 
 - **Jamais `uv run`** : numba 0.53.1 (via umap-learn) casse la résolution en 3.12.
@@ -81,7 +81,7 @@ Les fonctions les plus employées : `MM.el` / `MM.els`, `MM.esc` (**toujours**
 `MM.fmt.int/eur/pct/dec/plural/of`, `MM.cardTile`, `MM.cardDetail`, `MM.resolveCards`,
 `MM.availability`, `MM.filters`, `MM.urlState`, `MM.tabs`, `MM.menu`, `MM.empty`,
 `MM.failure`, `MM.toast.ok/error`, `MM.announce`, `MM.keepFocus`, `MM.modal`,
-`MM.confirm`, `MM.cardSkeletons`, `MM.autocomplete`, `MM.deckPicker`, `MM.toolIntro`,
+`MM.confirm`, `MM.cardSkeletons`, `MM.autocomplete`, `MM.deckPicker`, `MM.toolIntro`, `MM.commanders`,
 `MM.icons.*`.
 
 ### Direction artistique
