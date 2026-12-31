@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Deck à construire</title>
+<title>ManaMind — Les cartes d’un commandant</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,154 +16,122 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
-<style>
-  .build-hero { display: flex; gap: var(--sp-6); flex-wrap: wrap; align-items: flex-start; }
-  .build-hero__card { width: 220px; flex-shrink: 0; }
-  .build-hero__card img { width: 100%; border-radius: 4.7% / 3.5%; display: block; }
-  .build-hero__info { flex: 1; min-width: 260px; }
-</style>
 </head>
 <body>
 
 <div id="page">
-  <div id="results"></div>
+  <div class="stack-6" id="results"></div>
 </div>
 
 <script src="/static/js/mm.js"></script>
+<script src="/static/js/commandants.js"></script>
 <script>
 (async () => {
-  // Le nom du commandant est porté par l'URL : /collection/commandants/<nom>
+  const { el, esc, fmt } = MM;
+  const { cards, scope } = MMCommanders;
+
+  // Le nom du commandant est porte par l'adresse : /collection/commandants/<nom>
   const commander = decodeURIComponent(
     location.pathname.replace(/^\/collection\/commandants\/?/, ''));
 
-  // Le mode vient de la liste : « cartes disponibles » ou « toute la
-  // collection ». Sans lui, cet ecran comptait toujours la collection entiere
-  // et contredisait la vignette d'ou l'on venait.
-  const mode = new URLSearchParams(location.search).get('mode') === 'all'
-    ? 'all' : 'available';
+  const DEFAULTS = { mode: 'available', view: '' };
+  const state = MM.urlState.read(DEFAULTS);
+  if (!MMCommanders.SCOPES[state.mode]) state.mode = DEFAULTS.mode;
 
-  const dataReq = commander
-    ? MM.api.get(`/api/v2/commander-build/${encodeURIComponent(commander)}?mode=${mode}`)
-        .then((value) => ({ value }), (error) => ({ error }))
-    : Promise.resolve({ error: new Error('Aucun commandant indiqué.') });
+  const results = el('#results');
+  results.innerHTML = MMCommanders.heroSkeleton(commander);
 
   const user = await MM.boot({
-    title: commander || 'Deck à construire',
-    nav: 'build',
+    title: commander, nav: 'build', section: 'commander', sub: 'collection',
+    back: MMCommanders.origin('/collection/commandants'),
   });
   if (!user) return;
+  MM.setTitle(commander);
+  MMCommanders.carry();
+  const place = MM.place();
 
-  const results = MM.el('#results');
-  results.innerHTML = `<div class="center" style="padding:60px">
-    <span class="spinner spinner--lg"></span></div>`;
+  /* ── Les listes ───────────────────────────────────────────────────────── */
 
-  const res = await dataReq;
-  if (res.error) {
-    results.innerHTML = MM.empty({
-      icon: 'warning', title: 'Commandant introuvable', text: res.error.message,
-      action: { href: '/collection/commandants', label: 'Retour aux suggestions' } });
-    return;
+  const section = (text, list, options) => `
+    <p class="muted small">${esc(text)}</p>
+    ${list.length ? cards(list, (card) => ({ ...options, note: fmt.rate(card.inclusion_rate) })) : ''}`;
+
+  function views(data) {
+    const { owned, elsewhere, missing, missing_count: count, collection_known: known } = data;
+    const yours = {
+      key: 'owned', label: 'Vos cartes', short: 'À vous', count: owned.length,
+      body: () => section(owned.length ? 'Les cartes prises en compte, de la plus à la moins jouée.'
+        : 'Aucune des cartes prises en compte ne figure parmi les plus jouées de ce commandant.',
+      owned, { variant: 'discover' }),
+    };
+    const busy = {
+      key: 'elsewhere', label: 'Dans vos decks', short: 'En deck', count: elsewhere.length,
+      body: () => section('Vos decks les jouent déjà. «\u00a0Toute ma collection\u00a0» les prend '
+        + 'aussi en compte.', elsewhere, { variant: 'discover' }),
+    };
+    const cost = `${fmt.eur(data.missing_value)} au prix le plus bas du moment`;
+    const first = count > missing.length ? `Les ${missing.length} plus jouées, sur ${count}` : '';
+    const wanted = {
+      // Une collection vide ne dit pas ce qui manque : ce sont ses cartes, pas
+      // une liste d'achats.
+      key: 'missing', label: known ? 'À acheter' : 'Ses cartes les plus jouées',
+      short: known ? '' : 'Plus jouées', count: missing.length,
+      body: () => (known ? '' : MM.availability.emptyNote(missing))
+        + section(!missing.length ? 'Vous avez déjà toutes ses cartes les plus jouées.'
+          : `${first || 'Celles'}${known ? ' que vous n’avez pas' : ''} : ${cost}.`,
+        missing, { variant: 'buy' }),
+    };
+    return [...(known || owned.length ? [yours] : []), ...(elsewhere.length ? [busy] : []), wanted];
   }
-  const data = res.value;
 
-  /** Vignette de carte : la meme que partout ailleurs. */
-  function tile(card, { owned }) {
-    return MM.cardTile({
-      card_name: card.card_name,
-      image_normal: card.image_url,
-      owned: owned ? (card.qty || 1) : 0,
-      unit_price: card.low_price,
-    }, {
-      context: 'collection',
-      note: `${card.inclusion_rate} % des decks`,
+  function show(data) {
+    const { owned, elsewhere, missing, collection_known: known } = data;
+    const stats = [
+      known && { value: fmt.int(data.confirmed_count), label: 'Cartes possédées',
+        note: `${fmt.eur(data.confirmed_value)} au prix le plus bas` },
+      data.assumed_count && { value: fmt.int(data.assumed_count), label: 'À vérifier',
+        note: 'Supposées, de vos extensions ouvertes' },
+      elsewhere.length && { value: fmt.int(elsewhere.length), label: 'Dans vos decks',
+        note: 'Déjà jouées ailleurs' },
+      known && { value: fmt.int(data.missing_count), label: 'Non possédées',
+        note: `${fmt.eur(data.missing_value)}${data.missing_count > missing.length
+          ? ` pour les ${missing.length} plus jouées` : ' au prix le plus bas'}` },
+    ].filter(Boolean);
+
+    MM.keepFocus(() => {
+      results.innerHTML = MMCommanders.hero(data, {
+        text: 'Ses cent cartes les plus jouées, sans les terrains de base ni les cartes jouées '
+          + 'partout.',
+        stats, more: known ? scope(state.mode) : '', withSheet: false,
+      }) + '<section class="stack" id="lists"></section>';
+    });
+
+    const list = views(data);
+    MMCommanders.lists(el('#lists'), {
+      views: list,
+      view: list.some((entry) => entry.key === state.view) ? state.view
+        : (owned.length ? 'owned' : 'missing'),
+      onSelect(key) { state.view = key; MM.urlState.write(state, DEFAULTS); },
     });
   }
 
-  const owned = data.owned || [];
-  const missing = data.missing || [];
-
-  results.innerHTML = `
-    <section class="stack-6">
-      <div class="build-hero">
-        ${(data.commander_images || []).map((url) => `
-          <div class="build-hero__card">
-            <img src="${MM.esc(url)}" alt="${MM.esc(data.commander)}" loading="eager">
-          </div>`).join('')}
-        <div class="build-hero__info stack">
-          <div class="stack-2">
-            <h2 class="h2">${MM.esc(data.commander)}</h2>
-            <p class="muted small">Parmi les 100 cartes les plus jouées avec ce commandant,
-              voici celles que vous possédez déjà et celles qu'il vous manque.</p>
-          </div>
-
-          <!-- Le meme choix que sur la liste, et le meme libelle : l'ecran dit
-               ce qu'il compte, et laisse basculer sans revenir en arriere. -->
-          <div class="cluster-2">
-            <a class="btn btn--sm" href="?mode=available"
-               aria-pressed="${mode === 'available'}">Cartes disponibles</a>
-            <a class="btn btn--sm" href="?mode=all"
-               aria-pressed="${mode === 'all'}">Toute la collection</a>
-            <span class="xs dim">${mode === 'available'
-              ? 'Seules les cartes qui ne sont dans aucun de vos decks sont prises en compte.'
-              : 'Toutes vos cartes comptent, y compris celles déjà engagées dans un deck.'}</span>
-          </div>
-          <div class="stats">
-            <div class="stat">
-              <span class="stat__value">${MM.fmt.int(owned.length)}</span>
-              <span class="stat__label">Cartes possédées</span>
-              <span class="stat__note">${MM.fmt.eur(data.owned_value)} de valeur</span>
-            </div>
-            <div class="stat">
-              <span class="stat__value">${MM.fmt.int(missing.length)}</span>
-              <span class="stat__label">À acheter</span>
-              <span class="stat__note">${MM.fmt.eur(data.missing_value)} au total</span>
-            </div>
-          </div>
-          <div class="cluster-2">
-            <a class="btn btn--sm btn--ghost"
-               href="/cartes/commandant?card=${encodeURIComponent(data.commander)}">
-               Voir dans quels decks ce commandant est joué</a>
-          </div>
-        </div>
-      </div>
-
-      <div class="stack-2">
-        <div class="chips" id="tabs" role="tablist">
-          <button class="chip" data-tab="owned" aria-pressed="true">
-            Vos cartes <span class="chip__count">${MM.fmt.int(owned.length)}</span></button>
-          <button class="chip" data-tab="missing" aria-pressed="false">
-            À acheter en priorité <span class="chip__count">${MM.fmt.int(missing.length)}</span></button>
-        </div>
-
-        <div id="panel-owned">
-          ${owned.length
-            ? `<div class="card-grid">
-                ${owned.map((card) => tile(card, { owned: true })).join('')}</div>`
-            : '<p class="muted small">Aucune carte de votre collection ne figure parmi les '
-              + '100 cartes les plus jouées avec ce commandant.</p>'}
-        </div>
-
-        <div id="panel-missing" hidden>
-          <p class="muted small" style="margin-bottom:var(--sp-3)">Les cartes les plus jouées
-            avec ce commandant qui manquent à votre collection, de la plus fréquente à la
-            moins fréquente.</p>
-          ${missing.length
-            ? `<div class="card-grid">
-                ${missing.map((card) => tile(card, { owned: false })).join('')}</div>`
-            : '<p class="muted small">Vous possédez déjà toutes les cartes les plus jouées '
-              + 'avec ce commandant.</p>'}
-        </div>
-      </div>
-    </section>`;
-
-  MM.el('#tabs').addEventListener('click', (event) => {
-    const chip = event.target.closest('.chip');
-    if (!chip) return;
-    MM.els('#tabs .chip').forEach((other) =>
-      other.setAttribute('aria-pressed', String(other === chip)));
-    MM.el('#panel-owned').hidden = chip.dataset.tab !== 'owned';
-    MM.el('#panel-missing').hidden = chip.dataset.tab !== 'missing';
+  const load = MMCommanders.loader(results, {
+    grey: () => MMCommanders.heroSkeleton(commander),
+    read: () => MM.api.get(`/api/v2/commander-build/${encodeURIComponent(commander)}`
+      + MM.api.qs({ mode: state.mode })),
+    show,
+    onEnd: () => place.restore(),
   });
+
+  results.addEventListener('click', (event) => {
+    const choice = event.target.closest('[data-set="mode"]');
+    if (!choice || choice.dataset.value === state.mode) return;
+    state.mode = choice.dataset.value;
+    MM.urlState.write(state, DEFAULTS);
+    load();
+  });
+
+  load();
 })();
 </script>
 </body>

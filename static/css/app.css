@@ -1151,14 +1151,6 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .deep-row:hover { background: var(--surface); }
 .deep-row:hover .gap-row__label { color: var(--accent); }
 
-/* L'interaction suit le classement sans en faire partie : un filet et un
-   intertitre l'en detachent, sinon elle passait pour les rangs 16 a 18. */
-.deep-panel__always {
-  margin-top: var(--sp-4);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--line);
-}
-
 /* La fenetre des cartes d'une categorie oppose deux listes : celles du deck
    et celles qui lui manquent, cote a cote sur presque toute la largeur. */
 .modal__box.deep-modal { width: min(1840px, 100%); }
@@ -2384,6 +2376,137 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 /* ═══ Commandants proposes ═══════════════════════════════════════════════ */
 
 /* Partages par les trois facons de trouver un commandant, et par leurs fiches. */
+
+/* Les reglages d'un mode : l'intitule, le reglage, puis ce qu'il change. Un
+   interrupteur prend la hauteur du bouton voisin, et les explications s'alignent. */
+.cmd-filters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-4) var(--sp-6); }
+.cmd-filters > .filter-group { max-width: 44ch; }
+.cmd-filters .switch { min-height: 40px; }
+
+.cmd-grid {
+  display: grid;
+  /* auto-fill garde les pistes vides : un seul commandant propose prenait
+     sinon toute la largeur de la page. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 264px), 1fr));
+  gap: var(--sp-4);
+}
+
+.cmd-card {
+  position: relative;
+  display: flex; flex-direction: column;
+  min-width: 0;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+  overflow: hidden;
+  isolation: isolate;
+  transition: border-color var(--dur) var(--ease);
+}
+
+/* L'en-tete se limite a son texte : la place va a la carte elle-meme. */
+.cmd-card__head {
+  position: relative;
+  display: flex; align-items: flex-start; gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+}
+.cmd-card__art {
+  position: absolute; inset: 0; z-index: -2;
+  background-size: cover; background-position: center 22%;
+  opacity: 0.5;
+}
+.cmd-card__head::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(0deg, var(--bg-raised) 8%,
+                              color-mix(in srgb, var(--bg-raised) 35%, transparent));
+}
+/* Le bouton deborde de l'en-tete : a sa taille au doigt, il l'aurait grandi. */
+.cmd-card__more { flex: none; margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-2)) calc(-1 * var(--sp-1)) 0; }
+
+.cmd-card__body {
+  flex: 1;
+  display: flex; flex-direction: column; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+}
+.cmd-card__facts { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.cmd-card__figure {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2);
+  font-size: var(--text-sm); color: var(--text-2);
+}
+.cmd-card__figure b {
+  font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+/* Le bouton tombe au bas de la tuile : d'un commandant a l'autre, il s'aligne. */
+.cmd-card__actions { margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-2); }
+/* Un reglage par deck : le nom d'un deck, plus long que « Ce deck », passe a la
+   ligne plutot que de sortir de la tuile ou d'ecraser les boutons. */
+.cmd-card .qty { flex-wrap: nowrap; }
+.cmd-card .qty__label { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.cmd-card .stepper { flex: none; }
+
+/* La tuile entiere mene ou mene son bouton. L'illustration et le menu, poses
+   au-dessus, gardent leur geste. */
+.cmd-card__open::after { content: ""; position: absolute; inset: 0; }
+.cmd-card:has(.cmd-card__open):hover { border-color: var(--line-accent); }
+/* Enfonce, un bouton descend d'un pixel ; ce deplacement ramenait la zone
+   sensible a sa propre taille, et le clic se perdait. */
+.cmd-card .cmd-card__open:active { transform: none; }
+.cmd-card__more, .cmd-portrait { position: relative; z-index: 1; }
+
+/* Une carte, ou deux pour un duo. Celles-ci se posent en cascade, et montent a
+   la meme hauteur qu'une carte seule : cote a cote, elles se partageaient la
+   largeur et leur nom ne se lisait plus. */
+.cmd-portraits { --portrait: 215px; display: flex; justify-content: center; }
+.cmd-portraits--pair { --portrait: 179px; }
+.cmd-portrait {
+  width: var(--portrait);
+  aspect-ratio: var(--card-ratio);
+  border-radius: 4.6% / 3.3%;
+  overflow: hidden;
+  background: var(--bg-sunken);
+  box-shadow: var(--shadow-card);
+}
+.cmd-portrait img { width: 100%; height: 100%; object-fit: cover; }
+/* Le contour de focus commun impose son arrondi : la carte garde le sien. */
+.cmd-portrait:focus-visible { border-radius: 4.6% / 3.3%; }
+.cmd-portraits--pair .cmd-portrait { align-self: flex-start; }
+.cmd-portraits--pair .cmd-portrait + .cmd-portrait {
+  margin: calc(var(--portrait) * 0.28) 0 0 calc(var(--portrait) * -0.66);
+}
+/* La carte du dessous passe devant quand on la vise. */
+.cmd-portraits--pair .cmd-portrait:is(:hover, :focus-visible) { z-index: 2; }
+
+/* En tete d'une fiche : la carte, puis ce que l'on en retient. */
+.build-hero {
+  display: grid;
+  grid-template: auto 1fr / auto minmax(0, 1fr);
+  gap: var(--sp-4) var(--sp-6);
+}
+.build-hero .cmd-portraits { grid-row: 1 / 3; align-self: start; }
+/* Le nom d'un deck, sans limite de longueur, s'abrege plutot que de pousser le
+   menu hors de l'ecran. */
+.build-hero__links { display: flex; align-items: center; gap: var(--sp-2); }
+.build-hero__links > a { min-width: 0; }
+.build-hero__links :is(button, svg) { flex: none; }
+
+@media (max-width: 680px) {
+  /* Au telephone, la carte se range a gauche : au-dessus du texte, une seule
+     tuile remplissait l'ecran et deux commandants ne se comparaient plus. */
+  .cmd-card__body {
+    display: grid;
+    grid-template: auto 1fr / auto minmax(0, 1fr);
+    gap: var(--sp-3) var(--sp-4);
+  }
+  .cmd-card .cmd-portraits { grid-row: 1 / 3; align-self: start; }
+  .cmd-portraits { --portrait: 112px; }
+  .cmd-portraits--pair { --portrait: 93px; }
+  .build-hero { gap: var(--sp-4); }
+  .build-hero .cmd-portraits { grid-row: 1; }
+  .build-hero__more { grid-column: 1 / -1; }
+  /* Trois chiffres sur deux colonnes : le dernier prend la case restee vide. */
+  .build-hero .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 
 /* ═══ Utilitaires ════════════════════════════════════════════════════════ */
 

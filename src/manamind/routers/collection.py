@@ -1,9 +1,15 @@
-"""Router collection — routes /api/collection/*, /api/collection-commanders, /api/card-*."""
+"""Router collection — routes /api/collection*, /api/cards/*, /api/commander-*."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 
+from manamind.auth import COOKIE_NAME, get_current_user
+from manamind.card_commander_matcher import (
+    SEUIL_COURANTE, chercher_commandants, commandants_de_la_collection, composition,
+    suggest_commanders,
+)
+from manamind.db.engine import SessionLocal
 from manamind.routers._shared import _json_response
 
 router = APIRouter()
@@ -250,81 +256,6 @@ async def card_image(
     return _json_response({"url": None}, status_code=404)
 
 
-@router.get("/api/card-source")
-def api_card_source(request: Request, name: str = Query(...)) -> JSONResponse:
-    """
-    Retourne la source d'une carte parmi : 'in_deck', 'collection', 'opened_sets', ou None.
-    Même logique de priorité que deck_build.
-    """
-    from manamind.auth import get_current_user, COOKIE_NAME
-    user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    import unicodedata as _ud
-    def _norm(s: str) -> str:
-        s = _ud.normalize("NFKD", s)
-        return "".join(c for c in s if not _ud.combining(c)).lower().strip()
-
-    card_norm = _norm(name)
-
-    # 1. Dans un deck de l'utilisateur ? — un seul JOIN au lieu de N requêtes
-    from sqlalchemy import text as _t
-    from manamind.db.engine import SessionLocal
-    with SessionLocal() as sess:
-        deck_rows = sess.execute(_t("""
-            SELECT DISTINCT d.commander
-            FROM user_moxfield_decks d
-            JOIN user_deck_cards dc
-              ON dc.user_id = d.user_id
-             AND LOWER(TRIM(dc.commander)) = LOWER(TRIM(d.commander))
-            WHERE d.user_id = :uid
-              AND LOWER(TRIM(dc.card_name)) = LOWER(TRIM(:card))
-        """), {"uid": user["id"], "card": name}).fetchall()
-    decks_found: list[str] = [r.commander for r in deck_rows if r.commander]
-    if decks_found:
-        return _json_response({"source": "in_deck", "decks": decks_found})
-
-    # 2. Dans la collection de l'utilisateur ?
-    with SessionLocal() as sess:
-        row = sess.execute(_t("""
-            SELECT 1 FROM user_collection
-            WHERE user_id = :uid AND LOWER(TRIM(card_name)) = LOWER(TRIM(:name))
-            LIMIT 1
-        """), {"uid": user["id"], "name": name}).fetchone()
-    if row:
-        return _json_response({"source": "collection", "decks": []})
-
-    # 3. C/U dans un set ouvert (user_opened_sets DB) ?
-    from manamind.collection_advisor import load_opened_set_cards
-    opened_cards = load_opened_set_cards(user_id=user["id"])
-    if card_norm in opened_cards:
-        return _json_response({"source": "opened_sets", "decks": []})
-
-    return _json_response({"source": None, "decks": []})
-
-
-@router.get("/api/card-in-decks")
-def api_card_in_decks(request: Request, name: str = Query(...)) -> JSONResponse:
-    """
-    Retourne la liste des commandants dont le deck contient la carte `name`.
-    """
-    from manamind.auth import get_current_user, COOKIE_NAME
-    user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    # Un seul JOIN au lieu de N requêtes séparées par deck
-    from sqlalchemy import text as _t
-    from manamind.db.engine import SessionLocal
-    with SessionLocal() as sess:
-        deck_rows = sess.execute(_t("""
-            SELECT DISTINCT d.commander
-            FROM user_moxfield_decks d
-            JOIN user_deck_cards dc
-              ON dc.user_id = d.user_id
-             AND LOWER(TRIM(dc.commander)) = LOWER(TRIM(d.commander))
-            WHERE d.user_id = :uid
-              AND LOWER(TRIM(dc.card_name)) = LOWER(TRIM(:card))
-        """), {"uid": user["id"], "card": name}).fetchall()
-    decks_found: list[str] = [r.commander for r in deck_rows if r.commander]
-    return _json_response({"decks": decks_found})
-
-
 @router.get("/api/cards/price")
 def get_card_price(
     name: str = Query(..., description="Nom exact de la carte (anglais)"),
@@ -487,25 +418,51 @@ def api_deck_moves(
     """
     from manamind.auth import get_current_user, COOKIE_NAME
     user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    from manamind.collection_advisor import suggest_moves_for_user
-    result = suggest_moves_for_user(user["id"], top_n=top)
-    return _json_response(result)
+    from manamind.deplacements import deplacements
+    return _json_response(deplacements(user["id"], top))
 
 
 @router.get("/api/deck-trim")
 def api_deck_trim(
     request: Request,
-    commander: str = Query(..., description="Nom exact du commandant"),
+    deck: str = Query(default="", description="Identifiant du deck"),
+    commander: str = Query(default="", description="Son commandant, faute d'identifiant"),
 ) -> JSONResponse:
     """
-    Retourne les cartes du deck du commandant triées par inclusion_rate croissant.
-    Les candidates à la coupe sont en tête de liste.
+    Retourne les cartes d'un deck, de la plus facile à retirer à la plus solide.
+
+    L'ordre est celui de /api/v2/decks/{deck_id}/recommendations, qui le justifie
+    carte par carte. Sans deck public auquel comparer, la liste est vide et
+    `error` dit pourquoi.
     """
-    from manamind.auth import get_current_user, COOKIE_NAME
-    user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    from manamind.collection_advisor import suggest_cuts_for_user
-    result = suggest_cuts_for_user(user["id"], commander_name=commander)
-    return _json_response(result)
+    from manamind.recommandations import analyser, retraits
+    from manamind.user_decks import resolve_deck
+
+    user = _user(request)
+    vise = resolve_deck(user["id"], deck.strip() or None, commander.strip())
+    with SessionLocal() as session:
+        analyse = analyser(session, user["id"], vise[0]) if vise else None
+    if analyse is None:
+        return _json_response({"error": "Deck introuvable"}, status_code=404)
+
+    ligne, situe = analyse
+    total = situe.reference.decks
+    return _json_response({
+        "commander": ligne.commander,
+        "deck_file": "db",
+        "total_decks": total,
+        "results": [{
+            "rank": rang,
+            "card_name": carte["card_name"],
+            "quantity": carte["quantity"],
+            "inclusion_rate": carte["inclusion_rate"],
+            "decks_with_card": carte["decks"],
+            "in_stats": carte["in_stats"],
+            "total_decks": total,
+        } for rang, carte in enumerate(retraits(situe), 1)],
+        "unknown": [],
+        "error": None if situe.stats else situe.reference.texte,
+    })
 
 
 @router.get("/api/deck-baseland-counts")
@@ -559,434 +516,65 @@ def api_my_decks(request: Request) -> JSONResponse:
     return _json_response({"decks": decks})
 
 
-def _load_deck_usage_for_user(user_id: int) -> dict[str, int]:
-    """Retourne {card_name_lower: nb_decks_où_utilisée} depuis la DB."""
-    from sqlalchemy import text as _t
-    from manamind.db.engine import SessionLocal as _SL
-    with _SL() as sess:
-        rows = sess.execute(_t("""
-            SELECT LOWER(TRIM(card_name)) AS cn, COUNT(DISTINCT commander) AS cnt
-            FROM user_deck_cards
-            WHERE user_id = :uid
-            GROUP BY LOWER(TRIM(card_name))
-        """), {"uid": user_id}).fetchall()
-    return {r.cn: r.cnt for r in rows}
-
-
-def _collection_par_mode(user_id: int, mode: str) -> dict[str, int]:
-    """Les cartes a considerer, selon que l'on compte tout ou seulement le libre.
-
-    Partagee par la liste des commandants et par le detail d'un commandant :
-    les deux ecrans affichaient des comptes differents pour la meme collection
-    — sept cartes et 50 EUR d'un cote, trente-sept et 273 EUR de l'autre —
-    parce que le detail ignorait le mode et lisait user_collection seule.
-
-    En mode « available », une carte engagee dans un deck est ecartee
-    entierement, meme possedee en plusieurs exemplaires : l'ecran promet « les
-    cartes qui ne sont dans aucun de vos decks », et un deuxieme exemplaire
-    d'une carte deja jouee ne fonde pas un nouveau deck.
-
-    Les communes et peu communes des extensions cochees comme ouvertes
-    comptent comme disponibles : elles sont a portee de main sans avoir ete
-    saisies une par une. Zero exemplaire connu, donc elles ne priment jamais
-    sur une carte reellement en collection.
-    """
-    from sqlalchemy import text as _t
-
-    from manamind.collection_advisor import load_opened_set_cards
-    from manamind.db.engine import SessionLocal as _SL
-
-    deck_usage = _load_deck_usage_for_user(user_id) if mode == "available" else {}
-
-    with _SL() as sess:
-        lignes = sess.execute(_t("""
-            SELECT LOWER(TRIM(card_name)) AS name, SUM(quantity) AS quantity
-            FROM user_collection WHERE user_id = :uid
-            GROUP BY 1
-        """), {"uid": user_id}).fetchall()
-
-    coll: dict[str, int] = {}
-    for ligne in lignes:
-        if mode != "available" or deck_usage.get(ligne.name, 0) == 0:
-            coll[ligne.name] = ligne.quantity
-
-    for ouverte in load_opened_set_cards(user_id).values():
-        cle = ouverte.strip().lower()
-        if cle not in coll and deck_usage.get(cle, 0) == 0:
-            coll[cle] = 1
-
-    return coll
+def _user(request: Request) -> dict:
+    return get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
 
 
 @router.get("/api/collection-commanders")
 def api_collection_commanders(
     request: Request,
     top: int = Query(default=10, ge=1, le=50),
-    mode: str = Query(default="available"),  # "available" | "all"
-    staple_threshold: float = Query(default=40.0, ge=0.0, le=100.0),
+    mode: str = Query(default="available", pattern="^(available|all)$"),
+    staple_threshold: float = Query(default=SEUIL_COURANTE, ge=0.0, le=100.0),
+    min_decks: int = Query(default=0, ge=0, le=10000,
+                           description="Écarter les commandants ayant moins de decks"),
 ) -> Response:
     """
-    Retourne les `top` commandants pour lesquels la collection couvre
-    la plus grande valeur (tendance Cardmarket) parmi leurs 100 cartes
-    les plus jouées. Images Scryfall incluses.
-    mode="available" : seulement les cartes non utilisées dans les decks
-    mode="all"       : toute la collection sans filtre deck
+    Retourne les `top` commandants pour lesquels la collection couvre la plus
+    grande valeur, au prix le plus bas du moment, parmi leurs cent cartes les
+    plus jouées.
+    mode="available" : seulement les cartes qu'aucun deck ne cite
+    mode="all"       : toute la collection
     """
-    from manamind.auth import get_current_user, COOKIE_NAME
-    user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    from sqlalchemy import text
-    import json as _j
-    try:
-        from src.manamind.db.engine import SessionLocal
-        _DB_AVAILABLE = SessionLocal is not None
-    except Exception:
-        SessionLocal = None
-        _DB_AVAILABLE = False
-
-    coll = _collection_par_mode(user["id"], mode)
-
-    with SessionLocal() as s:
-        if not coll:
-            return _json_response({"commanders": []})
-
-        # Terrains de base et cartes trop courantes sont ecartes, comme dans
-        # « Trouver un nouveau commandant » : jouees partout, elles ne
-        # distinguent aucun commandant et gonflaient le score de tous.
-        neutral = {
-            r.name for r in s.execute(text("""
-                SELECT DISTINCT n.name
-                FROM unnest(CAST(:names AS TEXT[])) AS n(name)
-                LEFT JOIN deck_stat_global g
-                       ON LOWER(BTRIM(g.card_name)) = n.name
-                LEFT JOIN scryfall_cards sc
-                       ON sc.normalized_name = mm_normalize_name(n.name)
-                WHERE COALESCE(g.global_frequency, 0) > :threshold
-                   OR sc.type_line ILIKE 'Basic Land%'
-            """), {"names": list(coll.keys()),
-                   "threshold": staple_threshold}).fetchall()
-        }
-        coll = {name: qty for name, qty in coll.items() if name not in neutral}
-        if not coll:
-            return _json_response({"commanders": []})
-
-        # Préparer les données comme listes séparées pour unnest PostgreSQL (pas d'interpolation)
-        coll_names = list(coll.keys())    # list[str] de noms normalisés
-        coll_qtys  = list(coll.values())  # list[int] de quantités
-
-        rows = s.execute(text("""
-            WITH avail AS (
-                SELECT unnest(CAST(:names AS TEXT[])) AS card_name_lower,
-                       unnest(CAST(:qtys  AS INTEGER[])) AS qty
-            ),
-            top100 AS (
-                -- Pre-filtre sur le taux d'inclusion : classer les 3,5 M lignes
-                -- de deck_stat_commander pour n'en garder que 173 k coutait
-                -- 1,3 s. Mesure sur la base : la 100e carte d'un commandant
-                -- n'est jamais sous 6,56 % (1er centile a 18,8 %), donc le
-                -- seuil a 1 % garde une marge de six et ne peut retirer aucune
-                -- carte du classement.
-                SELECT commander, card_name,
-                       -- card_name departage les ex aequo : sans lui, deux
-                       -- executions pouvaient retenir des 100es cartes
-                       -- differentes et donner des totaux qui varient.
-                       ROW_NUMBER() OVER (PARTITION BY commander
-                                          ORDER BY inclusion_rate DESC, card_name) AS rk
-                FROM deck_stat_commander
-                WHERE inclusion_rate >= 1.0
-            ),
-            top100_filtered AS (
-                SELECT commander, card_name FROM top100 WHERE rk <= 100
-            ),
-            collection_match AS (
-                SELECT t.commander, t.card_name, a.qty AS qty
-                FROM top100_filtered t
-                JOIN avail a ON a.card_name_lower = LOWER(TRIM(t.card_name))
-            ),
-            -- Prix et illustrations restreints aux cartes de la collection :
-            -- agreger la grille Cardmarket et le catalogue Scryfall en entier
-            -- pour n'en garder que quelques milliers de lignes coutait 2,4 s.
-            prices AS (
-                -- Un LATERAL par produit a ete essaye pour eviter le parcours
-                -- complet de la grille : le planificateur bascule alors sur un
-                -- plan a plusieurs minutes. Le filtre par sous-requete reste le
-                -- meilleur compromis mesure.
-                -- Tendance la plus basse, la meilleure offre faute de tendance.
-                SELECT cp.en_name AS card_name,
-                       COALESCE(MIN(pe.trend_price) FILTER (WHERE pe.trend_price > 0),
-                                MIN(pe.low_price) FILTER (WHERE pe.low_price > 0)) AS low_price
-                FROM cardmarket_products cp
-                JOIN cardmarket_price_guide_entries pe ON pe.id_product = cp.id_product
-                WHERE (pe.trend_price > 0 OR pe.low_price > 0)
-                  AND LOWER(TRIM(cp.en_name)) IN (SELECT card_name_lower FROM avail)
-                GROUP BY cp.en_name
-            ),
-            card_images AS (
-                SELECT LOWER(TRIM(sc.name)) AS name_lower, img.image_normal AS image_url
-                FROM scryfall_cards sc
-                -- L'edition retenue passe devant le defaut ; MIN() prenait la
-                -- premiere URL venue.
-                JOIN LATERAL (
-                    SELECT p.image_normal
-                    FROM scryfall_card_printings p
-                    WHERE p.card_id = sc.id AND p.lang = 'en'
-                      AND p.image_normal IS NOT NULL
-                    ORDER BY (
-                        p.scryfall_id = (
-                            SELECT pref.scryfall_id FROM user_preferred_printings pref
-                            WHERE pref.user_id = :uid
-                              AND pref.card_key = split_part(sc.normalized_name, ' // ', 1)
-                        )
-                    ) DESC NULLS LAST,
-                             (p.set_code NOT ILIKE 'sl%' AND LOWER(p.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
-                             p.released_at DESC NULLS LAST, p.id
-                    LIMIT 1
-                ) img ON TRUE
-                WHERE LOWER(TRIM(sc.name)) IN (SELECT card_name_lower FROM avail)
-            ),
-            scored AS (
-                SELECT cm.commander, cm.card_name, cm.qty,
-                       COALESCE(pr.low_price, 0) AS low_price,
-                       ci.image_url AS card_image
-                FROM collection_match cm
-                LEFT JOIN prices pr ON LOWER(TRIM(pr.card_name)) = LOWER(TRIM(cm.card_name))
-                LEFT JOIN card_images ci ON ci.name_lower = LOWER(TRIM(cm.card_name))
-            )
-            -- L'illustration du commandant est resolue par _commander_images :
-            -- le CTE qui s'en chargeait ici rescannait tout Scryfall une
-            -- seconde fois, et laissait les duos « A & B » sans image.
-            SELECT s.commander,
-                   SUM(s.low_price) AS total_value,
-                   COUNT(*) AS card_count,
-                   JSON_AGG(
-                       JSON_BUILD_OBJECT(
-                           'card_name', s.card_name,
-                           'low_price', ROUND(s.low_price::numeric, 2),
-                           'qty', s.qty,
-                           'image_url', s.card_image
-                       ) ORDER BY s.low_price DESC
-                   ) AS cards
-            FROM scored s
-            GROUP BY s.commander
-            ORDER BY total_value DESC
-            LIMIT :top
-        """), {"names": coll_names, "qtys": coll_qtys, "top": top,
-               # L'illustration du commandant respecte l'edition que
-               # l'utilisateur a choisie : le fragment qui la place en tete lit
-               # user_preferred_printings et reclame donc :uid. Sans lui,
-               # SQLAlchemy refusait la requete entiere — « A value is required
-               # for bind parameter 'uid' » — et l'ecran rendait une 500.
-               "uid": user["id"]}).fetchall()
-
-    with SessionLocal() as s:
-        images = _commander_images(s, [r.commander for r in rows], user["id"])
-
-    result = []
-    for r in rows:
-        cards = r.cards if isinstance(r.cards, list) else _j.loads(r.cards)
-        shots = images.get(r.commander) or []
-        result.append({
-            "commander": r.commander,
-            "commander_image": shots[0] if shots else None,
-            "commander_images": shots,
-            "total_value": round(float(r.total_value or 0), 2),
-            "card_count": r.card_count,
-            "cards": cards,
-        })
-    return _json_response({"commanders": result})
-
-
-def _commander_images(session, names: list[str], user_id: int) -> dict[str, list[str]]:
-    """Illustrations d'un commandant : une par carte, deux pour un duo.
-
-    Les paires de partenaires sont stockees « A & B » et ne correspondent a
-    aucune carte de ce nom : sans decoupage, la moitie des suggestions
-    s'affichait sans illustration.
-    """
-    from sqlalchemy import text
-
-    parts: dict[str, list[str]] = {n: [p.strip() for p in n.split(" & ") if p.strip()]
-                                   for n in names}
-    wanted = sorted({p for pieces in parts.values() for p in pieces})
-    if not wanted:
-        return {}
-
-    # MIN() prenait l'illustration dont l'URL arrivait la premiere, au hasard.
-    # L'edition retenue par l'utilisateur passe devant, et le defaut ecarte les
-    # Secret Lair comme partout ailleurs.
-    rows = session.execute(text("""
-        SELECT n.name AS asked, img.image_normal AS image_url
-        FROM unnest(CAST(:names AS TEXT[])) AS n(name)
-        LEFT JOIN LATERAL (
-            SELECT p.image_normal
-            FROM scryfall_cards sc
-            JOIN scryfall_card_printings p ON p.card_id = sc.id
-            WHERE sc.normalized_name = mm_normalize_name(n.name)
-              AND p.image_normal IS NOT NULL AND p.lang = 'en'
-            ORDER BY (
-                p.scryfall_id = (
-                    SELECT pref.scryfall_id FROM user_preferred_printings pref
-                    WHERE pref.user_id = :uid
-                      AND pref.card_key = split_part(sc.normalized_name, ' // ', 1)
-                )
-            ) DESC NULLS LAST,
-                     (p.set_code NOT ILIKE 'sl%' AND LOWER(p.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
-                     p.released_at DESC NULLS LAST, p.id
-            LIMIT 1
-        ) img ON TRUE
-    """), {"names": wanted, "uid": user_id}).fetchall()
-    found = {r.asked: r.image_url for r in rows if r.image_url}
-
-    return {name: [found[p] for p in pieces if p in found]
-            for name, pieces in parts.items()}
+    user = _user(request)
+    with SessionLocal() as session:
+        return _json_response(commandants_de_la_collection(
+            session, user["id"], mode, top, staple_threshold, min_decks))
 
 
 @router.get("/api/v2/commander-build/{commander:path}")
 def api_commander_build(
     commander: str,
     request: Request,
-    mode: str = Query(default="available"),  # "available" | "all"
-    staple_threshold: float = Query(default=40.0, ge=0.0, le=100.0),
+    mode: str = Query(default="available", pattern="^(available|all)$"),
+    staple_threshold: float = Query(default=SEUIL_COURANTE, ge=0.0, le=100.0),
 ) -> Response:
-    """Detail d'un commandant a construire : cartes possedees et a acheter.
-
-    Ecarte les memes cartes que la liste dont cette page est le detail :
-    terrains de base et cartes jouees dans plus de staple_threshold % des
-    decks, qui ne distinguent aucun commandant.
-
-    Les cartes possedees reprennent le calcul de /api/collection-commanders ;
-    les manquantes sont les plus jouees du commandant qui n'y figurent pas,
-    classees par taux d'inclusion — ce sont celles qui completent le deck.
     """
-    from manamind.auth import get_current_user, COOKIE_NAME
-    user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    from sqlalchemy import text
-    from manamind.db.engine import SessionLocal
+    Détail d'un commandant : ses cartes les plus jouées que l'on a sous la main,
+    celles que d'autres decks emploient, et celles qui manquent.
 
-    # La meme collection que la liste, sous le meme mode : sans cela, le detail
-    # annoncait trente-sept cartes la ou la vignette d'ou l'on venait en
-    # affichait sept.
-    collection = _collection_par_mode(user["id"], mode)
+    Mêmes cartes écartées et même mode que la liste dont cette page est le
+    détail : les deux annoncent les mêmes comptes.
+    """
+    user = _user(request)
+    with SessionLocal() as session:
+        detail = composition(session, user["id"], commander, mode, staple_threshold)
+    if detail is None:
+        return _json_response({"error": f"Aucune statistique pour « {commander} »."},
+                              status_code=404)
+    return _json_response(detail)
 
-    with SessionLocal() as s:
 
-        # deck_stat_commander fait 3,5 M lignes : la comparaison doit rester
-        # nue pour que ix_deck_stat_commander_commander serve. Le nom vient de
-        # nos propres donnees, donc l'egalite exacte suffit presque toujours ;
-        # le repli couvre une URL saisie a la main.
-        # Classer d'abord, ecarter ensuite : c'est l'ordre que suit la liste
-        # dont cette page est le detail. Filtrer avant de limiter faisait
-        # remonter des cartes de rang 101 et au-dela, absentes de la liste, et
-        # les deux ecrans annoncaient des comptes differents.
-        top = s.execute(text("""
-            WITH top100 AS (
-                SELECT dsc.card_name, dsc.inclusion_rate
-                FROM deck_stat_commander dsc
-                WHERE dsc.commander = :cmd
-                ORDER BY dsc.inclusion_rate DESC, dsc.card_name
-                LIMIT 100
-            )
-            SELECT t.card_name, t.inclusion_rate
-            FROM top100 t
-            WHERE COALESCE((
-                    SELECT g.global_frequency FROM deck_stat_global g
-                    WHERE LOWER(BTRIM(g.card_name)) = LOWER(BTRIM(t.card_name))
-                    LIMIT 1
-                  ), 0) <= :threshold
-              AND NOT EXISTS (
-                    SELECT 1 FROM scryfall_cards sc
-                    WHERE sc.normalized_name = mm_normalize_name(t.card_name)
-                      AND sc.type_line ILIKE 'Basic Land%'
-                  )
-            ORDER BY t.inclusion_rate DESC, t.card_name
-        """), {"cmd": commander, "threshold": staple_threshold}).fetchall()
-        if not top:
-            # Meme ordre que ci-dessus : classer, puis ecarter. C'est ce
-            # repli qui sert en pratique, la comparaison exacte echouant des
-            # que la casse ou les espaces different d'un caractere.
-            top = s.execute(text("""
-                WITH top100 AS (
-                    SELECT dsc.card_name, dsc.inclusion_rate
-                    FROM deck_stat_commander dsc
-                    WHERE LOWER(TRIM(dsc.commander)) = LOWER(TRIM(:cmd))
-                    ORDER BY dsc.inclusion_rate DESC, dsc.card_name
-                    LIMIT 100
-                )
-                SELECT t.card_name, t.inclusion_rate
-                FROM top100 t
-                WHERE COALESCE((
-                        SELECT g.global_frequency FROM deck_stat_global g
-                        WHERE LOWER(BTRIM(g.card_name)) = LOWER(BTRIM(t.card_name))
-                        LIMIT 1
-                      ), 0) <= :threshold
-                  AND NOT EXISTS (
-                        SELECT 1 FROM scryfall_cards sc
-                        WHERE sc.normalized_name = mm_normalize_name(t.card_name)
-                          AND sc.type_line ILIKE 'Basic Land%'
-                      )
-                ORDER BY t.inclusion_rate DESC, t.card_name
-            """), {"cmd": commander, "threshold": staple_threshold}).fetchall()
-
-        names = [r.card_name for r in top]
-        # Prix et illustration en une passe, sur les 100 noms exacts : les deux
-        # tables sont indexees sur ces colonnes, a condition de ne pas les
-        # envelopper dans une fonction.
-        extra = {}
-        if names:
-            extra = {
-                r.card_name: r for r in s.execute(text("""
-                    SELECT n.card_name,
-                           ROUND(pr.low_price::numeric, 2) AS low_price,
-                           img.image_url
-                    FROM unnest(CAST(:names AS TEXT[])) AS n(card_name)
-                    LEFT JOIN LATERAL (
-                        SELECT COALESCE(
-                                   MIN(pe.trend_price) FILTER (WHERE pe.trend_price > 0),
-                                   MIN(pe.low_price) FILTER (WHERE pe.low_price > 0)) AS low_price
-                        FROM cardmarket_products cp
-                        JOIN cardmarket_price_guide_entries pe ON pe.id_product = cp.id_product
-                        WHERE cp.en_name = n.card_name
-                          AND (pe.trend_price > 0 OR pe.low_price > 0)
-                    ) pr ON TRUE
-                    LEFT JOIN LATERAL (
-                        SELECT MIN(p.image_normal) AS image_url
-                        FROM scryfall_cards sc
-                        JOIN scryfall_card_printings p ON p.card_id = sc.id
-                        WHERE sc.normalized_name = mm_normalize_name(n.card_name)
-                          AND p.image_normal IS NOT NULL AND p.lang = 'en'
-                    ) img ON TRUE
-                """), {"names": names}).fetchall()
-            }
-
-        cmd_images = _commander_images(s, [commander], user["id"]).get(commander, [])
-
-    if not top:
-        return _json_response({"error": "Commandant inconnu"}, status_code=404)
-
-    owned, missing = [], []
-    for r in top:
-        info = extra.get(r.card_name)
-        entry = {
-            "card_name": r.card_name,
-            "inclusion_rate": round(float(r.inclusion_rate or 0), 1),
-            "low_price": float(info.low_price or 0) if info and info.low_price else 0.0,
-            "image_url": info.image_url if info else None,
-        }
-        qty = int(collection.get((r.card_name or "").strip().lower(), 0))
-        if qty:
-            owned.append({**entry, "qty": qty})
-        else:
-            missing.append(entry)
-
-    return _json_response({
-        "commander": commander,
-        "mode": mode,
-        "commander_image": cmd_images[0] if cmd_images else None,
-        "commander_images": cmd_images,
-        "owned": owned,
-        "owned_value": round(sum(c["low_price"] for c in owned), 2),
-        "missing": missing[:20],
-        "missing_value": round(sum(c["low_price"] for c in missing[:20]), 2),
-    })
+@router.get("/api/commander-search")
+def api_commander_search(
+    request: Request,
+    q: str = Query(default="", max_length=100),
+    limit: int = Query(default=12, ge=1, le=24),
+) -> Response:
+    """Les commandants dont le nom, anglais ou français, contient la saisie."""
+    user = _user(request)
+    with SessionLocal() as session:
+        return _json_response({"commanders": chercher_commandants(session, user["id"], q, limit)})
 
 
 @router.get("/api/collection")
@@ -1154,113 +742,16 @@ def api_card_inclusion(
 def api_commander_suggest(
     request: Request,
     card: str = Query(..., description="Nom de la carte à rechercher"),
-    top: int = Query(default=3, ge=1, le=10),
-    mode: str = Query(default="mine", description="'mine' = mes commandants, 'all' = tous"),
+    top: int = Query(default=10, ge=1, le=24),
+    mode: str = Query(default="mine", pattern="^(mine|all)$",
+                      description="'mine' = ceux de mes decks, 'all' = tous"),
     min_decks: int = Query(default=0, ge=0, le=10000,
                            description="'all' : écarter les commandants ayant moins de decks"),
-) -> JSONResponse:
-    """
-    mode='mine' : parmi les commandants de data/My_commanders.txt (comportement original)
-    mode='all'  : tous les commandants de la DB, avec flag in_my_decks
-
-    La requête de `mode='all'` place l'édition retenue par l'utilisateur en tête
-    des illustrations : elle a donc besoin de savoir qui demande.
-    """
-    from manamind.auth import COOKIE_NAME, get_current_user
-    from manamind.card_commander_matcher import (
-        card_lookup_names, load_allowed_commanders, suggest_commanders,
-    )
-    from sqlalchemy import text as _text
-
-    user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    try:
-        from src.manamind.db.engine import SessionLocal
-        _DB_AVAILABLE = SessionLocal is not None
-    except Exception:
-        SessionLocal = None
-        _DB_AVAILABLE = False
-
+) -> Response:
+    """Les commandants qui jouent le plus une carte, parmi les siens ou parmi tous."""
+    user = _user(request)
     card = card.strip()
     if not card:
-        return _json_response({"error": "Paramètre 'card' manquant"}, status_code=400)
-
-    if mode == "mine":
-        results = suggest_commanders(card, top_n=top)
-        # Les illustrations manquaient dans ce mode : « Tous » montrait les
-        # cartes, « Mes commandants » alignait des cases vides. Le matcher ne
-        # lit que les statistiques de decks ; l'image se résout ici, par le même
-        # chemin que partout ailleurs — édition retenue en tête, duos découpés.
-        if results and _DB_AVAILABLE:
-            with SessionLocal() as session:
-                images = _commander_images(
-                    session, [r["commander"] for r in results], user["id"])
-            for entry in results:
-                urls = images.get(entry["commander"]) or []
-                entry["image_url"] = urls[0] if urls else None
-        return _json_response({"card": card, "mode": "mine", "suggestions": results})
-
-    # mode == "all" : requête globale sans filtre commandant
-    import unicodedata as _ud
-
-    def _norm(s: str) -> str:
-        s = _ud.normalize("NFKD", s)
-        return "".join(c for c in s if not _ud.combining(c)).lower().strip()
-
-    my_commanders = {_norm(c) for c in load_allowed_commanders()}
-
+        return _json_response({"error": "Indiquez une carte."}, status_code=400)
     with SessionLocal() as session:
-        # Une carte recto-verso figure dans les statistiques sous sa face avant
-        # seule : on la cherche sous ses deux noms, et un commandant qui aurait
-        # les deux ne garde que la ligne la mieux fournie (DISTINCT ON).
-        # Le seuil de decks s'applique ici, avant le LIMIT : filtré après coup
-        # dans la page, il vidait la liste, dont les premières places revenaient
-        # toujours à des commandants d'un seul deck à 100 %.
-        rows = session.execute(_text("""
-            WITH dsc AS (
-                SELECT DISTINCT ON (commander)
-                       commander, inclusion_rate, decks_with_card, total_decks
-                FROM deck_stat_commander
-                WHERE card_name = ANY(:names)
-                  AND total_decks >= :min_decks
-                ORDER BY commander, decks_with_card DESC
-            )
-            SELECT dsc.commander, dsc.inclusion_rate, dsc.decks_with_card, dsc.total_decks,
-                   (
-                     SELECT p2.image_normal
-                     FROM scryfall_cards sc2
-                     JOIN scryfall_card_printings p2
-                       ON p2.card_id = sc2.id AND p2.lang = 'en' AND p2.image_normal IS NOT NULL
-                     WHERE LOWER(TRIM(sc2.name)) = LOWER(TRIM(
-                       SPLIT_PART(dsc.commander, ' & ', 1)
-                     ))
-                     -- L'edition retenue passe devant ; MIN() prenait la
-                     -- premiere URL venue.
-                     ORDER BY (
-                         p2.scryfall_id = (
-                             SELECT pref.scryfall_id FROM user_preferred_printings pref
-                             WHERE pref.user_id = :uid
-                               AND pref.card_key = split_part(sc2.normalized_name, ' // ', 1)
-                         )
-                     ) DESC NULLS LAST,
-                              (p2.set_code NOT ILIKE 'sl%' AND LOWER(p2.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
-                              p2.released_at DESC NULLS LAST, p2.id
-                     LIMIT 1
-                   ) AS image_url
-            FROM dsc
-            ORDER BY dsc.inclusion_rate DESC
-            LIMIT :top
-        """), {"names": card_lookup_names(card), "top": top, "uid": user["id"],
-               "min_decks": min_decks}).fetchall()
-
-    suggestions = []
-    for row in rows:
-        suggestions.append({
-            "commander":       row.commander,
-            "inclusion_rate":  round(row.inclusion_rate, 2),
-            "decks_with_card": row.decks_with_card,
-            "total_decks":     row.total_decks,
-            "image_url":       row.image_url,
-            "in_my_decks":     _norm(row.commander) in my_commanders,
-        })
-
-    return _json_response({"card": card, "mode": "all", "suggestions": suggestions})
+        return _json_response(suggest_commanders(session, user["id"], card, mode, top, min_decks))
