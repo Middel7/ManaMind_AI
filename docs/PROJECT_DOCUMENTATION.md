@@ -398,8 +398,8 @@ statistiques : une collecte qui les change le périme.
 | GET | `/api/v2/collection/facets` | Valeurs de filtres avec effectifs |
 | GET | `/api/v2/collection/unused` | Cartes qu'aucun deck ne cite, la part des decks qui les jouent, et le deck que chacune pourrait rejoindre |
 | POST | `/api/v2/collection/items` | Ajout d'un exemplaire ou d'un lot (`entries`) |
-| PATCH/DELETE | `/api/v2/collection/items/{id}` | Modification, suppression d'un exemplaire ; quantité de 0 à 9 999, un rangement ou une note envoyés vides s'effacent |
-| POST | `/api/v2/collection/adjust` | Un exemplaire de plus ou de moins, par nom (boutons + et −) ; `line`, la ligne touchée au geste précédent, est reprise d'abord |
+| PATCH/DELETE | `/api/v2/collection/items/{id}` | Modification, suppression d'un exemplaire ; quantité de 0 à 9 999, un rangement ou une note envoyés vides s'effacent. Devenu pareil à une autre ligne, il la rejoint sans rien lui effacer |
+| POST | `/api/v2/collection/adjust` | Un exemplaire de plus ou de moins, par nom (boutons + et −) ; `line`, la ligne touchée au geste précédent, est reprise d'abord, une ligne annotée en dernier |
 | GET | `/api/v2/cards/suggest?q=` | Complétion : tolère accents, apostrophes, ligatures, noms français |
 | POST | `/api/v2/cards/resolve` | Résout un lot de noms : image, prix, possession, statut |
 | GET | `/api/v2/cards/{nom}/detail` | Fiche d'une carte ; `can_lead` : peut mener un deck |
@@ -422,8 +422,10 @@ tire une clé par liste (`import_key`) : un second envoi avec la même clé ne r
 rien et rend la première réponse. La même liste sous une autre clé répond
 `{ "ok": false, "duplicate": … }` tant que `allow_duplicate` n'est pas posé. Elle se
 reconnaît à son `fingerprint`, l'empreinte de la liste telle que déposée, rendue par
-`/parse` et `/upload` : une ligne corrigée entre-temps n'en fait pas une autre. Les reçus
-(`user_import_receipts`) sont purgés après 30 jours ; ce n'est pas un historique.
+`/parse` et `/upload` : une ligne corrigée entre-temps n'en fait pas une autre. La réserve
+importée après son deck n'est pas un doublon ; le deck et sa réserve, après le deck seul,
+en sont un. Les reçus (`user_import_receipts`) sont purgés après 30 jours ; ce n'est pas un
+historique.
 
 Un fichier JSON se lit par ses clés, sans souci de capitales ni de tirets : `cards`,
 `mainboard` ou `mainBoard`, `set_code` ou `setCode`. Le commandant donné à part et répété
@@ -479,7 +481,9 @@ du commandant n'est connu : la page ne prétend pas que rien ne leur manque.
 à employer dès qu'on compare ces noms à un deck ou à une collection : sans cela, une
 carte déjà dans le deck revenait à acheter. De même, `commanders.commander_spellings`
 donne les noms sous lesquels un commandant peut y être rangé : « Minsc & Boo, Timeless
-Heroes », une seule carte, y est devenue « Boo, Timeless Heroes & Minsc ».
+Heroes », une seule carte, y est devenue « Boo, Timeless Heroes & Minsc ». À l'inverse,
+`commanders.commander_names` rend les cartes que nomme un deck, une fois recollés les noms
+qui portent un « & » ; `_LEAD_SQL` suit la même règle dans les requêtes.
 
 #### Administration
 
@@ -589,7 +593,7 @@ Un nom de carte recto verso s'écrit de trois façons : « A // B » dans le cat
 
 ### Filtres
 
-`MM.filters({ panel, trigger, recap, active, reset, count })` : panneau en place sur ordinateur, feuille inférieure au téléphone, avec le nombre de filtres actifs, leur rappel, « Réinitialiser » et « Afficher N cartes ». `MM.urlState` écrit les filtres dans l'adresse ; `MM.place` retrouve la liste et la position par « Précédent ».
+`MM.filters({ panel, trigger, recap, active, reset, count })` : panneau en place sur ordinateur, feuille inférieure au téléphone, avec le nombre de filtres actifs, leur rappel, « Réinitialiser » et « Afficher N cartes ». Le rappel se place après le panneau : au-dessus, il repoussait les réglages sous la souris. `MM.urlState` écrit les filtres dans l'adresse ; `MM.place` retrouve la liste et la position par « Précédent ».
 
 ### Accessibilité
 
