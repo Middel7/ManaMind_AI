@@ -114,13 +114,16 @@ def test_chaque_appel_a_une_route(client):
 
 
 def test_chaque_page_designe_une_entree_du_menu():
-    """Une clé inconnue de MM.boot laisserait le menu sans rubrique active."""
+    """Une clé inconnue de MM.boot, ou absente, laisserait le menu sans rubrique active."""
     socle = (ROOT / "static" / "js" / "mm.js").read_text(encoding="utf-8")
     menu = socle[socle.index("const NAV_GROUPS"):socle.index("const groups = NAV_GROUPS")]
-    cles = set(re.findall(r"key: '([\w-]+)'", menu)) | {"profile"}
-    perdues = [f"{page.name} : {cle}" for page in PAGES
-               for cle in re.findall(r"\bnav: '([\w-]+)'", page.read_text(encoding="utf-8"))
-               if cle not in cles]
+    cles = set(re.findall(r"key: '([\w-]+)'", menu)) | {"profile", "admin"}
+    perdues = []
+    for page in PAGES:
+        texte = page.read_text(encoding="utf-8")
+        if "MM.boot(" in texte:
+            nommees = re.findall(r"\bnav: '([\w-]+)'", texte)
+            perdues += [f"{page.name} : {cle}" for cle in nommees or ["aucune"] if cle not in cles]
     assert perdues == []
 
 

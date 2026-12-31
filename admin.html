@@ -369,7 +369,7 @@
   const { el, els, esc, api } = MM;
   const { int, pct, plural, since } = MM.fmt;
 
-  const user = await MM.boot({ title: 'Administration' });
+  const user = await MM.boot({ title: 'Administration', nav: 'admin' });
   if (!user) return;
   // Chaque route verifie le role de son cote : un compte ordinaire ne verrait
   // ici que des refus.

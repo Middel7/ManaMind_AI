@@ -1,7 +1,10 @@
 """Tâches de collecte : journal suivi par la page, pannes dites en français."""
 from __future__ import annotations
 
+import sys
+
 import pytest
+from sqlalchemy import text
 
 import manamind.auth as auth
 import manamind.routers.scrape as scrape
@@ -22,6 +25,16 @@ def base_en_panne(monkeypatch):
 
     monkeypatch.setattr(scrape, "_make_engine", panne)
     monkeypatch.setattr(scrape, "_STATS_CACHE", {})
+
+
+def test_l_administration_se_lit_sans_les_outils_de_collecte(monkeypatch):
+    """L'image en ligne n'a ni Playwright ni BeautifulSoup : la première lecture échouait."""
+    for nom in [nom for nom in sys.modules if nom.startswith("manamind.moxfield_scraper")]:
+        monkeypatch.delitem(sys.modules, nom)
+    for absent in ("bs4", "playwright"):
+        monkeypatch.setitem(sys.modules, absent, None)
+    with scrape._make_engine().connect() as conn:
+        assert conn.execute(text("SELECT 1")).scalar() == 1
 
 
 def test_le_compteur_ne_redescend_pas_quand_le_journal_est_coupe():

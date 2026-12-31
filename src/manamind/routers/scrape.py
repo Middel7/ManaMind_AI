@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import pathlib
 import re
 import threading
@@ -108,11 +107,15 @@ def _require_offline_tools() -> None:
 
 
 def _make_engine():
-    from manamind.moxfield_scraper.db import make_engine
-    db_url = os.environ.get("DATABASE_URL", "")
-    if not db_url:
+    """La connexion de l'application, que la collecte partage.
+
+    La prendre dans moxfield_scraper chargeait Playwright, absent de l'image en
+    ligne : la première lecture de l'administration échouait à chaque redémarrage.
+    """
+    from manamind.db.engine import engine
+    if engine is None:
         raise RuntimeError("DATABASE_URL non défini")
-    return make_engine(db_url)
+    return engine
 
 
 def _append_log(job: dict, msg: str) -> None:

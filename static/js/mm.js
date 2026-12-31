@@ -961,7 +961,7 @@
    *
    * @param {object} options
    *   title   nom de l'ecran, pour l'onglet et pour les lecteurs d'ecran
-   *   nav     entree active du menu (cle de NAV_GROUPS, ou « profile »)
+   *   nav     entree active du menu (cle de NAV_GROUPS, « profile » ou « admin »)
    *   section rubrique dont les vues s'affichent en tete ; celle de `nav` par
    *           defaut, « commander » pour une page de « Construire avec ma collection »
    *   sub     vue active de cette rubrique
