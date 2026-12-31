@@ -595,8 +595,11 @@
       if (modals[modals.length - 1] === overlay) close();
     }
 
+    // Le second clic d'un double clic tombe sur le voile : il refermait la
+    // fenetre que le premier venait d'ouvrir.
     overlay.addEventListener('click', (event) => {
-      if (event.target === overlay || event.target.closest('[data-close]')) close();
+      if ((event.target === overlay && event.detail < 2)
+          || event.target.closest('[data-close]')) close();
     });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(overlay);
@@ -724,7 +727,6 @@
     more: svg('<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>'),
     filter: svg('<path d="M4 6h16M7 12h10M10 18h4"/>'),
     cart: svg('<path d="M3 4h2.2l2.3 11h10L20 8H6.2"/><circle cx="9" cy="19.4" r="1.3"/><circle cx="16.4" cy="19.4" r="1.3"/>'),
-    heart: svg('<path d="M12 20S4.5 15.4 4.5 10A4.2 4.2 0 0 1 12 7.4 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10Z"/>'),
     compass: svg('<circle cx="12" cy="12" r="9"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1Z"/>'),
   };
 
