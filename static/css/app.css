@@ -651,6 +651,8 @@ button.nav__item { width: 100%; }
   background-repeat: no-repeat;
   background-position: right 11px center;
   background-size: 12px;
+  /* Une rangee etroite coupait le choix au milieu d'une lettre. */
+  text-overflow: ellipsis;
 }
 
 .search {

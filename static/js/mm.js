@@ -657,7 +657,7 @@
             <span class="sr-only">Votre message</span>
             <textarea class="textarea textarea--prose" id="mmFeedbackText" rows="6"
               maxlength="4000"
-              placeholder="Par exemple : j'aimerais pouvoir trier ma collection par extension."></textarea>
+              placeholder="Par exemple : j’aimerais pouvoir trier ma collection par extension."></textarea>
           </label>
         </div>`,
       footer: `
@@ -671,7 +671,7 @@
 
     bouton.addEventListener('click', async () => {
       const message = champ.value.trim();
-      if (!message) { champ.focus(); return MM.toast.error("Écrivez quelque chose avant d'envoyer."); }
+      if (!message) { champ.focus(); return MM.toast.error('Écrivez quelque chose avant d’envoyer.'); }
       // Le bouton se verrouille le temps de l'envoi : un double clic creerait
       // deux fois le meme retour.
       bouton.disabled = true;
@@ -738,7 +738,7 @@
 
   /* Cinq destinations, puis ce qui aide a decouvrir. Un outil n'est pas une
      entree de menu : c'est une vue de la rubrique qu'il concerne (SECTIONS),
-     affichee en tete de page. Le menu en alignait quatorze, dont plusieurs
+     affichee en tete de page. Le menu en alignait onze, dont plusieurs
      menaient a deux facons de faire la meme chose. */
   const NAV_GROUPS = [
     {
@@ -3910,7 +3910,7 @@
    *   note        la limite a connaitre, en bas de la colonne de droite
    */
   MM.toolIntro = function ({ icon = 'sparkle', title, text = '', steps = [],
-                             checks = [], checksTitle = "Ce que l'outil regarde",
+                             checks = [], checksTitle = 'Ce que l’outil regarde',
                              note = '' } = {}) {
     const walk = steps.map((step, index) => `
       <div class="walk__step">

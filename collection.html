@@ -148,7 +148,7 @@
         <span class="label">Édition</span>
         <div class="chips">
           <button class="chip" type="button" data-edition="unknown" aria-pressed="false"
-                  title="Exemplaires dont l'édition n'a jamais été renseignée">
+                  title="Exemplaires dont l’édition n’a jamais été renseignée">
             À préciser <span class="chip__count" id="unknownCount"></span></button>
         </div>
       </div>
@@ -321,6 +321,9 @@
       reload();
     },
     count: () => (state.loading ? null : state.total),
+    // Une carte en deux editions fait deux lignes : les compter comme deux
+    // cartes contredisait « dans aucun deck », qui les compte par nom.
+    unit: ['résultat', 'résultats'],
   });
 
   MM.el('#filters').addEventListener('click', (event) => {
@@ -472,7 +475,7 @@
       counted = true;
       updateSummary();
       if (reset) {
-        MM.announce(`${MM.fmt.plural(state.total, 'carte')} dans la liste.`);
+        MM.announce(`${MM.fmt.plural(state.total, 'résultat')}.`);
         renderCatalog();
         // Les chiffres du haut ont leur place reservee, pas les filtres d'un
         // panneau reste ouvert : la position ne vaut qu'une fois tout pose.

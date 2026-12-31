@@ -65,7 +65,7 @@ function pageHorsLigne() {
     <div class="stack-2" style="align-items:center">
       <h1 class="empty__title">Pas de connexion</h1>
       <p class="empty__text">ManaMind lit votre collection et vos decks sur le
-        serveur : sans réseau, il n'a rien à afficher. Réessayez dès que la
+        serveur : sans réseau, il n’a rien à afficher. Réessayez dès que la
         connexion revient.</p>
     </div>
     <button class="btn btn--primary" onclick="location.reload()">Réessayer</button>

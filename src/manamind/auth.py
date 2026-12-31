@@ -175,11 +175,11 @@ def validate_invitation(token: str) -> int:
             {"token": token},
         ).fetchone()
     if row is None:
-        raise HTTPException(status_code=400, detail="Lien d'invitation invalide")
+        raise HTTPException(status_code=400, detail="Lien d’invitation invalide")
     if row.used_at is not None:
-        raise HTTPException(status_code=400, detail="Ce lien d'invitation a déjà été utilisé")
+        raise HTTPException(status_code=400, detail="Ce lien d’invitation a déjà été utilisé")
     if row.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="Ce lien d'invitation a expiré")
+        raise HTTPException(status_code=400, detail="Ce lien d’invitation a expiré")
     return row.id
 
 
