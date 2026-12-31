@@ -154,6 +154,7 @@
       Ouvrez le menu « … » de l’une de ses cartes légendaires, puis choisissez
       « En faire le commandant ».
     </p>
+    <div class="note" id="unlistedNote" hidden></div>
 
     <section aria-labelledby="levelTitle">
       <h2 class="sr-only" id="levelTitle">Bracket et combos</h2>
@@ -229,12 +230,11 @@
   let cards = [];
   let ticket = 0;            // une reponse en retard ne remplace pas la bonne
 
-  const isCommander = (card) => MM.commanders(deck.commander)
-    .some((name) => cardKey(name) === cardKey(card.card_name));
+  const isCommander = (card) => MM.isCommander(deck.commander, card.card_name);
 
   // La paire s'ecrit par ordre alphabetique pour les statistiques ; le
   // principal, choisi ou deduit par le serveur, passe devant a l'affichage.
-  const isLead = (card) => MM.commanders(deck.commander).length > 1
+  const isLead = (card) => MM.commanders(deck).length > 1
     && cardKey(deck.lead_commander) === cardKey(card.card_name);
 
   const copies = (list) => list.reduce((sum, card) => sum + card.quantity, 0);
@@ -346,9 +346,30 @@
     el('#heroTitle').textContent = deck.name;
     el('#swapLabel').textContent = lone ? 'Trouver un commandant' : 'Trouver un autre commandant';
     el('#commanderNote').hidden = !lone || !cards.length;
+    renderUnlisted();
     renderStats();
     renderMana();
   }
+
+  /** Un import oublie parfois le commandant dans la liste : la page annoncait
+   *  99 cartes, et l'analyse, qui le compte, 100. */
+  function renderUnlisted() {
+    const [name] = MM.commanders(deck).filter((leader) =>
+      !cards.some((card) => MM.isCommander(leader, card.card_name)));
+    const note = el('#unlistedNote');
+    note.hidden = !name || !cards.length;
+    if (note.hidden) return;
+    note.innerHTML = `<p><b>${esc(name)} commande ce deck sans figurer dans sa liste.</b>
+        L’analyse compte cette carte en plus des ${fmt.int(deck.card_count)} que montre cette page.</p>
+      <button class="btn btn--sm" type="button" data-list="${esc(name)}">L’ajouter à la liste</button>`;
+  }
+  el('#unlistedNote').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-list]');
+    if (button) {
+      apply('/api/deck-card/add', { deck_id: deckId, card_name: button.dataset.list },
+        `${button.dataset.list} ajoutée à la liste.`);
+    }
+  });
 
   // Les boutons ne se redessinent pas avec le reste du bandeau : le menu
   // qu'ouvre le dernier partirait avec lui.
@@ -829,7 +850,7 @@
    *  seule ou en second, et l'un des deux commandants cesser de l'etre. Retirer
    *  le dernier laisserait le deck sans analyse possible : rien ne le propose. */
   function commanderActions(card) {
-    const current = MM.commanders(deck.commander).length;
+    const current = MM.commanders(deck).length;
     if (isCommander(card)) {
       return current < 2 ? [] : [
         ...(isLead(card) ? [] : [{ label: 'En faire le principal', act: 'lead', icon: 'crown',
@@ -845,11 +866,14 @@
   const deckTile = (card) => MM.cardTile(card, {
     variant: 'deck',
     deckQty: card.quantity,
+    // Le commandant ne quitte pas son deck : le serveur le refuse aussi.
+    deckMin: isCommander(card) ? 1 : 0,
     ...(isLead(card) ? { flag: 'Principal',
       flagTitle: 'Commandant principal : il illustre le deck' } : {}),
     // Le retrait ferme la liste, comme la suppression dans le menu du deck.
     menu: [...commanderActions(card), 'buy', 'sell', 'commander',
-      { label: 'Retirer du deck', act: 'drop', icon: 'trash', danger: true }],
+      ...(isCommander(card) ? []
+        : [{ label: 'Retirer du deck', act: 'drop', icon: 'trash', danger: true }])],
   });
 
   function renderGroups(list) {
@@ -983,7 +1007,7 @@
   /** Designe une carte comme commandant : seule, en second, ou a la place des
    *  deux commandants en poste. */
   async function setCommander(name) {
-    const current = MM.commanders(deck.commander);
+    const current = MM.commanders(deck);
     let mode = 'replace';
     if (current.length === 1) {
       mode = await askCommanderMode(name, current[0]);
@@ -1175,6 +1199,10 @@
 
   /* ── Game Changers ────────────────────────────────────────────────────── */
 
+  // Ce qui redessine la fenetre des Game Changers, tant qu'elle est ouverte : une
+  // carte ajoutee de la y laissait les anciens nombres.
+  let changersWindow = [];
+
   /** Les Game Changers du deck en vignettes, puis ceux qu'il pourrait jouer. */
   function openGameChangers() {
     const dialog = MM.modal({
@@ -1182,13 +1210,28 @@
       body: `<div class="stack">
         <p class="small muted">Trois au plus, sans mana rapide permanent, pour le bracket 3 ; six au
           plus, dont trois de mana rapide, pour le 4.</p>
-        <h3 class="h4">Dans ce deck (${fmt.int(deck.bracket.game_changers.length)})</h3>
+        <h3 class="h4"></h3>
         <div id="deckChangers"></div>
         <div class="stack" id="otherChangers"></div>
       </div>`,
+      onClose() { changersWindow = []; },
     });
-    loadDeckChangers(el('#deckChangers', dialog.root));
+    const drawDeck = () => {
+      el('h3', dialog.root).textContent =
+        `Dans ce deck (${fmt.int(deck.bracket.game_changers.length)})`;
+      return loadDeckChangers(el('#deckChangers', dialog.root));
+    };
+    changersWindow = [drawDeck];
+    drawDeck();
     loadOtherChangers(el('#otherChangers', dialog.root));
+  }
+
+  /** La fenetre ouverte suit le deck. La carte passe d'une grille a l'autre : le
+   *  focus ne la retrouve qu'une fois les deux redessinees. */
+  async function redrawChangers() {
+    const held = document.activeElement;
+    for (const draw of changersWindow) await draw();
+    MM.keepFocus(() => {}, held);
   }
 
   const fastFlag = (fast) => (fast ? { flag: 'Mana rapide',
@@ -1222,10 +1265,14 @@
     const { game_changers: names, fast_mana: fast } = deck.bracket;
     const quick = new Set(fast.map(cardKey));
     try {
-      host.innerHTML = `<div class="card-grid">${(await cardsOf(names)).map((card) => MM.cardTile(card, {
-        variant: 'deck', deckQty: card.quantity, ...fastFlag(quick.has(cardKey(card.card_name))),
-        ...(card.unlisted ? { move: 'add', note: 'Commandant du deck' } : {}),
-      })).join('')}</div>`;
+      const found = await cardsOf(names);
+      MM.keepFocus(() => {
+        host.innerHTML = `<div class="card-grid">${found.map((card) => MM.cardTile(card, {
+          variant: 'deck', deckQty: card.quantity, deckMin: isCommander(card) ? 1 : 0,
+          ...fastFlag(quick.has(cardKey(card.card_name))),
+          ...(card.unlisted ? { move: 'add', note: 'Commandant du deck' } : {}),
+        })).join('')}</div>`;
+      });
     } catch (error) { changersFailed(host, error, loadDeckChangers); }
   }
 
@@ -1234,21 +1281,18 @@
    *  commandant en tete. Mettre une carte aux achats la fait passer d'une
    *  section a l'autre. */
   async function loadOtherChangers(host) {
-    const commanders = MM.commanders(deck.commander);
+    const commanders = MM.commanders(deck);
     if (!commanders.length) {
       host.innerHTML = `<p class="note">Désignez le commandant du deck pour voir ceux que ses
         couleurs permettent.</p>`;
       return;
     }
     host.innerHTML = `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(6)}</div>`;
-    const played = new Set(deck.bracket.game_changers.map(cardKey));
     const pinned = new Set();
     let others;
     let info;
     try {
-      // Le nom entier aussi : « Dark Leo & Shredder » est une seule carte.
-      const names = [...new Set([deck.commander, ...commanders])];
-      const identity = [...new Set((await cardsOf(names))
+      const identity = [...new Set((await cardsOf(commanders))
         .flatMap((card) => card.color_identity || []))].join('');
       const [possible, pins] = await Promise.all([
         MM.api.get('/api/v2/game-changers' + MM.api.qs({ identity, commander: deck.commander })),
@@ -1259,8 +1303,7 @@
           .catch(() => ({ cards: [] })),
       ]);
       pins.cards.forEach((name) => pinned.add(cardKey(name)));
-      others = possible.cards.filter((card) => !inDeck(card.card_name)
-        && !played.has(cardKey(card.card_name)));
+      others = possible.cards;
       info = await MM.resolveCards(others.map((card) => card.card_name), { deckId });
     } catch (error) {
       changersFailed(host, error, loadOtherChangers);
@@ -1287,8 +1330,12 @@
 
     const grid = (list) => `<div class="card-grid">${list.map(tile).join('')}</div>`;
     function draw() {
-      const wanted = others.filter(isPinned);
-      const rest = others.filter((card) => !isPinned(card));
+      // Un commandant compte parmi ceux du deck sans figurer toujours dans sa liste.
+      const played = new Set(deck.bracket.game_changers.map(cardKey));
+      const left = others.filter((card) => !inDeck(card.card_name)
+        && !played.has(cardKey(card.card_name)));
+      const wanted = left.filter(isPinned);
+      const rest = left.filter((card) => !isPinned(card));
       host.innerHTML = `
         <h3 class="h4">À acheter (${fmt.int(wanted.length)})</h3>
         ${wanted.length ? grid(wanted) : `<p class="small muted">Ajoutez à vos achats un Game Changer
@@ -1298,6 +1345,7 @@
           text: 'Le deck joue ou attend déjà tous ceux que ses couleurs permettent.' })}`;
     }
     draw();
+    if (host.isConnected) changersWindow.push(() => MM.keepFocus(draw));
 
     host.addEventListener('click', async (event) => {
       const button = event.target.closest('[data-act="buylist"], [data-act="include"]');
@@ -1379,6 +1427,7 @@
     renderCombos();
     if (state.vue === 'jetons') renderTokens();
     else renderCards();
+    if (changersWindow.length) redrawChangers();
     shownBracket = deck.bracket;
   }
 

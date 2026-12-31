@@ -227,8 +227,12 @@ async def api_deck_card_remove(request: Request) -> JSONResponse:
     if not (commander or deck_id) or not card:
         return _json_response({"error": "Carte ou deck non précisé."}, status_code=400)
     from manamind.user_decks import remove_card_from_deck_db
-    if not remove_card_from_deck_db(user["id"], commander, card, deck_id,
-                                    all_copies=bool(body.get("all"))):
+    try:
+        removed = remove_card_from_deck_db(user["id"], commander, card, deck_id,
+                                           all_copies=bool(body.get("all")))
+    except ValueError as exc:
+        return _json_response({"error": str(exc)}, status_code=400)
+    if not removed:
         return _json_response({"ok": False, "error": f"« {card} » n’est pas dans ce deck"},
                               status_code=404)
     return _json_response(_apres_reglage(user["id"], commander, card, deck_id))

@@ -61,6 +61,7 @@ def compte(client, monkeypatch):
     @event.listens_for(engine, "connect")
     def _fonctions(connexion, _):
         connexion.create_function("mm_normalize_name", 1, normalize_card_name)
+        connexion.create_function("now", 0, lambda: "maintenant")
         connexion.create_function(
             "split_part", 3, lambda valeur, sep, n: (valeur.split(sep) + [""] * n)[n - 1])
 
@@ -75,6 +76,8 @@ def compte(client, monkeypatch):
             "scryfall_cards (id INT, name TEXT, normalized_name TEXT, color_identity TEXT,"
             " type_line TEXT)",
             "card_min_price (card_id INT, price REAL)",
+            "user_deck_lead (user_id INT, deck_id TEXT, card_name TEXT, updated_at TEXT,"
+            " UNIQUE (user_id, deck_id))",
         ):
             conn.execute(text(f"CREATE TABLE {table}"))
         for numero, (nom, couleurs) in enumerate({
@@ -123,6 +126,59 @@ def test_une_esperluette_dans_un_nom_ne_fait_pas_deux_commandants(compte):
     deck = compte.creer(commander="Minsc & Boo, Timeless Heroes").json()
     assert compte.cartes(deck["deck_id"]) == [("Minsc & Boo, Timeless Heroes", 1)]
     assert deck["color_identity"] == ["R", "G"]
+
+
+# ── Ses commandants ──────────────────────────────────────────────────────────
+
+def _designer(compte, carte, mode, deck_id="a"):
+    return compte.client.post(f"/api/v2/decks/{deck_id}/commander",
+                              json={"card_name": carte, "mode": mode})
+
+
+def test_un_commandant_ajoute_en_second_ne_devient_pas_le_principal(compte):
+    compte.deck("a", "Pile ou face", **{"Zndrsplt, Eye of Wisdom": 1, "Okaun, Eye of Chaos": 1})
+    _designer(compte, "Zndrsplt, Eye of Wisdom", "replace")
+    reponse = _designer(compte, "Okaun, Eye of Chaos", "add").json()
+    assert reponse["commander"] == "Okaun, Eye of Chaos & Zndrsplt, Eye of Wisdom"
+    assert compte.lire("SELECT card_name FROM user_deck_lead") == [("Zndrsplt, Eye of Wisdom",)]
+
+
+def test_un_nom_a_esperluette_ne_compte_que_pour_un_commandant(compte):
+    duo = "Minsc & Boo, Timeless Heroes"
+    compte.deck("a", "Héros", **{duo: 1, "Talrand, Sky Summoner": 1})
+    assert _designer(compte, duo, "replace").json()["commanders"] == [duo]
+    # Compté pour deux, il refusait tout second commandant.
+    assert _designer(compte, "Talrand, Sky Summoner", "add").json()["commanders"] == [
+        duo, "Talrand, Sky Summoner"]
+
+
+def test_un_recto_verso_reste_principal_sous_l_ecriture_du_deck(compte):
+    compte.deck("a", "Dieux", **{"Esika, God of the Tree": 1, "Okaun, Eye of Chaos": 1})
+    _designer(compte, "Okaun, Eye of Chaos", "replace")
+    _designer(compte, "Esika, God of the Tree", "add")
+    choix = compte.client.post("/api/v2/decks/a/lead", json={"card_name": "Esika, God of the Tree"})
+    assert choix.status_code == 200
+    assert compte.lire("SELECT card_name FROM user_deck_lead") == [("Esika, God of the Tree",)]
+
+
+@pytest.mark.parametrize("entier", [False, True])
+def test_le_commandant_ne_se_retire_pas_de_sa_liste(compte, entier):
+    """Il restait celui du deck, compté nulle part."""
+    compte.deck("a", "Drakes", Talrand=1, Brainstorm=1)
+    reponse = compte.client.post("/api/deck-card/remove",
+                                 json={"deck_id": "a", "card_name": "Talrand", "all": entier})
+    assert (reponse.status_code, reponse.json()["error"]) == (
+        400, "« Talrand » commande ce deck. Changez d’abord de commandant, depuis la fiche du deck.")
+    assert compte.cartes("a") == [("Brainstorm", 1), ("Talrand", 1)]
+
+
+def test_la_liste_exportee_cite_chaque_carte_une_fois(compte):
+    duo = "Minsc & Boo, Timeless Heroes"
+    compte.deck("a", "Héros", **{duo: 1, "Brainstorm": 1})
+    assert user_decks.get_deck_txt_content(MOI, duo, "a") == f"1 Brainstorm\n\n1 {duo}"
+    # Un commandant que la liste oublie s'y ajoute.
+    assert user_decks.get_deck_txt_content(MOI, "Talrand", "a") == (
+        f"1 Brainstorm\n1 {duo}\n\n1 Talrand")
 
 
 def test_un_commandant_que_le_catalogue_ignore_garde_son_nom(compte):

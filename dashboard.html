@@ -471,10 +471,15 @@
     if (focus) el('a', rest).focus();
   }
 
+  /** Les noms sous lesquels chercher l'illustration d'un commandant : le sien, ou
+   *  le premier d'une paire. « Minsc & Boo, Timeless Heroes » n'est qu'une carte. */
+  const artNames = (commander) => [commander, MM.commanders(commander)[0]];
+
   function paintArts() {
     if (!known) return;
     MM.els('[data-art]').forEach((art) => {
-      const card = known[MM.commanders(art.dataset.art)[0]];
+      const card = artNames(art.dataset.art).map((name) => known[name])
+        .find((found) => found && found.type_line);
       const url = card && MM.img.art(card);
       if (url) art.style.backgroundImage = `url('${url}')`;
     });
@@ -649,7 +654,7 @@
     const { value } = home.actions;
     if (!value) return;
     const names = [...value.news.cards, ...value.unused.cards].map((card) => card.card_name)
-      .concat(value.upgrades.decks.map((deck) => MM.commanders(deck.commander)[0]));
+      .concat(value.upgrades.decks.flatMap((deck) => artNames(deck.commander)));
     // Sans elle, les vignettes gardent leur nom et l'image que Scryfall en donne.
     known = await MM.resolveCards(names).catch(() => ({}));
     renderCards();

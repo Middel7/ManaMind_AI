@@ -12,7 +12,7 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from manamind.commanders import split_commanders
+from manamind.commanders import is_commander, split_commanders
 from manamind.db.engine import SessionLocal
 from manamind.disponibilite import cle_sql, nom_sql
 
@@ -212,16 +212,20 @@ def remove_card_from_deck_db(user_id: int, commander: str, card_name: str,
     """Retire un exemplaire — ou la carte entiere si all_copies.
 
     Les terrains de base vont par dizaines : sans all_copies, vider une ligne
-    demanderait autant d'appels que d'exemplaires.
+    demanderait autant d'appels que d'exemplaires. ValueError pour le commandant :
+    il resterait celui du deck, compté nulle part.
     """
     target = resolve_deck(user_id, deck_id, commander)
     if target is None:
         return False
-    did, _ = target
+    did, lead = target
     with SessionLocal() as sess:
         line = _deck_line(sess, user_id, did, card_name)
         if line is None:
             return False
+        if (all_copies or line.quantity <= 1) and is_commander(lead, line.card_name):
+            raise ValueError(f"« {line.card_name} » commande ce deck. Changez d’abord de "
+                             "commandant, depuis la fiche du deck.")
         if all_copies or line.quantity <= 1:
             sess.execute(text("DELETE FROM user_deck_cards WHERE id = :id"),
                          {"id": line.id})
@@ -277,13 +281,17 @@ def get_deck_txt_content(user_id: int, commander: str,
     if not cards:
         return None
     # Exclure le(s) commandant(s) du corps du deck
-    cmd_parts = {part.lower() for part in split_commanders(commander)}
     body_lines = [
         f"{qty} {name}"
         for name, qty in sorted(cards, key=lambda x: x[0])
-        if name.strip().lower() not in cmd_parts
+        if not is_commander(commander, name)
     ]
-    cmd_lines = [f"1 {part}" for part in split_commanders(commander)]
+    # Tels que la liste les nomme : « Minsc & Boo, Timeless Heroes » n'est qu'une
+    # carte. Celui qu'elle oublie s'y ajoute.
+    leaders = [name for name, _ in cards if is_commander(commander, name)]
+    leaders += [part for part in split_commanders(commander)
+                if not any(is_commander(name, part) for name in leaders)]
+    cmd_lines = [f"1 {name}" for name in leaders]
     # Ligne vide entre le corps et le commandant = section détectée par le parser
     return "\n".join(body_lines) + "\n\n" + "\n".join(cmd_lines)
 

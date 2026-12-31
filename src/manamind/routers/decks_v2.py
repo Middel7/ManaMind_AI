@@ -70,12 +70,19 @@ _ART_SQL = """
 # Commandant principal d'un deck : celui que l'utilisateur a designe, sinon
 # le premier qui n'est pas un Background — la paire s'ecrit par ordre
 # alphabetique, et « Acolyte of Bahamut » passerait devant la creature qu'il
-# accompagne. Attend l'alias `d` sur user_moxfield_decks.
+# accompagne. « Minsc & Boo, Timeless Heroes » est une seule carte : son nom
+# entier l'emporte des que le catalogue le connait.
+# Attend l'alias `d` sur user_moxfield_decks.
 _LEAD_SQL = """
     LEFT JOIN LATERAL (
         SELECT cmd.name
-        FROM unnest(string_to_array(d.commander, ' & '))
-             WITH ORDINALITY AS cmd(name, pos)
+        FROM (
+            SELECT part.name, part.pos
+            FROM unnest(string_to_array(d.commander, ' & '))
+                 WITH ORDINALITY AS part(name, pos)
+            UNION ALL
+            SELECT d.commander, 0 WHERE d.commander LIKE '% & %'
+        ) cmd
         LEFT JOIN user_deck_lead pick
           ON pick.user_id = d.user_id AND pick.deck_id = d.deck_id
         LEFT JOIN LATERAL (
@@ -83,7 +90,9 @@ _LEAD_SQL = """
             WHERE c.normalized_name = mm_normalize_name(cmd.name)
             LIMIT 1
         ) t ON TRUE
-        ORDER BY (LOWER(cmd.name) = LOWER(pick.card_name)) DESC NULLS LAST,
+        WHERE cmd.pos > 0 OR t.type_line IS NOT NULL
+        ORDER BY (cmd.pos = 0) DESC,
+                 (LOWER(cmd.name) = LOWER(pick.card_name)) DESC NULLS LAST,
                  (COALESCE(t.type_line, '') ILIKE '%Background%'),
                  cmd.pos
         LIMIT 1
@@ -316,6 +325,18 @@ def _commander_cards(session: Session, commander: str) -> dict[str, list[str]]:
     return found
 
 
+def _leaders(session: Session, commander: str | None) -> list[str]:
+    """Les commandants d'un deck, écrits comme le deck les écrit.
+
+    Des cartes, et non des morceaux de nom : « Minsc & Boo, Timeless Heroes »
+    comptait pour deux.
+    """
+    names = split_commanders(commander)
+    if len(names) > 1 and len(_commander_cards(session, commander)) == 1:
+        return [commander.strip()]
+    return [name for name in names if name.lower() != "unknown"]
+
+
 @router.post("/api/v2/decks")
 def api_create_deck(request: Request, commander: str = Body("", embed=True),
                     name: str = Body("", embed=True)) -> Response:
@@ -537,8 +558,7 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
         if deck is None:
             return _json_response({"error": "Deck introuvable"}, status_code=404)
 
-        existing = split_commanders(deck.commander)
-
+        existing = _leaders(session, deck.commander)
         if mode == "remove":
             remaining = [n for n in existing if not is_commander(n, card_name)]
             if len(remaining) == len(existing):
@@ -548,7 +568,7 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
             if not remaining:
                 return _json_response(
                     {"error": "Un deck garde au moins un commandant"}, status_code=400)
-            commander = join_commanders(remaining)
+            leaders = remaining
         else:
             in_deck = session.execute(text(f"""
                 SELECT 1 FROM user_deck_cards
@@ -559,12 +579,13 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
                 return _json_response(
                     {"error": "Cette carte ne fait pas partie du deck"}, status_code=400)
 
-            wanted = [card_name] if mode == "replace" else [*existing, card_name]
-            commander = join_commanders(wanted)
-            if len(split_commanders(commander)) > MAX_COMMANDERS:
+            leaders = ([card_name] if mode == "replace" else
+                       [*(n for n in existing if not is_commander(n, card_name)), card_name])
+            if len(leaders) > MAX_COMMANDERS:
                 return _json_response(
                     {"error": f"Un deck ne peut pas avoir plus de {MAX_COMMANDERS} "
                               "commandants"}, status_code=400)
+        commander = join_commanders(leaders)
 
         # Les SELECT ci-dessus ont deja ouvert la transaction : les deux UPDATE
         # y prennent place et sont valides ensemble par le commit final.
@@ -578,13 +599,23 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
             UPDATE user_moxfield_decks SET commander = :new, locally_modified = TRUE
             WHERE user_id = :uid AND deck_id = :did
         """), {"uid": user["id"], "did": deck_id, "new": commander})
+        if mode == "add" and existing:
+            # La paire se range par ordre alphabétique : « Ajouter en second »
+            # faisait parfois du nouveau venu le principal. Un arrière-plan, lui,
+            # laisse la place à la créature qu'il accompagne.
+            session.execute(text("""
+                INSERT INTO user_deck_lead (user_id, deck_id, card_name)
+                SELECT CAST(:uid AS INTEGER), CAST(:did AS TEXT), CAST(:name AS TEXT)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM scryfall_cards c
+                    WHERE c.normalized_name = mm_normalize_name(:name)
+                      AND c.type_line LIKE '%Background%')
+                ON CONFLICT (user_id, deck_id) DO UPDATE
+                  SET card_name = EXCLUDED.card_name, updated_at = NOW()
+            """), {"uid": user["id"], "did": deck_id, "name": existing[0]})
         session.commit()
 
-    return _json_response({
-        "ok": True,
-        "commander": commander,
-        "commanders": split_commanders(commander),
-    })
+    return _json_response({"ok": True, "commander": commander, "commanders": leaders})
 
 
 @router.post("/api/v2/decks/{deck_id}/lead")
@@ -613,7 +644,7 @@ async def api_set_lead_commander(deck_id: str, request: Request) -> Response:
         if deck is None:
             return _json_response({"error": "Deck introuvable"}, status_code=404)
 
-        match = next((n for n in split_commanders(deck.commander)
+        match = next((n for n in _leaders(session, deck.commander)
                       if is_commander(n, card_name)), None)
         if match is None:
             return _json_response(
