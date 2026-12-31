@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from manamind import buylist
+from manamind import buylist, collection_advisor
 from manamind.nouveautes import compacte
 
 MOI = 1
@@ -107,6 +107,10 @@ def compte(monkeypatch):
     essai = Compte(engine)
     monkeypatch.setattr(buylist, "SessionLocal", sessionmaker(bind=engine))
     monkeypatch.setattr(buylist, "_cmd_freq_db", essai.frequences)
+    # Une collecte réécrit les taux d'un commandant et leur date : ici, l'une vaut l'autre.
+    monkeypatch.setattr(buylist, "_dates", lambda _session, commandants:
+                        {c: (str(essai.taux.get(c)),) for c in commandants})
+    buylist._classement.cache_clear()
     monkeypatch.setattr(buylist, "_lands", lambda _session, noms:
                         {buylist._key(nom) for nom in noms if nom in essai.terrains})
     monkeypatch.setattr(buylist, "taux_par_commandant", lambda _session, commandants, _seuil:
@@ -181,6 +185,15 @@ def test_une_carte_masquee_cede_sa_place_a_la_suivante(compte):
     assert list(compte.cartes()) == noms[:40]
     compte.masque(noms[3], "a")
     assert list(compte.cartes()) == [nom for nom in noms[:41] if nom != noms[3]]
+
+
+def test_un_deck_garde_quarante_propositions_quand_il_en_masque_des_centaines(compte):
+    noms = [f"Carte {n:03}" for n in range(500)]
+    compte.taux = {EZURI: {nom: 99.0 - n / 10 for n, nom in enumerate(noms)}}
+    compte.deck("a", EZURI, *noms[:100])
+    for nom in noms[100:350]:
+        compte.masque(nom, "a")
+    assert list(compte.cartes()) == noms[350:390]
 
 
 def test_masquer_ne_vaut_que_pour_les_decks_choisis(compte):
@@ -272,6 +285,31 @@ def test_un_commandant_se_lit_une_fois_quel_que_soit_son_nombre_de_decks(compte)
     compte.ecarte("c")
     compte.liste()
     assert compte.lus == [EZURI]
+
+
+def test_un_commandant_ne_se_relit_que_si_ses_statistiques_ont_change(compte):
+    compte.taux = {EZURI: {"Sol Ring": 90.0}}
+    compte.deck("a", EZURI)
+    compte.liste()
+    assert list(compte.cartes()) == ["Sol Ring"] and compte.lus == [EZURI]
+    compte.taux = {EZURI: {"Arcane Signet": 60.0}}
+    assert list(compte.cartes()) == ["Arcane Signet"] and compte.lus == [EZURI, EZURI]
+
+
+@pytest.mark.parametrize("lignes", [
+    "('Anger', 80.0), ('ANGER', 0.4)", "('ANGER', 0.4), ('Anger', 80.0)"])
+def test_une_carte_citee_sous_deux_ecritures_garde_le_taux_de_la_plus_jouee(monkeypatch, lignes):
+    engine = create_engine("sqlite://", poolclass=StaticPool)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE deck_stat_commander (card_name TEXT, inclusion_rate REAL,"
+                          " commander TEXT DEFAULT 'Talrand', decks_with_card INT DEFAULT 1,"
+                          " total_decks INT DEFAULT 500)"))
+        conn.execute(text("INSERT INTO deck_stat_commander (card_name, inclusion_rate)"
+                          f" VALUES {lignes}"))
+    monkeypatch.setattr("manamind.db.engine.SessionLocal", sessionmaker(bind=engine))
+    taux = collection_advisor._cmd_freq_db("Talrand")
+    assert [(carte["card_name"], carte["inclusion_rate"]) for carte in taux.values()] == [
+        ("Anger", 80.0)]
 
 
 def test_un_deck_sans_commandant_ne_s_analyse_pas(compte):

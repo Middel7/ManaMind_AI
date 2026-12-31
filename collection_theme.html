@@ -567,8 +567,9 @@
 
   async function addToBuylist(names) {
     const { added } = await MM.api.post(`/api/v2/themes/${id}/buylist`, { names });
-    MM.toast.ok(names.length === 1 ? `${names[0]} : ajoutée à vos achats.`
-      : `${MM.fmt.plural(added, 'carte ajoutée', 'cartes ajoutées')} à vos achats.`);
+    // L'envoi groupe compte aussi les cartes qui y etaient deja.
+    MM.toast.ok(names.length === 1 ? `${names[0]} est dans vos achats.`
+      : `${MM.fmt.plural(added, 'carte est', 'cartes sont')} dans vos achats.`);
   }
 
   el('#buyAll').addEventListener('click', (event) => act(event.currentTarget,

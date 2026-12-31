@@ -3,11 +3,13 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from manamind import nouveautes
 from manamind.nouveautes import (
+    commandants_connus,
     compacte,
     decks_potentiels,
     ecritures,
@@ -54,14 +56,37 @@ def test_un_nom_absent_n_a_pas_de_cle():
     assert compacte(None) == compacte("") == ""
 
 
-def test_un_commandant_se_cherche_en_entier_puis_par_moities():
-    assert ecritures("Talrand, Sky Summoner") == (["talrand, sky summoner"], [])
+ESIKA = "Esika, God of the Tree // The Prismatic Bridge"
+KRATOS = "Atreus, Impulsive Son & Kratos, Stoic Father"
+
+
+def test_un_commandant_se_cherche_sous_son_nom_entier_puis_ses_faces_avant():
+    assert ecritures("Talrand, Sky Summoner") == ["talrand, sky summoner"]
     # Rangé dans les statistiques sous sa seule face avant.
-    assert ecritures("Esika, God of the Tree // The Prismatic Bridge") == (
-        ["esika, god of the tree // the prismatic bridge", "esika, god of the tree"], [])
-    entiers, moities = ecritures("Atreus, Impulsive Son & Kratos, Stoic Father")
-    assert entiers == ["atreus, impulsive son & kratos, stoic father"]
-    assert moities == ["atreus, impulsive son", "kratos, stoic father"]
+    assert ecritures(ESIKA) == [ESIKA.lower(), "esika, god of the tree"]
+    assert ecritures(KRATOS) == [KRATOS.lower()]
+
+
+class Statistiques:
+    """Une session dont les statistiques ne connaissent que ces commandants."""
+
+    def __init__(self, *noms):
+        self.noms = noms
+
+    def execute(self, _sql, valeurs):
+        return [SimpleNamespace(commander=nom) for nom in self.noms
+                if nom.lower() in valeurs["noms"]]
+
+
+def test_un_commandant_prend_le_nom_que_lui_donnent_les_statistiques():
+    session = Statistiques("Esika, God of the Tree", KRATOS)
+    assert commandants_connus(session, [ESIKA, KRATOS.upper(), "Ezuri", ""]) == {
+        ESIKA: "Esika, God of the Tree", KRATOS.upper(): KRATOS}
+
+
+def test_une_paire_que_personne_ne_joue_ne_prend_pas_les_taux_d_une_moitie():
+    session = Statistiques("Atreus, Impulsive Son", "Kratos, Stoic Father")
+    assert commandants_connus(session, [KRATOS]) == {}
 
 
 # ── La liste de la page des achats et de l'accueil ───────────────────────────

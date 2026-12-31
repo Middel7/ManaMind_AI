@@ -63,15 +63,19 @@ def _cmd_freq_db(commander_name: str) -> dict[str, dict]:
             total = rows[0].total_decks
             if total > best_total:
                 best_total = total
-                best_data = {
-                    _normalize(r.card_name): {
+                best_data = {}
+                for r in rows:
+                    key = _normalize(r.card_name)
+                    # « Anger » et « ANGER » sont la même carte. La dernière lue
+                    # l'emportait : 0,4 % au lieu de 80 %.
+                    if key in best_data and best_data[key]["inclusion_rate"] >= r.inclusion_rate:
+                        continue
+                    best_data[key] = {
                         "card_name":       r.card_name,
                         "inclusion_rate":  r.inclusion_rate,
                         "decks_with_card": r.decks_with_card,
                         "total_decks":     r.total_decks,
                     }
-                    for r in rows
-                }
 
     return best_data
 

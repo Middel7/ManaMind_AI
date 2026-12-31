@@ -1,4 +1,7 @@
 """« Optimiser entre mes decks » : quelle carte serait mieux employée ailleurs."""
+from types import SimpleNamespace
+
+from manamind import deplacements
 from manamind.deplacements import Deck, meilleurs_deplacements
 
 
@@ -59,3 +62,12 @@ def test_un_deck_sans_commandant_ne_se_compare_pas():
     assert not _deck("a", "Unknown", "epee").comparable
     assert not _deck("a", "", "epee").comparable
     assert not _deck("a", "Alpha").comparable
+
+
+def test_une_carte_citee_sous_deux_ecritures_garde_le_taux_de_la_plus_jouee():
+    lignes = [SimpleNamespace(commander="Alpha", card_name=nom, inclusion_rate=taux,
+                              decks_with_card=1, total_decks=500)
+              for nom, taux in (("Doomsday", 80.0), ("DOOMSDAY", 1.3))]
+    for ordre in (lignes, lignes[::-1]):
+        session = SimpleNamespace(execute=lambda _sql, _valeurs, ordre=ordre: ordre)
+        assert deplacements._taux(session, ["Alpha"])["Alpha"]["doomsday"]["inclusion_rate"] == 80

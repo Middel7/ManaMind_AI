@@ -138,7 +138,11 @@ def _taux(session, commandants: Iterable[str]) -> dict[str, dict[str, dict]]:
         SELECT commander, card_name, inclusion_rate, decks_with_card, total_decks
         FROM deck_stat_commander WHERE commander = ANY(:noms)
     """), {"noms": sorted({n for liste in noms.values() for n in liste})}):
-        par_nom.setdefault(r.commander, {})[cle(r.card_name)] = {
+        cartes, k = par_nom.setdefault(r.commander, {}), cle(r.card_name)
+        # « Doomsday » et « DOOMSDAY » sont la même carte : le taux de la plus jouée.
+        if k in cartes and cartes[k]["inclusion_rate"] >= (r.inclusion_rate or 0.0):
+            continue
+        cartes[k] = {
             "inclusion_rate": r.inclusion_rate or 0.0,
             "decks_with_card": r.decks_with_card, "total_decks": r.total_decks}
 

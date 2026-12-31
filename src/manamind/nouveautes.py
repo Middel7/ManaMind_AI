@@ -73,20 +73,15 @@ def lift(inclusion: float, decks_carte_partout: int, potentiels: int) -> float |
     return round(inclusion / (decks_carte_partout / potentiels * 100), 2)
 
 
-def ecritures(commandant: str) -> tuple[list[str], list[str]]:
+def ecritures(commandant: str) -> list[str]:
     """Les noms sous lesquels les statistiques peuvent porter ce commandant.
 
-    D'abord ceux qui le désignent en entier : tel quel, puis par ses seules
-    faces avant (« Esika, God of the Tree // The Prismatic Bridge » y est rangé
-    sous « Esika, God of the Tree »). Ensuite, pour une paire, ses moitiés.
+    Tel quel, puis par ses seules faces avant : « Esika, God of the Tree // The
+    Prismatic Bridge » y est rangé sous « Esika, God of the Tree ».
     """
-    moities = split_commanders(commandant)
-    faces = [moitie.split(" // ")[0].strip() for moitie in moities]
-    entiers = list(dict.fromkeys(
+    faces = [nom.split(" // ")[0].strip() for nom in split_commanders(commandant)]
+    return list(dict.fromkeys(
         nom.lower() for nom in (commandant.strip(), SEPARATOR.join(faces)) if nom))
-    parts = list(dict.fromkeys(nom.lower() for nom in (*moities, *faces))) \
-        if len(moities) > 1 else []
-    return entiers, parts
 
 
 def nouveautes_des_decks(decks: Iterable[dict], dans: dict[str, set[str]],
@@ -232,25 +227,19 @@ def _decks_par_identite(session) -> dict[frozenset, int]:
 def commandants_connus(session, commandants: Iterable[str]) -> dict[str, str]:
     """{commandant d'un deck: son nom dans les statistiques}, sans ceux qu'elles ignorent.
 
-    Une paire qu'aucun deck public ne réunit se lit sous celle de ses moitiés
-    qui en compte le plus.
+    Une paire qu'aucun deck public ne réunit n'y est pas : lue sous une seule de
+    ses moitiés, une carte s'annonçait à 100 % d'après l'unique deck de celle-ci.
     """
     noms = {commandant: ecritures(commandant) for commandant in set(commandants) if commandant}
     # La courbe tient en une ligne par commandant : chercher un nom inconnu
     # dans deck_stat_commander en parcourait les six millions.
-    lignes = session.execute(text("""
-        SELECT commander, decks FROM deck_stat_commander_curve
+    connus = {r.commander.lower(): r.commander for r in session.execute(text("""
+        SELECT commander FROM deck_stat_commander_curve
         WHERE LOWER(commander) = ANY(CAST(:noms AS text[]))
-    """), {"noms": sorted({n for entiers, parts in noms.values() for n in entiers + parts})})
-    connus = {r.commander.lower(): (r.commander, int(r.decks or 0)) for r in lignes}
-    trouves = {}
-    for commandant, (entiers, parts) in noms.items():
-        entier = next((n for n in entiers if n in connus), None)
-        meilleur = entier or max((n for n in parts if n in connus),
-                                 key=lambda n: connus[n][1], default=None)
-        if meilleur:
-            trouves[commandant] = connus[meilleur][0]
-    return trouves
+    """), {"noms": sorted({nom for liste in noms.values() for nom in liste})})}
+    trouves = {commandant: next((connus[nom] for nom in liste if nom in connus), None)
+               for commandant, liste in noms.items()}
+    return {commandant: nom for commandant, nom in trouves.items() if nom}
 
 
 def taux_par_commandant(session, commandants: Iterable[str],

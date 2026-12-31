@@ -29,7 +29,7 @@ from .nouveautes import (
     nouveautes_des_decks,
     taux_par_commandant,
 )
-from .recommandations import Referentiel, choisir_reference, meneurs, referentiel
+from .recommandations import Referentiel, choisir_reference, meneurs, parties, referentiel
 from .roles_deck import Carte, is_basic_land
 
 # Part minimale des decks d'un commandant, en %, pour annoncer une carte libre
@@ -145,6 +145,18 @@ def meilleurs_decks(couples: Iterable[tuple[dict, str, float]], noms: dict[str, 
         "commander": reperes[deck["deck_id"]].commandant,
     } for cle, (deck, part) in meilleurs.items()]
     return sorted(lignes, key=lambda c: (-c["inclusion_rate"], c["card_name"]))
+
+
+def compare_au_repere(ligne: dict, reperes: Mapping[str, Repere]) -> bool:
+    """Le taux de cette nouveauté est celui des decks auxquels son deck se compare.
+
+    Il se lit sous le commandant déclaré. Quand la liste contient son
+    partenaire, le deck se compare pourtant à ceux de la paire : « jouée dans
+    50 % des decks » tenait alors à deux decks, et la page du deck disait autre
+    chose.
+    """
+    repere = reperes.get(ligne["deck_id"])
+    return repere is not None and parties(repere.commandant) == parties(ligne["commander"])
 
 
 def une_par_carte(lignes: Iterable[dict]) -> list[dict]:
@@ -269,11 +281,11 @@ def actions(session, user_id: int) -> dict:
         "upgrades": ameliorations(a_ajouter, libres, noms),
         "news": {
             # Une carte jouée par deux commandants compte deux fois, comme sur la
-            # page des achats, mais n'occupe ici qu'une vignette. Celle-ci annonce
-            # un taux : sans repère, il viendrait d'un ou deux decks.
+            # page des achats, mais n'occupe ici qu'une vignette, et seulement si
+            # le taux qu'elle annonce tient à assez de decks.
             "count": len(nouveautes),
             "cards": une_par_carte(ligne for ligne in nouveautes
-                                   if ligne["deck_id"] in compte.reperes)[:VIGNETTES],
+                                   if compare_au_repere(ligne, compte.reperes))[:VIGNETTES],
             "href": "/collection/buylist?vue=nouveautes"},
         "unused": {
             "count": len(inutilisees),
@@ -328,7 +340,8 @@ def achats(user_id: int) -> dict:
                                for carte in cartes), 2),
         "unpriced": sum(carte["card_name"] not in prix for carte in cartes),
         # La page s'arrête aux plus jouées : le dire évite de croire la liste complète.
-        "total": liste["total"],
+        # Une carte ajoutée à la main ne manque à aucun deck, elle ne s'y compte pas.
+        "total": liste["total"] - sum(carte["pinned"] for carte in cartes),
         "capped": liste["total"] > len(cartes),
         "href": "/collection/buylist",
     }

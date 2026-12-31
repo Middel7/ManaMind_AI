@@ -21,6 +21,7 @@ from manamind.db.engine import SessionLocal
 from manamind.deck_bracket import BRACKET_NAMES, deck_brackets
 
 from ._shared import _json_response
+from .collection_v2 import OUVRABLE_SQL
 from .decks_v2 import _ART_SQL, _LEAD_SQL
 
 router = APIRouter()
@@ -155,12 +156,18 @@ def _recent_decks(session, user_id: int) -> list:
     toutes la même. L'identifiant de ses cartes, lui, croît avec le temps, et le
     plus grand est celui de la dernière ajoutée. Un deck sans carte vient d'être
     créé : il passe devant.
+
+    Un deck est prêt à s'analyser (`ready`) quand il a un commandant et d'autres
+    cartes que lui. `ready_decks` les compte tous, récents ou non.
     """
     return session.execute(text(f"""
         WITH recents AS (
             SELECT d.deck_id, d.user_id, d.name, d.commander,
                    COALESCE(d.fetched_at, d.created_at) AS updated_at,
                    COALESCE(c.cards, 0) AS card_count,
+                   LOWER(TRIM(COALESCE(d.commander, ''))) NOT IN ('', 'unknown')
+                       AND COALESCE(c.cards, 0) > CARDINALITY(STRING_TO_ARRAY(d.commander, ' & '))
+                       AS ready,
                    COALESCE(d.deck_id = p.last_deck_id, FALSE) AS last_used,
                    ROW_NUMBER() OVER (
                        ORDER BY COALESCE(d.deck_id = p.last_deck_id, FALSE) DESC,
@@ -175,6 +182,7 @@ def _recent_decks(session, user_id: int) -> list:
             WHERE d.user_id = :uid
         )
         SELECT d.deck_id, d.name, d.commander, d.updated_at, d.card_count, d.last_used,
+               d.ready, (SELECT count(*) FROM recents WHERE ready) AS ready_decks,
                lead.name AS lead_commander, art.scryfall_id
         FROM recents d
         {_LEAD_SQL}
@@ -184,6 +192,20 @@ def _recent_decks(session, user_id: int) -> list:
         WHERE d.position <= :limit
         ORDER BY d.position
     """), {"uid": user_id, "limit": RECENT_DECKS}).fetchall()
+
+
+def _opened_sets(session, user_id: int) -> int:
+    """Les extensions que l'utilisateur a ouvertes, telles que leur page les compte.
+
+    D'anciennes saisies ont laissé des codes sans extension (KMH, DKT…), que
+    cette page ne peut ni montrer ni décocher.
+    """
+    return session.scalar(text(f"""
+        SELECT count(*) FROM user_opened_sets o
+        WHERE o.user_id = :uid AND EXISTS (
+            SELECT 1 FROM scryfall_mtg_sets s
+            WHERE LOWER(s.code) = LOWER(o.set_code) AND {OUVRABLE_SQL})
+    """), {"uid": user_id}) or 0
 
 
 @router.get("/api/dashboard")
@@ -200,11 +222,7 @@ def api_dashboard(request: Request) -> Response:
         ), {"uid": user["id"]}).all()
         brackets = deck_brackets(session, user["id"], deck_ids)
 
-        # Lu ici plutôt que dans store.stats : ce compte ne sert qu'au parcours
-        # d'installation, et la table tient dans un index.
-        opened_sets = session.scalar(text(
-            "SELECT count(*) FROM user_opened_sets WHERE user_id = :uid"
-        ), {"uid": user["id"]}) or 0
+        opened_sets = _opened_sets(session, user["id"])
 
     # Les chiffres sont gardés une minute, et l'import d'un deck ne les périme
     # pas : on revenait à l'accueil pour y lire qu'il restait à en importer un.
@@ -237,6 +255,7 @@ def api_dashboard(request: Request) -> Response:
             "stale": freshness_days is not None and freshness_days >= STALE_AFTER_DAYS,
             "threshold": STALE_AFTER_DAYS,
         },
+        "ready_decks": decks[0].ready_decks if decks else 0,
         "decks": [
             {
                 "deck_id": d.deck_id,
@@ -248,6 +267,7 @@ def api_dashboard(request: Request) -> Response:
                 "bracket": brackets[d.deck_id],
                 "updated_at": d.updated_at.isoformat() if d.updated_at else None,
                 "last": d.last_used,
+                "ready": d.ready,
             }
             for d in decks
         ],

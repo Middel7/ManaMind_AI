@@ -808,25 +808,23 @@ def api_card_printings(
 
 # ── Extensions (ecran ouverture de boosters) ─────────────────────────────────
 
+# Ce que l'écran peut montrer d'une extension `s`. Liste noire plutôt que
+# blanche : les coffrets et les decks préconstruits y ont leur place, seul ce
+# qui ne s'ouvre pas est écarté (jetons, promos, objets de collection, minijeux).
+OUVRABLE_SQL = """s.set_type NOT IN ('token', 'promo', 'memorabilia', 'minigame')
+              AND s.card_count > 0 AND s.released_at IS NOT NULL"""
+
+
 @router.get("/api/v2/sets")
 def api_sets(
     request: Request,
     search: str = Query(""),
     limit: int = Query(60, ge=1, le=1000),
 ) -> Response:
-    """Extensions ouvrables, les plus recentes d'abord.
-
-    Liste noire plutot que blanche : l'ecran de selection doit montrer toutes
-    les extensions, y compris les coffrets et decks preconstruits. Seul ce qui
-    ne s'ouvre pas est ecarte (jetons, promos, memorabilia, minijeux).
-    """
+    """Extensions ouvrables, les plus recentes d'abord."""
     _user(request)
     params: dict = {"limit": limit}
-    where = [
-        "s.set_type NOT IN ('token', 'promo', 'memorabilia', 'minigame')",
-        "s.card_count > 0",
-        "s.released_at IS NOT NULL",
-    ]
+    where = [OUVRABLE_SQL]
     if search:
         where.append("(s.name ILIKE :q OR s.code ILIKE :q)")
         params["q"] = f"%{search}%"

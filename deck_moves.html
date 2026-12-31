@@ -103,8 +103,8 @@
     if (!moves.length && stats.dismissed) {
       results.innerHTML = MM.empty({
         icon: 'check', title: 'Aucun autre déplacement à proposer',
-        text: `Vous avez écarté ${fmt.plural(stats.dismissed, 'proposition')}. L’onglet « Écartées » `
-          + 'permet de revenir sur un refus.' });
+        text: 'Vous avez écarté ceux qui restaient. L’onglet « Écartées » permet de '
+          + 'revenir sur un refus.' });
       return;
     }
     if (!moves.length) {

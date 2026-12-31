@@ -6,6 +6,7 @@ Python ; le catalogue et les statistiques sont remplacés par un jeu d'essai.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -254,6 +255,18 @@ def test_une_paire_se_reconnait_dans_la_liste_du_deck(compte):
     assert [deck["name"] for deck in compte.actions()["upgrades"]["decks"]] == ["Tana"]
 
 
+def test_une_nouveaute_n_annonce_que_le_taux_des_decks_compares(compte):
+    seule = {"deck_id": "seule", "name": "Tana", "commander": "Tana, the Bloodsower"}
+    compte.deck(seule, "Tymna the Weaver")
+    compte.recentes = {"alpha": ("Alpha", set())}
+    compte.taux = {seule["commander"]: [("Alpha", 50.0)],
+                   "Tana, the Bloodsower & Tymna the Weaver": [("Alpha", 8.0)]}
+    compte.publics = {seule["commander"]: 2}
+    # La page du deck le compare à la paire : « 50 % » y tiendrait à deux decks.
+    nouveautes = compte.actions()["news"]
+    assert (nouveautes["count"], nouveautes["cards"]) == (1, [])
+
+
 def test_une_carte_inutilisee_deja_proposee_ne_se_montre_pas_deux_fois(compte):
     compte.possede("Sol Ring", "Bastion Protector")
     compte.deck(EZURI)
@@ -337,6 +350,22 @@ def test_une_carte_supposee_se_verifie_tant_qu_elle_n_est_pas_enregistree(compte
         {"deck_id": "ezuri", "name": "Elfes", "count": 1, "href": "/decks/ezuri"}]
 
 
+# ── Achats ───────────────────────────────────────────────────────────────────
+
+def test_une_carte_ajoutee_a_la_main_ne_manque_a_aucun_deck(monkeypatch):
+    cartes = [{"card_name": nom, "to_buy": 2, "pinned": nom == "Island"}
+              for nom in ("Island", "Sol Ring", "Brainstorm")]
+    monkeypatch.setattr(accueil, "compute_buylist",
+                        lambda _user_id: {"total": 41, "cards": cartes})
+    monkeypatch.setattr(accueil, "SessionLocal", nullcontext)
+    monkeypatch.setattr(accueil, "_prix", lambda _session, _noms: {"Sol Ring": 1.5})
+    resume = accueil.achats(1)
+    # « Les 2 plus jouées des 40 cartes qui manquent à vos decks », dit la page.
+    assert (resume["total"], resume["capped"]) == (40, True)
+    assert (resume["cards"], resume["copies"], resume["total_eur"], resume["unpriced"]) == (
+        3, 6, 3.0, 2)
+
+
 # ── Installation ─────────────────────────────────────────────────────────────
 
 def _progression(**valeurs):
@@ -358,6 +387,23 @@ def test_un_deck_et_une_collection_suffisent_a_finir_l_installation():
 
 def test_les_etapes_facultatives_ne_font_pas_avancer_l_installation():
     assert _progression(opened_sets=4)["done"] == 0
+
+
+def test_les_extensions_ouvertes_se_comptent_comme_sur_leur_page():
+    engine = create_engine("sqlite://", poolclass=StaticPool)
+    with sessionmaker(bind=engine)() as session:
+        for sql in (
+            "CREATE TABLE user_opened_sets (user_id INT, set_code TEXT)",
+            "CREATE TABLE scryfall_mtg_sets (code TEXT, set_type TEXT, card_count INT,"
+            " released_at TEXT)",
+            "INSERT INTO scryfall_mtg_sets VALUES ('khm', 'expansion', 405, '2021-02-05'),"
+            " ('tkhm', 'token', 24, '2021-02-05'), ('abc', 'expansion', 0, '2027-01-01')",
+            # KMH n'existe pas, un jeton ne s'ouvre pas, ABC n'a encore aucune carte.
+            "INSERT INTO user_opened_sets VALUES (1, 'KHM'), (1, 'KMH'), (1, 'TKHM'),"
+            " (1, 'ABC'), (2, 'KHM')",
+        ):
+            session.execute(text(sql))
+        assert [dashboard._opened_sets(session, uid) for uid in (1, 2, 3)] == [1, 1, 0]
 
 
 def test_chaque_etape_faite_dit_combien_au_bon_nombre():

@@ -222,13 +222,11 @@
   const deckUrl = (deck) => `/decks/${encodeURIComponent(deck.deck_id)}`;
   const improveUrl = (deck, rest = '') => `/analyse?deck=${encodeURIComponent(deck.deck_id)}${rest}`;
 
-  /** Le deck par lequel commencer : il lui faut un commandant et des cartes. */
-  const readyDeck = (decks) => decks.find((deck) => !MM.commanderMissing(deck) && deck.card_count > 1);
-
   /** L'action du moment : la premiere qui a de quoi se faire. */
-  function headline({ stats, decks, collection_known }, actions) {
+  function headline({ stats, decks, ready_decks: able, collection_known }, actions) {
     const count = stats.decks;
-    const ready = readyDeck(decks);
+    // Le deck par lequel commencer : il a un commandant, et d'autres cartes que lui.
+    const ready = decks.find((deck) => deck.ready);
     const importDeck = { label: 'Importer un deck', href: '/collection/import?type=deck' };
 
     if (!count && !collection_known) return {
@@ -244,15 +242,13 @@
         links: [importDeck, { label: 'Explorer les commandants', href: '/collection/commandants' }] };
     }
 
-    const { upgrades, news, unused, thresholds, checks = [] } = actions || {};
+    const { upgrades, news, unused, thresholds } = actions || {};
     if (!collection_known && ready) {
-      // Un deck sans commandant ne se compare a aucun autre.
-      const lost = checks.find((point) => point.key === 'no_commander');
-      const able = count - (lost ? lost.count : 0);
+      const all = able === count;
       return {
         title: able > 1
-          ? `${lost ? `${int(able)} de vos` : `Vos ${int(able)}`} decks sont prêts à être analysés.`
-          : `${lost ? 'Un de vos decks' : 'Votre deck'} est prêt à être analysé.`,
+          ? `${all ? `Vos ${int(able)}` : `${int(able)} de vos`} decks sont prêts à être analysés.`
+          : `${all ? 'Votre deck' : 'Un de vos decks'} est prêt à être analysé.`,
         text: `Comparez-${able > 1 ? 'les' : 'le'} à ceux des autres joueurs. Avec votre collection, `
           + 'vous saurez aussi quelles cartes vous avez déjà.',
         links: [{ label: `Analyser ${shortName(ready.commander)}`, href: improveUrl(ready) },
