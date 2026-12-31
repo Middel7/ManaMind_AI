@@ -95,8 +95,9 @@
     if (stats.decks_analyzed < 2) {
       results.innerHTML = MM.empty({
         icon: 'decks', title: 'Il faut au moins deux decks',
-        text: 'Cet outil compare vos decks entre eux. Ajoutez-en un second, avec son commandant, '
-          + 'pour voir quelles cartes y seraient mieux employées.',
+        text: 'Cet outil compare vos decks entre eux, d’après les decks publics de leurs '
+          + 'commandants. Ajoutez-en un second, avec son commandant, pour voir quelles cartes y '
+          + 'seraient mieux employées.',
         action: { href: '/collection/import?type=deck', label: 'Importer un deck' } });
       return;
     }

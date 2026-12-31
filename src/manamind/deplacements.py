@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 from .card_commander_matcher import referentiel
 from .commanders import commander_spellings, is_commander, split_commanders
+from .diagnostic_deck import DECKS_MIN
 from .disponibilite import cle
 
 # Réimpressions de collection et rééditions d'avant les raretés modernes : une
@@ -62,11 +63,14 @@ def meilleurs_deplacements(decks: Iterable[Deck], taux: dict[str, dict[str, dict
     meilleurs: dict[str, dict] = {}
     comparees = 0
 
+    meneurs = {deck.deck_id: {cle(nom) for nom in split_commanders(deck.commander)} for deck in decks}
+
+    def mene(deck: Deck, carte: str, nom: str) -> bool:
+        return carte in meneurs[deck.deck_id] or is_commander(deck.commander, nom)
+
     for origine in decks:
-        commandants = {cle(nom) for nom in split_commanders(origine.commander)}
         for carte, nom in origine.cartes.items():
-            if (carte not in deplacables or carte in commandants
-                    or is_commander(origine.commander, nom)):
+            if carte not in deplacables or mene(origine, carte, nom):
                 continue
             ici = taux.get(origine.commander, {}).get(carte)
             if ici is None:
@@ -80,7 +84,8 @@ def meilleurs_deplacements(decks: Iterable[Deck], taux: dict[str, dict[str, dict
                 la_bas = taux.get(arrivee.commander, {}).get(carte)
                 if la_bas is None or la_bas["inclusion_rate"] <= ici["inclusion_rate"]:
                     continue
-                if choix is None or la_bas["inclusion_rate"] > choix[1]["inclusion_rate"]:
+                if (choix is None or la_bas["inclusion_rate"] > choix[1]["inclusion_rate"]) \
+                        and not mene(arrivee, carte, nom):
                     choix = (arrivee, la_bas)
             if choix is None:
                 continue
@@ -122,17 +127,22 @@ def _decks(session, user_id: int) -> list[Deck]:
              """), {"uid": user_id})}
     # Les cartes d'un deck supprimé portent encore son identifiant : elles
     # n'ont plus de deck où être rangées.
+    corrections = referentiel().corrections
     for r in session.execute(text("""
         SELECT deck_id, card_name FROM user_deck_cards WHERE user_id = :uid
     """), {"uid": user_id}):
         if r.deck_id in decks:
-            decks[r.deck_id].cartes[cle(r.card_name)] = r.card_name
+            decks[r.deck_id].cartes[cle(corrections.get(r.card_name, r.card_name))] = r.card_name
     return list(decks.values())
 
 
 def _taux(session, commandants: Iterable[str]) -> dict[str, dict[str, dict]]:
     """Les statistiques de chaque commandant. Une paire absente se lit sous celui
-    des deux noms qui compte le plus de decks."""
+    des deux noms qui compte le plus de decks.
+
+    Sous DECKS_MIN decks publics, il n'y en a pas, comme dans « Améliorer » : une
+    carte s'annonçait à « +99 points » d'après un seul deck.
+    """
     from sqlalchemy import text
     noms = {c: commander_spellings(c) for c in set(commandants) if c}
     corrections = referentiel().corrections
@@ -153,8 +163,9 @@ def _taux(session, commandants: Iterable[str]) -> dict[str, dict[str, dict]]:
     def decks_connus(nom: str) -> int:
         lignes = par_nom.get(nom)
         return (next(iter(lignes.values()))["total_decks"] or 0) if lignes else -1
-    return {c: par_nom.get(max(liste, key=decks_connus, default=""), {})
-            for c, liste in noms.items()}
+    meilleurs = {c: max(liste, key=decks_connus, default="") for c, liste in noms.items()}
+    return {c: par_nom[nom] if decks_connus(nom) >= DECKS_MIN else {}
+            for c, nom in meilleurs.items()}
 
 
 def _deplacables(session, cles: Iterable[str]) -> set[str]:

@@ -44,6 +44,13 @@ def test_les_commandants_ne_se_deplacent_pas():
     assert meilleurs_deplacements(decks, taux, {"omega"}) == ([], 0, 0)
 
 
+def test_une_carte_ne_rejoint_pas_le_deck_qu_elle_commande():
+    """La liste de ce deck a oublié son propre commandant."""
+    decks = [_deck("a", "Alpha", "omega"), _deck("b", "Omega", "autre")]
+    taux = {"Alpha": _taux(omega=40), "Omega": _taux(omega=100)}
+    assert meilleurs_deplacements(decks, taux, {"omega"})[0] == []
+
+
 def test_un_deplacement_ecarte_ne_revient_pas_sous_une_autre_destination():
     decks = [_deck("a", "Alpha", "epee"), _deck("b", "Beta", "autre"), _deck("c", "Gamma", "autre")]
     taux = {"Alpha": _taux(epee=5), "Beta": _taux(epee=30), "Gamma": _taux(epee=60)}
@@ -73,9 +80,9 @@ def statistiques(monkeypatch):
     monkeypatch.setattr(deplacements, "referentiel", lambda: SimpleNamespace(
         corrections={"Knights'Charge": "Knights' Charge"}))
 
-    def lire(commandant, *lignes):
+    def lire(commandant, *lignes, publics=500):
         rendues = [SimpleNamespace(commander=nom, card_name=carte, inclusion_rate=taux,
-                                   decks_with_card=1, total_decks=500)
+                                   decks_with_card=1, total_decks=publics)
                    for nom, carte, taux in lignes]
         session = SimpleNamespace(execute=lambda _sql, valeurs: [
             ligne for ligne in rendues if ligne.commander in valeurs["noms"]])
@@ -92,6 +99,30 @@ def test_une_carte_citee_sous_deux_ecritures_garde_le_taux_de_la_plus_jouee(stat
 
 def test_une_carte_que_les_statistiques_ecrivent_mal_se_compare_quand_meme(statistiques):
     assert statistiques("Alpha", ("Alpha", "Knights'Charge", 77.0)) == {"knights' charge": 77.0}
+
+
+def test_sous_cinq_decks_publics_un_commandant_ne_se_compare_pas(statistiques):
+    """« +99 points » tenait à un seul deck, là où « Améliorer » refuse de comparer."""
+    assert statistiques("Alpha", ("Alpha", "Fell the Mighty", 100.0), publics=4) == {}
+    assert statistiques("Alpha", ("Alpha", "Fell the Mighty", 100.0), publics=5) == {
+        "fell the mighty": 100.0}
+
+
+def test_un_nom_mal_ecrit_dans_un_deck_y_designe_la_meme_carte(monkeypatch):
+    """Elle se proposait à un deck qui l'avait déjà ; celui de départ garde son écriture."""
+    monkeypatch.setattr(deplacements, "referentiel", lambda: SimpleNamespace(
+        corrections={"Knights'Charge": "Knights' Charge"}))
+    listes = [SimpleNamespace(deck_id="a", card_name="Knights' Charge"),
+              SimpleNamespace(deck_id="b", card_name="Knights'Charge")]
+    lignes = [SimpleNamespace(deck_id="a", name="a", commander="Alpha"),
+              SimpleNamespace(deck_id="b", name="b", commander="Beta")]
+    session = SimpleNamespace(execute=lambda sql, _valeurs:
+                              lignes if "user_moxfield_decks" in str(sql) else listes)
+    decks, carte = deplacements._decks(session, 1), cle("Knights' Charge")
+    assert [deck.cartes for deck in decks] == [
+        {carte: "Knights' Charge"}, {carte: "Knights'Charge"}]
+    taux = {"Alpha": {carte: {"inclusion_rate": 5.0}}, "Beta": {carte: {"inclusion_rate": 60.0}}}
+    assert meilleurs_deplacements(decks, taux, {carte})[0] == []
 
 
 def test_une_seule_carte_prise_pour_une_paire_a_ses_statistiques(statistiques):
