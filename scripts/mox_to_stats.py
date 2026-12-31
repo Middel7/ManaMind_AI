@@ -200,6 +200,13 @@ def recompute_global_stats(session: object) -> int:
 
 # ── Point d'entrée ────────────────────────────────────────────────────────────
 
+def _commanders(session, table: str) -> list[str]:
+    """Les commandants qu'une table connaît à cet instant."""
+    return [row[0] for row in session.execute(text(
+        f"SELECT DISTINCT commander FROM {table} WHERE commander IS NOT NULL ORDER BY commander"
+    )).fetchall()]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="mox_* → deck_stat_commander + deck_stat_global")
     parser.add_argument("--db", default=os.environ.get("DATABASE_URL"),
@@ -220,13 +227,9 @@ def main() -> None:
             log.info("deck_stat_global : %d cartes distinctes.", n)
             return
 
-        if args.commander:
-            commanders = [args.commander]
-        else:
-            rows = session.execute(
-                text("SELECT DISTINCT commander FROM deck_cards WHERE commander IS NOT NULL ORDER BY commander")
-            ).fetchall()
-            commanders = [r[0] for r in rows]
+        commanders = [args.commander] if args.commander else _commanders(session, "deck_cards")
+        if not commanders:
+            sys.exit("deck_cards est vide : rien à calculer, les statistiques restent en place.")
 
         log.info("%d commandant(s) à projeter.", len(commanders))
 
@@ -253,10 +256,16 @@ def main() -> None:
             # non avec un TRUNCATE avant de commencer : le site lit ces tables
             # pendant les vingt minutes du calcul, et gardait en mémoire un
             # référentiel à moitié rempli.
-            for table in ("deck_stat_commander", "deck_stat_commander_curve"):
+            tables = ("deck_stat_commander", "deck_stat_commander_curve")
+            counted = {name for table in tables for name in _commanders(session, table)}
+            # Les decks se relisent après les statistiques : un commandant collecté
+            # pendant le calcul a ses decks en base avant elles, et ne passe pas
+            # pour disparu.
+            gone = sorted(counted.difference(_commanders(session, "deck_cards")))
+            for table in tables:
                 session.execute(
-                    text(f"DELETE FROM {table} WHERE commander <> ALL(CAST(:noms AS text[]))"),
-                    {"noms": commanders})
+                    text(f"DELETE FROM {table} WHERE commander = ANY(CAST(:noms AS text[]))"),
+                    {"noms": gone})
             session.commit()
             n = recompute_global_stats(session)
             log.info("deck_stat_global : %d cartes distinctes.", n)
