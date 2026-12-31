@@ -382,15 +382,16 @@ button.nav__item { width: 100%; }
   display: flex;
   gap: var(--sp-1);
   max-width: 100%;
-  overflow-x: auto;
+  overflow: auto hidden;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
-  border-bottom: 1px solid var(--line);
+  /* La ligne passe sous le soulignement sans prendre de place : en bordure, elle
+     faisait deborder les onglets d'un pixel, et la rangee arretait la molette. */
+  box-shadow: inset 0 -1px 0 var(--line);
 }
 .subnav::-webkit-scrollbar { display: none; }
 .subnav__item {
   padding: var(--sp-2) var(--sp-3) var(--sp-3);
-  margin-bottom: -1px;   /* le soulignement recouvre la ligne de la rangee */
   border-bottom: 2px solid transparent;
   font-size: var(--text-sm);
   font-weight: 500;
@@ -408,6 +409,11 @@ button.nav__item { width: 100%; }
 /* Le contenu garde l'air qui l'en separait du haut de page ; la rangee s'y
    loge sans le doubler. */
 .content > .subnav { margin-top: calc(-1 * var(--sp-4)); margin-bottom: calc(-1 * var(--sp-2)); }
+/* Entre le tiroir et le grand ecran, la rangee arrive jusqu'au reglage du zoom,
+   fixe dans le coin : il couvrait le dernier onglet. Elle passe dessous. */
+@media (min-width: 861px) and (max-width: 1080px) {
+  .content > .subnav { margin-top: var(--sp-3); }
+}
 
 /* Invisible tant qu'on ne tabule pas : il evite de traverser le menu. */
 .skip-link {
@@ -972,14 +978,13 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
    a la ligne, ou l'on ne saurait plus lequel est actif. */
 .view-tabs {
   display: flex; gap: var(--sp-1);
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto; scrollbar-width: none;
+  box-shadow: inset 0 -1px 0 var(--line);   /* et non une bordure : voir .subnav */
+  overflow: auto hidden; scrollbar-width: none;
 }
 .view-tabs::-webkit-scrollbar { display: none; }
 .view-tab {
   display: inline-flex; align-items: center; gap: var(--sp-2);
   padding: var(--sp-3) var(--sp-4);
-  margin-bottom: -1px;   /* le soulignement recouvre la ligne de la rangee */
   background: none; border: 0;
   border-bottom: 2px solid transparent;
   font: inherit; font-size: var(--text-base); font-weight: 600;
@@ -1137,8 +1142,11 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .deep-modal__missing { grid-column: 5 / 8; }
 
 /* Sous 1080 px, six cartes par rangee ecraseraient les vignettes : les
-   listes s'empilent, chacune dans sa grille de trois. */
-.deep-modal .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+   listes s'empilent, chacune dans sa grille de trois. Au-dessus, une liste seule
+   garde la grille commune, sans quoi trois cartes occupaient toute la fenetre. */
+@media (max-width: 1080px) {
+  .deep-modal .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 /* Au telephone, trois cartes par rangee ne laissaient plus lire le nom. */
 @media (max-width: 720px) {
   .deep-modal .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1212,6 +1220,22 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   color: var(--text-2);
 }
 
+/* Pastilles posees au bas de l'illustration : en haut, elles couvraient le nom
+   imprime sur la carte. Leur fond est opaque — un lavis translucide laissait
+   passer l'image, et le mot se perdait sur une illustration claire. */
+.mtg-card__badges {
+  position: absolute;
+  bottom: 6px; left: 6px; right: 6px;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: var(--sp-1);
+  pointer-events: none;
+}
+.mtg-card__badges .badge {
+  background: var(--overlay); pointer-events: auto;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+
 .mtg-card__foot {
   /* Les details de la vignette suivent sa largeur, pas celle de l'ecran : le
      zoom des cartes la fait varier du simple au quadruple sur un meme ecran. */
@@ -1269,6 +1293,8 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   font-variant-numeric: tabular-nums;
 }
 .mtg-card__price.dim { color: var(--text-3); }
+
+.mtg-card__status { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); }
 
 .mtg-card__reason {
   display: flex;
@@ -1421,6 +1447,9 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   position: absolute;
   min-width: 220px;
   max-width: min(320px, calc(100vw - 16px));
+  /* Sur un telephone couche, le menu d'un deck depasse la hauteur de l'ecran. */
+  max-height: calc(100dvh - 2 * var(--sp-2));
+  overflow-y: auto;
   padding: var(--sp-1);
   border-radius: var(--r-lg);
   border: 1px solid var(--line-strong);
@@ -2682,6 +2711,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   /* Le nom s'appuie sur 28 px sans decaler ce qui l'entoure. */
   .mtg-card__name { padding-block: 5px; margin-block: -5px; }
   .subnav__item { min-height: var(--tap); }
+  .menu__item { min-height: var(--tap); }
   .mtg-card__why { position: relative; min-height: 32px; }
   .mtg-card__why::after { content: ""; position: absolute; inset: -6px 0; }
 
@@ -2727,6 +2757,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   /* ── Lignes cliquables ────────────────────────────────────────────────── */
 
   .row { min-height: var(--tap); }
+  .deep-row { min-height: var(--tap); }
 
   /* Deux des chiffres du bandeau d'accueil menent a la collection filtree. Ils
      se donnent la meme hauteur que les autres pour que la ligne reste droite —

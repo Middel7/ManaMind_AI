@@ -85,6 +85,16 @@ def test_aucun_fichier_statique_manquant():
     assert absents == {}
 
 
+def test_chaque_zone_de_la_vignette_a_son_style():
+    """Leur classe est composée (`mtg-card__${zone}`) : une recherche du nom ne la
+    trouve pas, et leur style, pris pour un reste, a déjà été retiré une fois."""
+    socle = (ROOT / "static/js/mm.js").read_text(encoding="utf-8")
+    styles = (ROOT / "static/css/app.css").read_text(encoding="utf-8")
+    zones = set(re.findall(r"\$\{part\('(\w+)'", socle))
+    assert "badges" in zones
+    assert [zone for zone in sorted(zones) if f".mtg-card__{zone} " not in styles] == []
+
+
 def test_chaque_appel_a_une_route(client):
     """Verbe compris : une route qui change de méthode casse la page sans bruit."""
     import server
