@@ -131,8 +131,7 @@ def test_la_meme_liste_sous_une_autre_cle_demande_confirmation(compte):
     doublon = compte.confirmer(*reversed(LISTE), destinations=["collection"], import_key=AUTRE_CLE)
     assert doublon.status_code == 200
     assert doublon.json() == {"ok": False, "duplicate": {
-        "minutes": 0, "deck": None, "partial": False,
-        "collection": {"lines": 3, "copies": 32, "unknown_edition": 1}}}
+        "minutes": 0, "deck": None, "collection": {"copies": 32}}}
     assert compte.compte() == ecrit
 
     assume = compte.confirmer(*LISTE, destinations=["collection"], import_key=AUTRE_CLE,
@@ -148,22 +147,35 @@ def test_une_liste_corrigee_puis_redeposee_se_reconnait(compte):
     seconde = [*LISTE, _ligne("Contresort mal écrit", etat="unresolved"),
                _ligne("Duress", zone="sideboard")]
     corps |= {"import_key": AUTRE_CLE, "fingerprint": deposee}
-    assert compte.confirmer(*seconde, **corps).json()["duplicate"]["collection"]["lines"] == 4
+    assert compte.confirmer(*seconde, **corps).json()["duplicate"]["collection"]["copies"] == 33
     # Sa réserve, laissée de côté la première fois, n'est pas un doublon.
     assert compte.confirmer(*seconde, zones=["sideboard"], **corps).json()["ok"] is True
 
 
-@pytest.mark.parametrize("avant, apres, partiel", [
-    (["mainboard"], ["mainboard", "sideboard"], False),
-    (["mainboard", "sideboard"], ["mainboard"], True),
+DECK, RESERVE = "mainboard", "sideboard"
+
+
+@pytest.mark.parametrize("imports, demande, en_double", [
+    ([[DECK]], [DECK, RESERVE], 31),
+    ([[DECK, RESERVE]], [DECK], 31),
+    ([[DECK], [RESERVE]], [DECK, RESERVE], 33),
 ])
-def test_une_partie_deja_importee_se_signale(compte, avant, apres, partiel):
+def test_une_partie_deja_importee_se_signale(compte, imports, demande, en_double):
     """Le deck seul, puis le deck et sa réserve : le deck entrait deux fois sans question."""
-    liste = [*LISTE, _ligne("Duress", zone="sideboard")]
+    liste = [*LISTE, _ligne("Duress", 2, zone=RESERVE)]
     corps = {"destinations": ["collection"], "fingerprint": "0123456789abcdef" * 4}
-    compte.confirmer(*liste, zones=avant, **corps)
-    reponse = compte.confirmer(*liste, zones=apres, import_key=AUTRE_CLE, **corps).json()
-    assert reponse["duplicate"]["partial"] is partiel
+    for numero, zones in enumerate(imports):
+        assert compte.confirmer(*liste, zones=zones, import_key=f"{CLE}-{numero}", **corps).json()["ok"]
+    reponse = compte.confirmer(*liste, zones=demande, import_key=AUTRE_CLE, **corps).json()
+    assert reponse["duplicate"] == {"minutes": 0, "deck": None, "collection": {"copies": en_double}}
+
+
+def test_un_deck_puis_une_collection_se_signalent_ensemble(compte):
+    deck = compte.confirmer(*LISTE, destinations=["deck"]).json()["deck"]
+    compte.confirmer(*LISTE, destinations=["collection"], import_key=AUTRE_CLE)
+    doublon = compte.confirmer(*LISTE, destinations=["deck", "collection"],
+                               import_key="cle-de-la-liste-0003").json()["duplicate"]
+    assert (doublon["deck"], doublon["collection"]) == (deck, {"copies": 32})
 
 
 def test_une_liste_lue_porte_son_empreinte_quel_que_soit_l_ordre(compte):

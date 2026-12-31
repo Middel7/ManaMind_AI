@@ -247,10 +247,13 @@ def _write(session: Session, user_id: int, kept: list[CanonicalEntry],
         collection = {"lines": written.lines, "copies": written.copies,
                       "unknown_edition": len(written.unknown_editions)}
     import_store.refresh_statistics(session)
+    zones: dict[str, int] = {}
+    for entry in kept:
+        zones[entry.zone.value] = zones.get(entry.zone.value, 0) + entry.quantity
     return {
         "destination": destinations[0],
         "destinations": destinations,
-        "zones": sorted({entry.zone.value for entry in kept}),
+        "zones": zones,
         "imported": (deck["cards"] if deck else 0) + (collection["lines"] if collection else 0),
         "skipped": len(lost),
         "errors": errors,

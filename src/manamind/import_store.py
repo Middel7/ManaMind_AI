@@ -40,7 +40,8 @@ def import_once(user_id: int, key: str | None, fingerprint: str, destinations: I
     """Exécute `work` dans une seule transaction, et une seule fois par clé.
 
     `work` rend ce qu'il a écrit : `{"deck": {…} | None, "collection": {…} | None,
-    "zones": […], …}`. Un essai de plus rend le même résultat avec `already_imported`.
+    "zones": {partie: exemplaires}, …}`. Un essai de plus rend le même résultat avec
+    `already_imported`.
     Si l'une de ces parties de la même liste vient d'être importée vers l'une de ces
     destinations, rien n'est écrit et la réponse est `{"duplicate": …}`, sauf
     `allow_duplicate`.
@@ -120,29 +121,33 @@ def _recent_twin(session: Session, user_id: int, fingerprint: str,
 
     La même liste importée comme deck, puis comme collection, n'est pas un
     doublon ; ni sa réserve après son deck principal, ni celle dont le deck a été
-    supprimé depuis. `partial` : seule une partie de ce qui a été écrit le serait
-    de nouveau.
+    supprimé depuis. Les exemplaires annoncés sont ceux qui entreraient une seconde
+    fois, qu'un import les ait écrits ou plusieurs.
     """
     rows = session.execute(text("""
         SELECT result, created_at FROM user_import_receipts
         WHERE user_id = :uid AND fingerprint = :fingerprint ORDER BY created_at DESC
     """), {"uid": user_id, "fingerprint": fingerprint}).fetchall()
+    latest, deck, copies = None, None, {}
     for row in rows:
         age = datetime.now(timezone.utc) - _aware(row.created_at)
         if age > _RECENT:
             break
         result = json.loads(row.result)
-        written = set(result["zones"])
-        if written.isdisjoint(zones):
+        again = {zone: count for zone, count in result["zones"].items() if zone in zones}
+        if not again:
             continue
-        deck = result.get("deck") if "deck" in destinations else None
-        if deck and not _deck_exists(session, user_id, deck["deck_id"]):
-            deck = None
-        collection = result.get("collection") if "collection" in destinations else None
-        if deck or collection:
-            return {"minutes": max(0, int(age.total_seconds() // 60)),
-                    "deck": deck, "collection": collection, "partial": not written <= zones}
-    return None
+        made = "deck" in destinations and result["deck"]
+        if made and _deck_exists(session, user_id, made["deck_id"]):
+            deck = deck or made
+            latest = latest or age
+        if "collection" in destinations and result["collection"]:
+            copies = again | copies
+            latest = latest or age
+    if latest is None:
+        return None
+    return {"minutes": max(0, int(latest.total_seconds() // 60)), "deck": deck,
+            "collection": {"copies": sum(copies.values())} if copies else None}
 
 
 def _deck_exists(session: Session, user_id: int, deck_id: str) -> bool:
