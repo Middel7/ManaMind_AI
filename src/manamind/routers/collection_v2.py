@@ -11,9 +11,11 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from sqlalchemy import text
 
-from manamind import collection_store as store
+from manamind import cartes_inutilisees, collection_store as store
 from manamind.auth import COOKIE_NAME, get_current_user
 from manamind.db.engine import SessionLocal
+from manamind.deck_import.catalogue import fold
+from manamind.deck_import.parsers.base import MAX_NAME, clean_line
 from manamind.disponibilite import Inventaire
 
 from ._shared import _json_response, preferred_printing_first
@@ -33,6 +35,14 @@ def _user(request: Request) -> dict:
 
 def _csv(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _saisie(texte: str) -> str:
+    """Un nom de carte tapé, tel qu'il se cherche.
+
+    Le catalogue n'écrit que l'apostrophe droite ; un téléphone tape la courbe.
+    """
+    return clean_line(texte)[:MAX_NAME].strip().replace("’", "'")
 
 
 # ── Collection ────────────────────────────────────────────────────────────────
@@ -80,6 +90,33 @@ def api_facets(request: Request) -> Response:
 def api_dormant(request: Request, limit: int = Query(24, ge=1, le=100)) -> Response:
     user = _user(request)
     return _json_response({"items": store.dormant_items(user["id"], limit)})
+
+
+@router.get("/api/v2/collection/unused")
+def api_unused(
+    request: Request,
+    search: str = Query(""),
+    colors: str = Query(""),
+    types: str = Query(""),
+    rarities: str = Query(""),
+    fit: str = Query(""),
+    sort: str = Query("popularity"),
+    limit: int = Query(60, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> Response:
+    """Les cartes possédées qu'aucun deck ne cite, une ligne par carte.
+
+    `fit=decks` ne garde que celles qu'un commandant de l'utilisateur joue
+    souvent : la liste, et le nombre, que l'accueil annonce.
+    """
+    user = _user(request)
+    saisie = _saisie(search)
+    with SessionLocal() as session:
+        return _json_response(cartes_inutilisees.lister(
+            session, user["id"],
+            nom=fold(saisie), motif=_motif(saisie),
+            couleurs=_csv(colors.upper()), types=_csv(types), raretes=_csv(rarities.lower()),
+            pour_mes_decks=fit == "decks", tri=sort, limit=limit, offset=offset))
 
 
 @router.post("/api/v2/collection/items")
@@ -191,12 +228,29 @@ def api_clear(request: Request) -> Response:
 
 # ── Recherche de cartes ──────────────────────────────────────────────────────
 
-_LIGATURES = str.maketrans({"Æ": "Ae", "æ": "ae", "Œ": "Oe", "œ": "oe"})
+# Les lettres que l'on tape sans leur accent, ou avec un de trop. S'en tenir à celles
+# du français garde l'index utile : avec tous les accents d'Europe, les recherches
+# courantes prenaient quatre fois plus de temps.
+_VARIANTES = {lettre: f"[{famille}]"
+              for famille in ("aàâ", "cç", "eéèêë", "iîï", "oô", "uùûü", " \u00a0")
+              for lettre in famille}
 
 
-def _unligature(term: str) -> str:
-    """« Æther » -> « Aether » : la base ne connait que la forme depliee."""
-    return term.translate(_LIGATURES)
+def _motif(saisie: str) -> str:
+    """L'expression régulière qui reconnaît un nom imprimé, tel qu'on le tape.
+
+    « coeur de kiran » trouve « Cœur de Kiran », « foret » trouve « Forêt ». Tout
+    signe est échappé : rien de ce qui est tapé n'agit comme une expression.
+    """
+    lettres = saisie.lower().replace("œ", "oe").replace("æ", "ae")
+    motif = "".join(_VARIANTES.get(c) or (c if c.isalnum() else f"\\{c}") for c in lettres)
+    # L'index se lit par groupes de trois caractères : « oeu » n'en a plus que
+    # deux une fois sa ligature faite, et chercher « œu » relisait toute la table.
+    if len(lettres) > 3:
+        for voyelle, ligature in (("o", "œ"), ("a", "æ")):
+            paire = _VARIANTES[voyelle] + _VARIANTES["e"]
+            motif = motif.replace(paire, f"({paire}|{ligature})")
+    return motif
 
 
 @router.get("/api/v2/cards/suggest")
@@ -210,60 +264,87 @@ def api_card_suggest(
 
     `order=popularity` classe par popularité dans les decks, sans remonter
     d'abord les noms exacts : c'est l'ordre de l'écran qui montre toutes les
-    cartes répondant à une saisie, validée par Entrée. Les noms anglais y
-    passent avant les noms traduits : « bean » ramenait en tête Unclaimed
-    Territory, pour son nom allemand « Unbeanspruchtes Territorium ».
+    cartes répondant à une saisie, validée par Entrée. Dans les deux ordres, les
+    noms anglais et français passent avant ceux des autres langues : « bean »
+    ramenait en tête Unclaimed Territory, pour son nom allemand
+    « Unbeanspruchtes Territorium ».
 
     /api/cards/autocomplete ne renvoie que des noms ; l'ajout rapide a besoin
     de la vignette pour que l'utilisateur reconnaisse la carte d'un coup d'oeil.
 
-    La recherche accepte le nom dans n'importe quelle langue imprimee : les
-    408 000 noms traduits de scryfall_card_printings sont interroges par leur
-    index, en plus du nom anglais. La carte reste identifiee par son nom
-    anglais ; le nom trouve est renvoye a part.
+    La recherche accepte le nom dans n'importe quelle langue imprimée : les
+    408 000 noms traduits de scryfall_card_printings sont interrogés par leur
+    index, en plus du nom anglais. Accents, ligatures et apostrophes courbes ne
+    comptent pas (voir `_motif`). La carte reste identifiée par son nom anglais ;
+    le nom traduit qui a répondu est renvoyé à part, en français de préférence.
     """
     user = _user(request)
-    term = q.strip()
-    if len(term) < 2:
+    saisie = _saisie(q)
+    if len(saisie) < 2:
         return _json_response({"cards": []})
 
     # Sous trois lettres, seul le début du nom anglais est cherché. L'index
     # trigram des noms traduits ne sert qu'à partir de trois caractères : en
     # deçà, « sa » parcourait les 408 000 noms imprimés et prenait plus de
     # 40 secondes, pour ramener des cartes que rien ne reliait à la saisie.
-    short = len(term) < 3
-    translated = "" if short else """
-                UNION
-                SELECT DISTINCT card_id FROM scryfall_card_printings
-                WHERE (printed_name ILIKE :prefix OR printed_name ILIKE :prefix_alt)
-                  AND card_id IS NOT NULL"""
+    court = len(saisie) < 3 or not any(c.isalnum() for c in saisie)
+    dedans = "strpos(c.normalized_name, :nom)"
+    # L'index ne suit pas une expression régulière en chinois, en japonais ni en
+    # coréen : ILIKE l'y conduit.
+    ideogrammes = "AND printed_name ILIKE :brut" if max(saisie) > "\u07ff" else ""
 
     with SessionLocal() as session:
-        rows = session.execute(text("""
-            -- Les deux branches passent par un index. ILIKE, et non
-            -- LOWER(...) LIKE : la base est en collation French_France.1252,
-            -- ou un btree ne sert pas pour LIKE — c'est l'index trigram de
-            -- printed_name qui repond, et il exige ILIKE (216 ms -> 30 ms).
-            WITH matched AS (
-                SELECT id FROM scryfall_cards
-                WHERE name ILIKE :prefix OR name ILIKE :prefix_alt""" + translated + """
+        rows = session.execute(text(f"""
+            WITH imprimees AS (
+                -- 0 : le nom entier ; 1 : son début ; 2 : le début d'un mot ;
+                -- 3 : ailleurs ; 4 : une langue que l'application ne parle pas.
+                SELECT DISTINCT ON (card_id) card_id, printed_name,
+                       CASE WHEN printed_name ~* ('^' || :motif || '$') THEN 0
+                            WHEN lang <> 'fr' THEN 4
+                            WHEN printed_name ~* ('^' || :motif) THEN 1
+                            WHEN printed_name ~* ('\\m' || :motif) THEN 2
+                            ELSE 3 END AS rang
+                FROM scryfall_card_printings
+                -- ~* passe par l'index trigram de printed_name, comme ILIKE.
+                -- LOWER(...) LIKE, non : la base est en collation
+                -- French_France.1252, où un btree ne sert pas pour LIKE.
+                WHERE printed_name ~* :motif {ideogrammes} AND card_id IS NOT NULL
+                ORDER BY card_id, rang, (lang = 'fr') DESC, printed_name
+            ),
+            trouvees AS (
+                SELECT c.*, ROW_NUMBER() OVER (ORDER BY
+                           {"c.pertinence" if order == "relevance" else "c.pertinence = 4"},
+                           c.edhrec_rank ASC NULLS LAST, c.name) AS rang
+                FROM (
+                    SELECT c.id, c.name, c.normalized_name, c.type_line, c.mana_cost,
+                           c.mana_value, c.color_identity, c.edhrec_rank,
+                           -- Trouvée en anglais, la carte n'a que faire de son
+                           -- nom portugais.
+                           CASE WHEN i.rang < 4 OR {dedans} = 0
+                                THEN i.printed_name END AS printed_name,
+                           LEAST(i.rang, CASE
+                               WHEN :nom IN (c.normalized_name, {_CARD_KEY}) THEN 0
+                               WHEN {dedans} = 1 THEN 1
+                               WHEN c.name ~* ('\\m' || :motif) THEN 2
+                               WHEN {dedans} > 0 THEN 3 END) AS pertinence
+                    FROM scryfall_cards c
+                    LEFT JOIN imprimees i ON i.card_id = c.id
+                    WHERE (i.card_id IS NOT NULL OR {dedans} {"= 1" if court else "> 0"})
+                      -- Ni jeton ni emblème : aucun deck ne les joue.
+                      AND c.type_line NOT ILIKE '%Token%'
+                      AND c.type_line NOT LIKE 'Emblem%'
+                      -- Cartes d'art (« Card // Card ») : hors du projet.
+                      AND c.type_line NOT LIKE 'Card%'
+                      AND EXISTS (SELECT 1 FROM scryfall_card_printings en
+                                  WHERE en.card_id = c.id AND en.lang = 'en')
+                ) c
+                ORDER BY rang
+                LIMIT :limit
             )
-            SELECT c.id, c.name, c.type_line, c.mana_cost, c.mana_value,
-                   c.color_identity, c.edhrec_rank, tr.printed_name,
-                   p.scryfall_id, p.set_code, p.collector_number, p.rarity,
-                   p.image_small, p.image_normal
-            FROM scryfall_cards c
-            JOIN matched m ON m.id = c.id
-            -- Nom traduit ayant conduit au resultat, pour le montrer a l'ecran
-            LEFT JOIN LATERAL (
-                SELECT pr3.printed_name
-                FROM scryfall_card_printings pr3
-                WHERE pr3.card_id = c.id
-                  AND (pr3.printed_name ILIKE :prefix
-                       OR pr3.printed_name ILIKE :prefix_alt)
-                ORDER BY pr3.printed_name
-                LIMIT 1
-            ) tr ON TRUE
+            -- L'illustration se cherche en dernier, pour les seules cartes
+            -- montrées : « the » en ramène quatre mille.
+            SELECT c.*, p.*
+            FROM trouvees c
             JOIN LATERAL (
                 SELECT pr.scryfall_id, pr.set_code, pr.collector_number,
                        pr.rarity, pr.image_small, pr.image_normal
@@ -271,7 +352,9 @@ def api_card_suggest(
                 LEFT JOIN scryfall_mtg_sets ms ON LOWER(ms.code) = LOWER(pr.set_code)
                 WHERE pr.card_id = c.id AND pr.lang = 'en'
                 -- Une edition standard represente mieux la carte qu'un promo
-                ORDER BY """ + _PREFERRED_BY_NAME_PR + """,
+                ORDER BY {_PREFERRED_BY_NAME_PR},
+                         (pr.set_code NOT ILIKE 'sl%'
+                          AND LOWER(pr.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
                          (pr.digital IS NOT TRUE) DESC,
                          (pr.image_normal IS NOT NULL) DESC,
                          (pr.promo IS NOT TRUE) DESC,
@@ -280,33 +363,10 @@ def api_card_suggest(
                          pr.released_at DESC NULLS LAST
                 LIMIT 1
             ) p ON TRUE
-            WHERE c.type_line NOT ILIKE '%Token%'
-              -- Cartes d'art (« Card // Card ») : hors du projet.
-              AND c.type_line NOT LIKE 'Card%'
-            -- Correspondance exacte d'abord, puis les noms qui commencent par
-            -- le terme, puis ceux qui le contiennent ailleurs.
-            ORDER BY """ + ("""
-                     (c.name ILIKE :prefix OR c.name ILIKE :prefix_alt) DESC,"""
-                     if order == "popularity" else """
-                     (c.name ILIKE :exact) DESC,
-                     (LOWER(tr.printed_name) = LOWER(:exact)) DESC,
-                     (c.name ILIKE :starts) DESC,""") + """
-                     c.edhrec_rank ASC NULLS LAST,
-                     c.name
-            LIMIT :limit
+            ORDER BY c.rang
         """), {
-            # « contient » et non « commence par » : un nom compose se cherche
-            # aussi par son second mot — « isochronique » doit ramener
-            # Sceptre isochronique.
-            # Sous trois lettres, « commence par » seulement : « sa » contient
-            # trop de noms pour que « contient » apprenne quoi que ce soit.
-            "uid": user["id"], "prefix": f"{term}%" if short else f"%{term}%",
-            # Scryfall ecrit « Aether », jamais « Æther » : sans cette variante,
-            # taper le nom tel qu'il figure sur la carte ne trouvait rien.
-            "prefix_alt": (f"{_unligature(term)}%" if short
-                           else f"%{_unligature(term)}%"),
-            "starts": f"{term}%",
-            "exact": term, "limit": limit,
+            "uid": user["id"], "nom": fold(saisie), "limit": limit,
+            "motif": None if court else _motif(saisie), "brut": f"%{saisie}%",
         }).fetchall()
         inventaire = Inventaire.charger(session, user["id"])
 
@@ -804,12 +864,12 @@ def api_set_cards(
     rarity: str = Query(""),
     limit: int = Query(400, ge=1, le=600),
 ) -> Response:
-    """Cartes d'une extension, avec le nombre deja possede par l'utilisateur."""
+    """Cartes d'une extension, et ce que l'utilisateur sait de chacune."""
     user = _user(request)
-    params: dict = {"code": code.lower(), "uid": user["id"], "limit": limit}
+    params: dict = {"code": code.lower(), "limit": limit}
     # Cartes d'art (« Card // Card ») : hors du projet, même dans une extension
     # qui en mélange à ses cartes.
-    where = ["LOWER(p.set_code) = :code", "p.lang = 'en'",
+    where = ["p.set_code = :code", "p.lang = 'en'",
              "c.type_line NOT LIKE 'Card%'"]
     if search:
         where.append("c.name ILIKE :q")
@@ -824,25 +884,15 @@ def api_set_cards(
                    p.scryfall_id, p.collector_number, p.rarity,
                    p.image_small, p.image_normal, p.set_code,
                    c.name, c.type_line, c.mana_cost, c.mana_value,
-                   c.color_identity,
-                   COALESCE(owned.qty, 0) AS owned
+                   c.color_identity
             FROM scryfall_card_printings p
             JOIN scryfall_cards c ON c.id = p.card_id
-            LEFT JOIN LATERAL (
-                SELECT SUM(uc.quantity) AS qty
-                FROM user_collection uc
-                WHERE uc.user_id = :uid
-                  -- Repli sur la face avant, comme partout ailleurs : une carte
-                  -- recto-verso saisie « A » ne se reconnaissait pas dans
-                  -- « A // B » et passait pour absente de la collection.
-                  AND split_part(mm_normalize_name(uc.card_name), ' // ', 1)
-                    = split_part(c.normalized_name, ' // ', 1)
-            ) owned ON TRUE
             WHERE {' AND '.join(where)}
             ORDER BY p.collector_number,
                      (p.image_normal IS NOT NULL) DESC
             LIMIT :limit
         """), params).fetchall()
+        inventaire = Inventaire.charger(session, user["id"])
 
     def _sort_key(row):
         num = row.collector_number or ""
@@ -863,7 +913,7 @@ def api_set_cards(
             "mana_cost": r.mana_cost or "",
             "mana_value": r.mana_value,
             "color_identity": list(r.color_identity or []),
-            "owned": int(r.owned or 0),
+            **inventaire.champs(r.name),
         }
         for r in cards
     ]})

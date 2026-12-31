@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Extensions ouvertes</title>
+<title>ManaMind — Mes extensions ouvertes</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,206 +17,245 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  .set-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); }
+  /* Dans une phrase, la mention s'alignait sur son pictogramme. */
+  .sets-page .avail { vertical-align: middle; }
 
-  .set-card {
-    position: relative;
+  /* Pres de quatre cents extensions : une annee par groupe, pour s'y retrouver
+     sans chercher. */
+  .sets-list { display: flex; flex-direction: column; gap: var(--sp-6); }
+  .sets-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); }
+
+  .set-tile {
     display: flex; align-items: center; gap: var(--sp-3);
-    padding: var(--sp-3) var(--sp-4);
+    min-width: 0; min-height: 60px;
+    padding: var(--sp-2) var(--sp-4);
     border-radius: var(--r-lg);
     border: 1px solid var(--line);
     background: var(--surface);
     text-align: left;
-    transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+    transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
   }
-  .set-card:hover { border-color: var(--line-accent); background: var(--surface-2); }
-  /* Les icones d'extension sont des SVG noirs : il faut les eclaircir */
-  .set-card__icon {
-    width: 30px; height: 30px; flex-shrink: 0;
-    filter: invert(1) brightness(1.6);
-    opacity: 0.82;
-  }
+  .set-tile__name { font-size: var(--text-sm); font-weight: 600; line-height: 1.3; }
+  /* Les pictogrammes d'extension sont des SVG noirs : il faut les eclaircir. */
+  .set-tile__icon { width: 30px; height: 30px; flex: none; filter: invert(1) brightness(1.6); opacity: 0.82; }
 
-  /* Extension retenue comme ouverte */
-  .set-card[aria-pressed="true"] {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  }
-  .set-card[aria-pressed="true"] .set-card__icon { opacity: 1; }
-  .set-card__check {
-    flex-shrink: 0;
+  .set-tile[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); }
+  .set-tile__check {
+    flex: none;
     width: 20px; height: 20px;
     display: grid; place-items: center;
     border-radius: 50%;
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-control);
     color: var(--text-inverse);
   }
-  .set-card__check svg { width: 13px; height: 13px; opacity: 0; }
-  .set-card[aria-pressed="true"] .set-card__check {
-    background: var(--accent); border-color: var(--accent);
+  .set-tile__check svg { width: 13px; height: 13px; stroke-width: 3; opacity: 0; }
+  .set-tile[aria-pressed="true"] .set-tile__check { background: var(--accent); border-color: var(--accent); }
+  .set-tile[aria-pressed="true"] .set-tile__check svg { opacity: 1; }
+
+  /* Au survol seulement : au doigt, la derniere tuile touchee serait restee
+     allumee, comme si elle etait cochee. */
+  @media (hover: hover) {
+    .set-tile:hover { border-color: var(--line-accent); }
   }
-  .set-card[aria-pressed="true"] .set-card__check svg { opacity: 1; }
-  .set-card.is-busy { opacity: 0.55; pointer-events: none; }
+
+  /* Au telephone, le champ suit le defilement : on coche une extension, puis on
+     cherche la suivante sans remonter. */
+  @media (max-width: 860px) {
+    .sets-page { gap: var(--sp-4); }
+    .sets-page > .toolbar { display: contents; }
+    .sets-page > .toolbar .search {
+      position: sticky; top: var(--topbar-h);
+      z-index: calc(var(--z-sticky) - 1);
+      flex: none;
+      margin-block: calc(-1 * var(--sp-2));
+      padding-block: var(--sp-2);
+      background: var(--bg);
+    }
+    .sets-list { scroll-margin-top: calc(var(--topbar-h) + var(--sp-2)); }
+  }
 </style>
 </head>
 <body>
 
-<div id="page">
-  <section class="stack-6">
-    <div class="stack-2">
-      <h2 class="h2">Quelles extensions avez-vous ouvertes ?</h2>
-      <p class="muted small">Cochez les extensions dont vous avez ouvert des boosters. Leurs
-        communes et peu communes seront considérées comme disponibles dans les suggestions
-        de decks, même si vous ne les avez pas saisies une par une dans votre collection.</p>
-    </div>
+<div id="page" class="sets-page">
+  <div class="stack-2">
+    <h1 class="h2">Mes extensions ouvertes</h1>
+    <p class="muted small">Cochez celles dont vous avez ouvert des boosters. Leurs communes et peu
+      communes vous seront proposées pour vos decks avec la mention
+      <span id="mention">« À vérifier »</span>, sans jamais compter comme possédées.</p>
+  </div>
 
-    <div class="toolbar">
-      <div class="search toolbar__search">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-             stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-        <input class="input" id="setSearch" type="search" placeholder="Nom ou code d'extension…">
-      </div>
-      <div class="chips" id="scopeFilter">
-        <button class="chip" data-scope="all" aria-pressed="true">Toutes</button>
-        <button class="chip" data-scope="opened" aria-pressed="false">Cochées</button>
-      </div>
-      <div class="toolbar__spacer"></div>
-      <span class="badge badge--ok" id="openedCount" hidden></span>
+  <div class="toolbar">
+    <div class="search toolbar__search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input class="input" id="q" type="search" placeholder="Nom ou code d’extension…"
+             aria-label="Rechercher une extension" enterkeyhint="search">
     </div>
+    <div class="chips" role="group" aria-label="Extensions montrées">
+      <button class="chip" type="button" data-scope="all">Toutes
+        <span class="chip__count" id="allCount"></span></button>
+      <button class="chip" type="button" data-scope="opened">Cochées
+        <span class="chip__count" id="openedCount"></span></button>
+    </div>
+  </div>
 
-    <div class="set-grid" id="setGrid"></div>
-  </section>
+  <div class="sets-list" id="sets"></div>
 </div>
 
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
-  // Les deux requetes sont independantes : on les lance ensemble.
-  const setsReq = MM.api.get('/api/v2/sets?limit=1000')
-    .then((value) => ({ value }), (error) => ({ error }));
-  const openedReq = MM.api.get('/api/opened-sets')
-    .then((value) => ({ value }), (error) => ({ error }));
+  const DEFAULTS = { q: '', scope: 'all' };
+  const read = () => Promise.all([
+    MM.api.get('/api/v2/sets?limit=1000'), MM.api.get('/api/opened-sets')]);
+  // La lecture commence pendant que la page se construit. Son echec se lit plus
+  // bas, avec la reponse.
+  let reading = read();
+  reading.catch(() => {});
 
   const user = await MM.boot({
-    title: "Sélectionner les extensions que j'ai ouvertes",
-    nav: 'collection',
-    back: '/collection',
-  });
+    title: 'Mes extensions ouvertes', nav: 'collection', sub: 'browse', back: '/collection' });
   if (!user) return;
 
-  // La liste complete (~420 extensions) tient en memoire : la recherche filtre
-  // localement plutot que de rappeler l'API a chaque frappe.
-  const state = { sets: [], opened: new Set(), search: '', scope: 'all' };
+  const { el, els, esc } = MM;
+  const field = el('#q');
+  const host = el('#sets');
+  const place = MM.place();
+  // Toute la liste tient en memoire : la recherche filtre sur place.
+  const state = { ...MM.urlState.read(DEFAULTS), sets: [], opened: new Set() };
 
-  const grid = MM.el('#setGrid');
-  grid.innerHTML = Array.from({ length: 12 }, () =>
-    '<div class="skeleton" style="height:60px"></div>').join('');
+  el('#mention').innerHTML = MM.availability.chip('assumed');
+  field.value = state.q;
 
-  const setsRes = await setsReq;
-  if (setsRes.error) {
-    grid.innerHTML = MM.empty({
-      icon: 'warning', title: 'Chargement impossible', text: setsRes.error.message });
-    return;
-  }
-  state.sets = setsRes.value.sets || [];
+  const fold = (value) => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-  // Une selection illisible vaut mieux qu'une page en erreur : si la liste des
-  // extensions deja cochees ne revient pas, on affiche la grille vierge.
-  const openedRes = await openedReq;
-  if (!openedRes.error) {
-    // D'anciennes saisies ont laisse en base des codes sans extension
-    // correspondante (KMH, DKT...). Les compter afficherait un total que la
-    // grille est incapable de montrer, et donc de decocher.
-    const known = new Set(state.sets.map((set) => set.code));
-    state.opened = new Set((openedRes.value.sets || []).filter((code) => known.has(code)));
+  function showCounts() {
+    el('#allCount').textContent = MM.fmt.int(state.sets.length);
+    el('#openedCount').textContent = MM.fmt.int(state.opened.size);
   }
 
-  const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"'
-    + ' stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L19 7"/></svg>';
+  function tile(set) {
+    return `
+      <button class="set-tile" type="button" data-code="${esc(set.code)}"
+              aria-pressed="${state.opened.has(set.code)}">
+        ${set.icon
+          ? `<img class="set-tile__icon" src="${esc(set.icon)}" alt="" loading="lazy">`
+          : '<span class="set-tile__icon"></span>'}
+        <span class="grow">
+          <span class="set-tile__name clamp-2">${esc(set.name)}</span>
+          <span class="xs dim">${esc(set.code)} · ${MM.fmt.plural(set.card_count, 'carte')}</span>
+        </span>
+        <span class="set-tile__check">${MM.icons.check}</span>
+      </button>`;
+  }
 
-  function renderCount() {
-    const badge = MM.el('#openedCount');
-    const n = state.opened.size;
-    badge.hidden = n === 0;
-    badge.textContent = `${MM.fmt.int(n)} extension${n > 1 ? 's' : ''} cochée${n > 1 ? 's' : ''}`;
+  function nothing() {
+    if (state.scope === 'opened' && !state.q) {
+      return MM.empty({ icon: 'booster', title: 'Aucune extension cochée',
+        text: 'Cochez dans la liste celles dont vous avez ouvert des boosters.',
+        action: { act: 'all', label: 'Voir toutes les extensions' } });
+    }
+    return MM.empty({ icon: 'search', title: 'Aucune extension trouvée',
+      text: `Aucune extension${state.scope === 'opened' ? ' cochée' : ''} ne correspond à « ${state.q} ».`,
+      action: { act: 'all', label: 'Voir toutes les extensions' } });
   }
 
   function render() {
-    const term = state.search.toLowerCase();
-    const sets = state.sets.filter((set) =>
+    const term = fold(state.q);
+    const found = state.sets.filter((set) =>
       (state.scope === 'all' || state.opened.has(set.code))
-      && (!term || set.name.toLowerCase().includes(term)
-          || set.code.toLowerCase().includes(term)));
+      && (!term || fold(set.name).includes(term) || fold(set.code).includes(term)));
+    const years = new Map();
+    found.forEach((set) => {
+      const year = set.released_at.slice(0, 4);
+      years.set(year, [...(years.get(year) || []), set]);
+    });
 
-    if (!sets.length) {
-      grid.innerHTML = MM.empty({
-        icon: state.scope === 'opened' ? 'booster' : 'search',
-        title: state.scope === 'opened' && !state.search
-          ? 'Aucune extension cochée'
-          : 'Aucune extension trouvée',
-        text: state.scope === 'opened' && !state.search
-          ? 'Cochez les extensions dont vous avez ouvert des boosters depuis l’onglet « Toutes ».'
-          : `Aucune extension ne correspond à « ${state.search} ».`,
-      });
+    host.innerHTML = found.length ? [...years].map(([year, sets]) => `
+      <section class="stack-2">
+        <h2 class="h4">${esc(year)}</h2>
+        <div class="sets-grid">${sets.map(tile).join('')}</div>
+      </section>`).join('') : nothing();
+    els('[data-scope]').forEach((chip) =>
+      chip.setAttribute('aria-pressed', String(chip.dataset.scope === state.scope)));
+    return found.length;
+  }
+
+  function filter(change) {
+    Object.assign(state, change);
+    MM.urlState.write(state, DEFAULTS);
+    // Le focus a pu atteindre une extension avant que la frappe ne soit filtree.
+    MM.announce(MM.fmt.plural(MM.keepFocus(render), 'extension'));
+    // La page defilee, la nouvelle liste se montre par son debut.
+    if (host.getBoundingClientRect().top < field.getBoundingClientRect().bottom) {
+      host.scrollIntoView();
+    }
+  }
+
+  async function load() {
+    host.innerHTML = `<div class="sets-grid">${
+      '<div class="skeleton set-tile"></div>'.repeat(12)}</div>`;
+    try {
+      const [{ sets }, opened] = await reading;
+      state.sets = sets;
+      // D'anciennes saisies ont laisse des codes sans extension (KMH, DKT…) :
+      // les compter annoncerait des coches que la liste ne peut pas montrer.
+      const known = new Set(sets.map((set) => set.code));
+      state.opened = new Set(opened.sets.filter((code) => known.has(code)));
+    } catch (error) {
+      host.innerHTML = MM.failure(error.message);
       return;
     }
-
-    grid.innerHTML = sets.map((set) => `
-      <button class="set-card" data-code="${MM.esc(set.code)}"
-              aria-pressed="${state.opened.has(set.code)}">
-        ${set.icon
-          ? `<img class="set-card__icon" src="${MM.esc(set.icon)}" alt="" loading="lazy">`
-          : '<span class="set-card__icon"></span>'}
-        <span class="grow" style="min-width:0">
-          <span class="small strong truncate" style="display:block">${MM.esc(set.name)}</span>
-          <span class="xs dim">${MM.esc(set.code)} · ${MM.fmt.int(set.card_count)} cartes
-            · ${set.released_at ? MM.esc(set.released_at.slice(0, 4)) : ''}</span>
-        </span>
-        <span class="set-card__check">${CHECK}</span>
-      </button>`).join('');
+    showCounts();
+    render();
+    place.restore();
   }
 
-  async function toggle(node) {
-    const code = node.dataset.code;
-    const wasOpened = state.opened.has(code);
-    const action = wasOpened ? 'remove' : 'add';
+  function mark(code, opened) {
+    if (opened) state.opened.add(code); else state.opened.delete(code);
+    const shown = el(`[data-code="${CSS.escape(code)}"]`, host);
+    if (shown) shown.setAttribute('aria-pressed', String(opened));
+    showCounts();
+  }
 
-    node.classList.add('is-busy');
+  // La coche repond tout de suite ; un second appui attend que le premier soit
+  // enregistre. Sous « Cochees », une extension decochee reste en place : elle
+  // se recoche au meme endroit, et la suivante ne glisse pas sous le doigt.
+  const saving = new Set();
+  async function toggle(code) {
+    if (saving.has(code)) return;
+    saving.add(code);
+    const opened = !state.opened.has(code);
+    mark(code, opened);
     try {
-      await MM.api.post('/api/opened-sets', { action, set_code: code });
-      if (wasOpened) state.opened.delete(code); else state.opened.add(code);
-      node.setAttribute('aria-pressed', String(!wasOpened));
-      renderCount();
-      // Sous l'onglet « Cochées », la tuile decochee n'a plus sa place.
-      if (state.scope === 'opened' && wasOpened) render();
-    } catch (err) {
-      MM.toast.error(err.message);
+      await MM.api.post('/api/opened-sets', { action: opened ? 'add' : 'remove', set_code: code });
+    } catch (error) {
+      mark(code, !opened);
+      MM.toast.error(error.message);
     } finally {
-      node.classList.remove('is-busy');
+      saving.delete(code);
     }
   }
 
-  grid.addEventListener('click', (event) => {
-    const node = event.target.closest('.set-card');
-    if (node) toggle(node);
+  host.addEventListener('click', (event) => {
+    const set = event.target.closest('[data-code]');
+    const button = event.target.closest('[data-act]');
+    if (set) toggle(set.dataset.code);
+    else if (!button) return;
+    else if (button.dataset.act === 'retry') { reading = read(); load(); }
+    else {
+      field.value = '';
+      filter({ q: '', scope: 'all' });
+      field.focus();
+    }
   });
 
-  MM.el('#setSearch').addEventListener('input', MM.debounce((event) => {
-    state.search = event.target.value.trim();
-    render();
-  }, 200));
+  field.addEventListener('input', MM.debounce(() => filter({ q: field.value.trim() }), 200));
+  els('[data-scope]').forEach((chip) =>
+    chip.addEventListener('click', () => filter({ scope: chip.dataset.scope })));
 
-  MM.el('#scopeFilter').addEventListener('click', (event) => {
-    const chip = event.target.closest('.chip');
-    if (!chip) return;
-    state.scope = chip.dataset.scope;
-    MM.els('#scopeFilter .chip').forEach((other) =>
-      other.setAttribute('aria-pressed', String(other === chip)));
-    render();
-  });
-
-  renderCount();
-  render();
+  load();
 })();
 </script>
 </body>

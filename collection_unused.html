@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>ManaMind — Mes cartes inutilisées</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#08080C">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ManaMind">
+<link rel="icon" href="/static/img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  /* Au-dela, une ligne d'explication traverse l'ecran et se perd. */
+  .unused-page .unused-intro { max-width: 72ch; }
+
+  .unused-filters {
+    display: flex; flex-wrap: wrap;
+    gap: var(--sp-4) var(--sp-6);
+    padding: var(--sp-4) var(--sp-5);
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--bg-raised);
+  }
+  .unused-count { flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
+  /* La suite se charge avant que la fin de la liste n'arrive a l'ecran. */
+  .unused-more { min-height: var(--sp-10); }
+
+  /* Au telephone, la recherche prend sa ligne ; les filtres et le tri se
+     partagent la suivante. */
+  @media (max-width: 680px) {
+    .unused-page .toolbar { gap: var(--sp-2); }
+    .unused-page .toolbar__search { flex: 1 1 100%; }
+    .unused-page #sort { flex: 1 1 100px; min-width: 0; }
+  }
+  /* Seul sur sa ligne au telephone, le lien vers la collection y prend la
+     hauteur d'un bouton. */
+  @media (pointer: coarse) {
+    .unused-count a { display: flex; align-items: center; min-height: var(--tap); }
+  }
+</style>
+</head>
+<body>
+
+<div id="page" class="unused-page">
+  <div class="stack-2">
+    <h1 class="h2">Mes cartes inutilisées</h1>
+    <p class="muted small unused-intro">Les cartes que vous possédez et qu’aucun de vos decks ne
+      joue. Le pourcentage dit combien d’autres decks les jouent : de quoi leur trouver une place.</p>
+  </div>
+
+  <div class="stack" id="tools">
+    <div class="view-tabs" id="views" aria-label="Cartes à montrer">
+      <button class="view-tab" type="button" data-tab="all">Toutes
+        <span class="view-tab__count" id="allCount">…</span></button>
+      <button class="view-tab" type="button" data-tab="decks">Pour mes decks
+        <span class="view-tab__count" id="fitCount">…</span></button>
+    </div>
+
+    <div class="toolbar">
+      <div class="search toolbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input class="input" id="search" type="search" placeholder="Rechercher une carte…"
+               aria-label="Rechercher une carte, en français ou en anglais" autocomplete="off">
+      </div>
+      <select class="select" id="sort" style="width:auto" aria-label="Trier par">
+        <option value="popularity">Les plus jouées</option>
+        <option value="price">Valeur décroissante</option>
+        <option value="recent">Ajout le plus récent</option>
+        <option value="name">Ordre alphabétique</option>
+      </select>
+      <button class="btn" type="button" id="toggleFilters">Filtres</button>
+    </div>
+
+    <div id="activeFilters" hidden></div>
+    <div class="unused-filters" id="filters" hidden></div>
+  </div>
+
+  <div class="between unused-count" id="count"></div>
+  <div id="results"></div>
+  <div class="unused-more" id="more"></div>
+</div>
+
+<script src="/static/js/mm.js"></script>
+<script>
+(async () => {
+  const user = await MM.boot({ title: 'Mes cartes inutilisées', nav: 'unused' });
+  if (!user) return;
+
+  const { el, esc } = MM;
+  const PAGE_SIZE = 60;
+
+  // Les reglages vivent dans l'adresse : l'accueil ouvre « Pour mes decks », et
+  // un retour depuis un deck rend la meme liste.
+  const DEFAULTS = { fit: '', search: '', sort: 'popularity', colors: [], types: [], rarities: [] };
+  const state = { ...MM.urlState.read(DEFAULTS), offset: 0, total: 0, loading: false, done: false };
+  const place = MM.place(() => ({ count: state.offset }));
+
+  const results = el('#results');
+  const more = el('#more');
+  el('#search').value = state.search;
+  el('#sort').value = state.sort;
+  if (!el('#sort').value) el('#sort').value = state.sort = DEFAULTS.sort;
+
+  /* ── Filtres ──────────────────────────────────────────────────────────── */
+
+  const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
+  const GROUPS = [
+    { key: 'colors', title: 'Couleurs', values: ['W', 'U', 'B', 'R', 'G', 'C'],
+      label: (value) => capital(MM.fmt.color(value)) },
+    { key: 'types', title: 'Types', label: MM.fmt.type,
+      values: ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Land'] },
+    { key: 'rarities', title: 'Rareté', values: ['common', 'uncommon', 'rare', 'mythic'],
+      label: MM.fmt.rarity },
+  ];
+
+  el('#filters').innerHTML = GROUPS.map(({ key, title, values, label }) => `
+    <div class="filter-group" role="group" aria-label="${title}">
+      <span class="label">${title}</span>
+      <div class="chips">${values.map((value) => `
+        <button class="chip ${key === 'colors' ? 'chip--color' : ''}" type="button"
+                data-key="${key}" data-value="${value}">${
+          key === 'colors' ? `<span class="pip pip--${value}"></span>` : ''}${esc(label(value))}</button>`).join('')}
+      </div>
+    </div>`).join('');
+
+  function syncChips() {
+    MM.els('#filters .chip').forEach((chip) => chip.setAttribute('aria-pressed',
+      String(state[chip.dataset.key].includes(chip.dataset.value))));
+  }
+  syncChips();
+
+  function toggle(key, value) {
+    state[key] = state[key].includes(value)
+      ? state[key].filter((other) => other !== value) : [...state[key], value];
+    syncChips();
+    reload();
+  }
+
+  const activeFilters = () => GROUPS.flatMap(({ key, label }) => state[key].map((value) => ({
+    label: label(value), clear: () => toggle(key, value) })));
+
+  function clearFilters() {
+    GROUPS.forEach(({ key }) => { state[key] = []; });
+    syncChips();
+    reload();
+  }
+
+  const filters = MM.filters({
+    panel: el('#filters'), trigger: el('#toggleFilters'), recap: el('#activeFilters'),
+    list: results, fold: true, title: 'Filtrer mes cartes inutilisées',
+    active: activeFilters, reset: clearFilters,
+    count: () => (state.loading ? null : state.total),
+  });
+
+  el('#filters').addEventListener('click', (event) => {
+    const chip = event.target.closest('.chip');
+    if (chip) toggle(chip.dataset.key, chip.dataset.value);
+  });
+  el('#search').addEventListener('input', MM.debounce((event) => {
+    state.search = event.target.value.trim();
+    reload();
+  }, 280));
+  el('#sort').addEventListener('change', (event) => {
+    state.sort = event.target.value;
+    reload();
+  });
+
+  /* ── Vignettes ────────────────────────────────────────────────────────── */
+
+  // Part des decks a partir de laquelle une carte va a un deck : le serveur la dit.
+  let fitMin = 0;
+
+  const shortName = (commander) => MM.commanders(commander)
+    .map((name) => name.split(' // ')[0].split(',')[0]).join(' & ');
+  const of = (name) => (/^[aeiouàâéèêîôû]/i.test(name) ? `d’${name}` : `de ${name}`);
+
+  /** Ou la carte se joue : chez l'un de ses commandants quand on en connait un,
+   *  sinon parmi tous les decks de ses couleurs. C'est aussi ce qui classe la
+   *  liste. */
+  function reason(card) {
+    if (card.best) return `Jouée dans ${MM.fmt.rate(card.best.rate)} ${of(shortName(card.best.commander))}`;
+    if (card.popularity === null) return '';
+    return `Jouée dans ${MM.fmt.rate(card.popularity)}${card.color_identity.length ? ' de ses couleurs' : ''}`;
+  }
+
+  function tile(card) {
+    // Un commandant du compte la joue souvent : elle est dans les cartes a
+    // ajouter de ce deck, et le lien y mene.
+    const deck = card.fit && {
+      primary: { label: 'Voir le deck',
+        href: `/analyse?deck=${encodeURIComponent(card.best.deck_id)}&own=free&min=${fitMin}#ajouter` },
+      menu: ['commander'],
+    };
+    return MM.cardTile(card, {
+      variant: 'discover', reason: reason(card),
+      note: state.sort === 'recent' ? esc(`Ajoutée ${MM.fmt.since(card.added_at)}`) : '',
+      ...deck,
+    });
+  }
+
+  /* ── Chargement ───────────────────────────────────────────────────────── */
+
+  // Changer de filtre pendant qu'une liste arrive relance la recherche : la
+  // reponse devenue vieille s'ignore.
+  let ticket = 0;
+  const ahead = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) load(); },
+    { rootMargin: '600px' });
+
+  const read = (params) => MM.api.get('/api/v2/collection/unused' + MM.api.qs(params));
+
+  function reload() {
+    MM.urlState.write(state, DEFAULTS);
+    load({ reset: true });
+    filters.refresh();
+  }
+
+  async function load({ reset = false } = {}) {
+    if (!reset && (state.loading || state.done)) return;
+    const mine = (ticket += 1);
+    state.loading = true;
+    more.innerHTML = '';
+    if (reset) {
+      Object.assign(state, { offset: 0, done: false });
+      results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
+      results.setAttribute('aria-busy', 'true');
+    }
+    // Au retour, tout ce qui etait affiche revient d'un coup : la position de
+    // lecture n'existe que si la liste a retrouve sa longueur.
+    const limit = reset && place.saved
+      ? Math.min(500, Math.max(PAGE_SIZE, place.saved.count || 0)) : PAGE_SIZE;
+    const { fit, search, sort, colors, types, rarities, offset } = state;
+
+    try {
+      const data = await read({ fit, search, sort, colors, types, rarities, limit, offset });
+      if (mine !== ticket) return;
+      state.offset += data.items.length;
+      state.done = !data.items.length || state.offset >= data.total;
+      // Une page demandee juste apres la derniere carte ne sait plus le total.
+      if (reset || data.items.length) state.total = data.total;
+      fitMin = data.fit_min;
+
+      if (reset) results.innerHTML = data.total ? '<div class="card-grid"></div>' : empty(data);
+      const grid = el('.card-grid', results);
+      if (grid) grid.insertAdjacentHTML('beforeend', data.items.map(tile).join(''));
+      showCounts(data);
+      if (reset) {
+        MM.announce(state.total ? `${MM.fmt.plural(state.total, 'carte')} dans la liste.`
+          : 'Aucune carte dans la liste.');
+        place.restore();
+      }
+    } catch (error) {
+      if (mine !== ticket) return;
+      state.done = true;
+      if (reset) {
+        results.innerHTML = MM.failure(error.message);
+        el('#count').innerHTML = '';
+      } else more.innerHTML = MM.failure(error.message, 'more');
+    } finally {
+      if (mine === ticket) {
+        state.loading = false;
+        results.removeAttribute('aria-busy');
+        filters.refresh();
+        // Une page trop courte laisse la fin de liste en vue : elle se remesure.
+        ahead.unobserve(more);
+        ahead.observe(more);
+      }
+    }
+  }
+
+  /** Quatre raisons de ne rien montrer, et une suite pour chacune. */
+  function empty(data) {
+    if (!data.collection_known) return MM.empty({
+      icon: 'box', title: 'Votre collection est vide',
+      text: 'Importez vos cartes : celles qu’aucun de vos decks ne joue apparaîtront ici.',
+      action: { href: '/collection/import', label: 'Importer ma collection' } });
+    if (!data.unused_total) return MM.empty({
+      icon: 'check', title: 'Toutes vos cartes sont dans un deck',
+      text: 'Chaque carte de votre collection est jouée par au moins un de vos decks.',
+      action: { href: '/collection', label: 'Voir ma collection' } });
+    if (activeFilters().length || state.search) return MM.empty({
+      icon: 'search', title: 'Aucune carte ne correspond',
+      text: 'Élargissez la recherche ou retirez des filtres.',
+      action: { act: 'clear', label: 'Tout effacer' } });
+    return MM.empty({
+      icon: 'decks', title: 'Aucune carte pour vos decks',
+      text: `Aucune de ces cartes n’est jouée dans au moins ${MM.fmt.pct(data.fit_min)} des decks d’un de vos commandants.`,
+      action: { act: 'all', label: 'Voir toutes mes cartes inutilisées' } });
+  }
+
+  function showCounts(data) {
+    el('#tools').hidden = !data.unused_total;
+    el('#allCount').textContent = MM.fmt.int(data.unused_total);
+    el('#fitCount').textContent = MM.fmt.int(data.fit_total);
+    const all = state.fit ? data.fit_total : data.unused_total;
+    const which = state.total < all ? `sur ${MM.fmt.int(all)}`
+      : state.fit ? `jouée${state.total > 1 ? 's' : ''} dans au moins ${MM.fmt.pct(data.fit_min)} des decks d’un de vos commandants`
+      : 'dans aucun deck';
+    el('#count').innerHTML = state.total ? `
+      <p class="small muted"><b>${MM.fmt.plural(state.total, 'carte')}</b> ${esc(which)}</p>
+      <a class="small accent" href="/collection?in_deck=no">Gérer ces exemplaires dans ma collection</a>` : '';
+  }
+
+  /* ── Actions ──────────────────────────────────────────────────────────── */
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const { act } = button.dataset;
+    if (act === 'retry') reload();
+    else if (act === 'more') { state.done = false; load(); }
+    else if (act === 'all') views.select('all', { focus: true });
+    else if (act === 'clear') {
+      state.search = el('#search').value = '';
+      clearFilters();
+      el('#search').focus();
+    }
+  });
+
+  /** L'edition d'une carte vient d'etre precisee, ou son dernier exemplaire
+   *  retire : seule sa vignette change, sans recharger la liste. */
+  document.addEventListener('mm:card-change', async ({ detail }) => {
+    const gone = detail.scope === 'coll' && detail.result.owned === 0;
+    if (detail.scope !== 'printing' && !gone) return;
+    const key = MM.cardKey(detail.card_name);
+    const shown = MM.els('.mtg-card', results).find((node) => MM.cardKey(node.dataset.name) === key);
+    if (!shown) return;
+    try {
+      const data = await read({ search: key, limit: 500 });
+      const card = data.items.find((item) => MM.cardKey(item.card_name) === key);
+      if (card) shown.outerHTML = tile(card);
+      else {
+        shown.remove();
+        state.offset -= 1;
+        state.total -= 1;
+      }
+      showCounts(data);
+    } catch (error) { MM.toast.error(error.message); }
+  });
+
+  const views = MM.tabs(el('#views'), {
+    panel: results,
+    onSelect(key) {
+      state.fit = key === 'decks' ? 'decks' : '';
+      reload();
+    },
+  });
+  views.select(state.fit === 'decks' ? 'decks' : 'all');
+})();
+</script>
+</body>
+</html>

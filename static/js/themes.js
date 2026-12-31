@@ -52,31 +52,36 @@
     const field = FIELDS[criterion.field] ? criterion.field : 'type';
     const spec = FIELDS[field];
     const value = criterion.value;
+    // Trois reglages se suivent sans intitule visible : leur nom dit de quel
+    // critere ils parlent.
+    const named = (what) => `aria-label="${esc(`${spec.label} : ${what}`)}"`;
+    const picks = (pairs, kind = '') => {
+      const picked = new Set(value || []);
+      return `<span class="chips" role="group" aria-label="${esc(spec.label)}">${pairs.map(([code, label]) => `
+                 <button type="button" class="chip ${kind}" data-pick="${code}"
+                         aria-pressed="${picked.has(code)}">${esc(label)}</button>`).join('')}</span>`;
+    };
     let input = '';
     if (spec.kind === 'text' || spec.kind === 'function') {
-      input = `<input class="input" data-value value="${esc(value || '')}"
+      input = `<input class="input" data-value value="${esc(value || '')}" ${named('valeur')}
                  placeholder="${esc(spec.hint || '')}"
                  ${spec.kind === 'function' ? 'list="mmThemeFunctions"' : ''}>`;
     } else if (spec.kind === 'number') {
-      input = `<select class="select" data-op>${options(NUMERIC_OPS, criterion.op || 'eq')}</select>
-               <input class="input" data-value type="number" step="any"
+      input = `<select class="select" data-op ${named('comparaison')}>${
+                 options(NUMERIC_OPS, criterion.op || 'eq')}</select>
+               <input class="input" data-value type="number" step="any" ${named('valeur')}
                       value="${esc(value ?? '')}">`;
     } else if (spec.kind === 'colors') {
-      const picked = new Set(value || []);
-      input = `<select class="select" data-op>${options(COLOR_OPS, criterion.op || 'exact')}</select>
-               <span class="chips">${COLORS.map(([code, label]) => `
-                 <button type="button" class="chip chip--color" data-pick="${code}"
-                         aria-pressed="${picked.has(code)}">${esc(label)}</button>`).join('')}</span>`;
+      input = `<select class="select" data-op ${named('comparaison')}>${
+                 options(COLOR_OPS, criterion.op || 'exact')}</select>
+               ${picks(COLORS, 'chip--color')}`;
     } else if (spec.kind === 'list') {
-      const picked = new Set(value || []);
-      input = `<span class="chips">${spec.choices.map(([code, label]) => `
-                 <button type="button" class="chip" data-pick="${code}"
-                         aria-pressed="${picked.has(code)}">${esc(label)}</button>`).join('')}</span>`;
+      input = picks(spec.choices);
     } else if (spec.kind === 'sets') {
       input = `<input class="input" data-value value="${esc((value || []).join(', ').toUpperCase())}"
-                 placeholder="${esc(spec.hint)}">`;
+                 ${named('codes')} placeholder="${esc(spec.hint)}">`;
     } else if (spec.kind === 'choice') {
-      input = `<select class="select" data-value>${options(spec.choices, value)}</select>`;
+      input = `<select class="select" data-value ${named('valeur')}>${options(spec.choices, value)}</select>`;
     }
     return `
       <div class="row theme-crit" data-field="${field}">
@@ -88,7 +93,7 @@
         </select>
         <span class="theme-crit__value">${input}</span>
         <button type="button" class="btn btn--ghost btn--icon btn--sm" data-remove
-                aria-label="Retirer ce critère">${MM.icons.close}</button>
+                aria-label="Retirer le critère « ${esc(spec.label)} »">${MM.icons.close}</button>
       </div>`;
   }
 
@@ -135,8 +140,8 @@
             <label class="field"><span class="label">Langue des éditions</span>
               <select class="select" id="thLang">${options(MM.languages, start.language)}</select></label>
           </div>
-          <div class="field">
-            <span class="label">Critères — une carte doit les remplir tous</span>
+          <div class="field" role="group" aria-labelledby="thCriteriaLabel">
+            <span class="label" id="thCriteriaLabel">Critères — une carte doit les remplir tous</span>
             <div class="stack-2" id="thCriteria">${start.criteria.map(rowHtml).join('')}</div>
             <div><button type="button" class="btn btn--sm" id="thAdd">
               ${MM.icons.plus} Ajouter un critère</button></div>
@@ -150,17 +155,23 @@
           <label class="switch">
             <input type="checkbox" id="thArt" ${start.by_illustration ? 'checked' : ''}>
             <span class="switch__track"></span>
-            <span class="small">Compter par illustration : les éditions d'une carte qui
-              reprennent la même image ne font qu'une case, possédée dès que l'une l'est</span>
+            <span class="small">Compter par illustration : les éditions d’une carte qui
+              reprennent la même image ne font qu’une case, possédée dès que l’une l’est</span>
           </label>
           <div class="panel"><div class="panel__body stack-2" id="thPreview">
-            <p class="small muted">L'aperçu compte les cartes et les éditions trouvées.</p>
+            <p class="small muted">L’aperçu compte les cartes et les éditions trouvées.</p>
           </div></div>
           <datalist id="mmThemeFunctions"></datalist>
         </div>`,
+      // Un refus se lit sur sa propre ligne : a cote des deux boutons, un
+      // telephone ne lui laissait que le tiers de la largeur.
       footer: `
-        <button class="btn" type="button" id="thPreviewBtn">Aperçu</button>
-        <button class="btn btn--primary" type="button" id="thSave">Enregistrer</button>`,
+        <div class="cluster grow">
+          <p class="small" id="thError" role="alert" hidden
+             style="flex:1 1 100%;color:var(--danger)"></p>
+          <button class="btn" type="button" id="thPreviewBtn" style="margin-left:auto">Aperçu</button>
+          <button class="btn btn--primary" type="button" id="thSave">Enregistrer</button>
+        </div>`,
     });
     const root = dialog.root;
     const list = MM.el('#thCriteria', root);
@@ -183,15 +194,22 @@
       criteria: MM.els('.theme-crit', list).map(readRow),
     });
 
+    // Une ligne ajoutee ou redessinee prend le focus sur son choix de critere :
+    // au clavier, on repartait du haut de la fenetre.
+    const chooseField = (row) => MM.el('[data-field-select]', row).focus();
+
     MM.el('#thAdd', root).addEventListener('click', () => {
       list.insertAdjacentHTML('beforeend', rowHtml({ field: 'type', value: '' }));
+      chooseField(list.lastElementChild);
     });
 
     list.addEventListener('change', (event) => {
       if (!event.target.matches('[data-field-select]')) return;
       const row = event.target.closest('.theme-crit');
+      const at = [...list.children].indexOf(row);
       const not = MM.el('[data-not]', row).value === '1';
       row.outerHTML = rowHtml({ field: event.target.value, not });
+      chooseField(list.children[at]);
     });
 
     list.addEventListener('click', (event) => {
@@ -201,34 +219,52 @@
         return;
       }
       const remove = event.target.closest('[data-remove]');
-      if (remove) remove.closest('.theme-crit').remove();
+      if (!remove) return;
+      const row = remove.closest('.theme-crit');
+      const next = row.nextElementSibling || row.previousElementSibling;
+      row.remove();
+      (next ? MM.el('[data-remove]', next) : MM.el('#thAdd', root)).focus();
     });
+
+    const showError = (message) => {
+      const line = MM.el('#thError', root);
+      line.textContent = message;
+      line.hidden = !message;
+    };
 
     async function preview() {
       const host = MM.el('#thPreview', root);
       host.innerHTML = '<p class="small muted">Calcul…</p>';
+      showError('');
       try {
-        const data = await MM.api.post('/api/v2/themes/preview', definition());
-        const s = data.stats;
+        const { stats, sample } = await MM.api.post('/api/v2/themes/preview', definition());
         host.innerHTML = `
-          <p class="small"><span class="strong">${MM.fmt.plural(s.cards, 'carte')}</span>,
-            ${MM.fmt.plural(s.editions, unit(definition()))} · vous en possédez
-            <span class="strong">${MM.fmt.int(s.owned)}</span></p>
-          ${data.sample.length ? `<div class="card-grid card-grid--sm">${data.sample.map((e) => `
-            <article class="mtg-card mtg-card--flat" data-name="${esc(e.name)}">
-              <div class="mtg-card__frame">${MM.img.frame({ card_name: e.name,
-                image_normal: e.image_normal, image_small: e.image_small }, { size: 'small' })}</div>
+          <p class="small"><span class="strong">${MM.fmt.plural(stats.cards, 'carte')}</span>,
+            ${MM.fmt.plural(stats.editions, unit(definition()))} · vous en possédez
+            <span class="strong">${MM.fmt.int(stats.owned)}</span></p>
+          ${sample.length ? `<div class="card-grid card-grid--sm">${sample.map((card) => `
+            <article class="mtg-card" data-name="${esc(card.name)}">
+              <div class="mtg-card__frame" title="Ouvrir la fiche de ${esc(card.name)}">${
+                MM.img.frame({ card_name: card.name, image_normal: card.image_normal,
+                               image_small: card.image_small }, { size: 'small' })}</div>
+              <div class="mtg-card__foot"><div class="mtg-card__head">
+                <button class="mtg-card__name" type="button"
+                  ><span class="clamp-2">${esc(card.name)}</span></button></div></div>
             </article>`).join('')}</div>` : '<p class="small muted">Aucune carte ne répond à ces critères.</p>'}`;
-      } catch (err) {
-        host.innerHTML = `<p class="small" style="color:var(--danger)">${esc(err.message)}</p>`;
+        MM.announce(`${MM.fmt.plural(stats.cards, 'carte trouvée', 'cartes trouvées')}.`);
+      } catch (error) {
+        host.innerHTML = '<p class="small muted">L’aperçu n’a pas pu se calculer.</p>';
+        showError(error.message);
       }
     }
 
     MM.el('#thPreviewBtn', root).addEventListener('click', preview);
 
-    MM.el('#thSave', root).addEventListener('click', async (event) => {
-      const button = event.currentTarget;
-      button.disabled = true;
+    let saving = false;
+    MM.el('#thSave', root).addEventListener('click', async () => {
+      if (saving) return;
+      saving = true;
+      showError('');
       try {
         const body = definition();
         const result = initial
@@ -237,9 +273,9 @@
         dialog.close();
         MM.toast.ok(initial ? 'Collection modifiée.' : 'Collection créée.');
         if (onSaved) onSaved(initial ? initial.id : result.id);
-      } catch (err) {
-        MM.toast.error(err.message);
-        button.disabled = false;
+      } catch (error) {
+        showError(error.message);
+        saving = false;
       }
     });
   }
@@ -249,5 +285,9 @@
   const unit = (definition) => (definition && definition.by_illustration
     ? 'illustration' : 'édition');
 
-  window.MMThemes = { editor, unit };
+  /** Ce que voit un compte qui n'a pas acces a l'essai. */
+  const closed = () => MM.empty({ icon: 'collection', title: 'Bientôt disponible',
+    text: 'Les collections à thème sont en essai.' });
+
+  window.MMThemes = { editor, unit, closed };
 })();

@@ -17,119 +17,132 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  .add-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--sp-6); align-items: start; }
-  @media (max-width: 1080px) { .add-layout { grid-template-columns: 1fr; } }
+  .add-layout {
+    display: grid;
+    grid-template: "tools session" auto "results session" 1fr / minmax(0, 1fr) 320px;
+    gap: var(--sp-6);
+    align-items: start;
+  }
+  .add-tools { grid-area: tools; }
+  .add-results { grid-area: results; min-width: 0; }
 
-  .big-search { position: relative; }
-  .big-search input {
-    width: 100%;
-    padding: 16px 18px 16px 50px;
-    font-size: var(--text-lg);
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line-strong);
-    background: var(--bg-raised);
-    color: var(--text);
-  }
-  .big-search input:focus {
-    outline: none;
-    border-color: var(--line-accent);
-    box-shadow: 0 0 0 4px var(--accent-wash);
-  }
-  .big-search svg {
-    position: absolute; left: 18px; top: 50%; transform: translateY(-50%);
-    width: 20px; height: 20px; color: var(--text-3);
-  }
+  /* C'est le champ de la page : il se voit avant tout le reste. */
+  .add-tools .search .input { padding-block: var(--sp-4); font-size: var(--text-lg); }
 
-  /* Les options de l'exemplaire restent visibles : on les regle une fois
-     puis on ajoute en rafale sans y revenir. */
+  /* Les reglages restent visibles : on les fait une fois, puis on enchaine les
+     cartes sans y revenir. */
   .add-options {
-    display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center;
+    display: flex; flex-wrap: wrap; justify-content: space-between;
+    gap: var(--sp-3) var(--sp-6);
     padding: var(--sp-3) var(--sp-4);
     border-radius: var(--r-md);
     border: 1px solid var(--line);
     background: var(--surface);
   }
-
-  /* Plus de barre du haut sur grand ecran : le panier se cale en haut du
-     contenu, et ne compense sa hauteur qu'en dessous de 860 px. */
-  .basket { position: sticky; top: var(--sp-4); }
-  @media (max-width: 860px) {
-    .basket { top: calc(var(--topbar-h) + var(--sp-4)); }
+  /* La quantite se tape aussi : vingt Forets ne demandent pas vingt appuis. */
+  .add-options .stepper__value {
+    width: var(--tap);
+    border: 0;
+    background: none;
+    appearance: textfield;
   }
-  .basket__list { max-height: 52vh; overflow-y: auto; }
+  .add-options .stepper__value::-webkit-inner-spin-button { appearance: none; margin: 0; }
+  .add-options .stepper__value:focus-visible { outline-offset: -2px; }
 
-  .basket-row {
-    display: flex; align-items: center; gap: var(--sp-3);
-    padding: var(--sp-2) var(--sp-3);
-    border-bottom: 1px solid var(--line);
-    animation: fade var(--dur) var(--ease);
-  }
-  .basket-row:last-child { border-bottom: none; }
-  .basket-row img { width: 30px; aspect-ratio: var(--card-ratio); object-fit: cover; border-radius: 3px; }
-
+  .add-session { grid-area: session; position: sticky; top: var(--sp-4); }
+  .add-session__list { max-height: 52vh; overflow-y: auto; }
+  /* Au doigt, la hauteur minimale des lignes les laissait se tasser dans la
+     hauteur de la liste, une vignette sur l'autre. */
+  .add-session__list .row { flex: none; padding: var(--sp-2) var(--sp-4); }
 
   @media (max-width: 1080px) {
-    .basket { position: static; }
+    .add-layout { grid-template: "tools" "session" "results" / minmax(0, 1fr); gap: var(--sp-4); }
+    .add-session { position: static; }
+    .add-session__list { max-height: 40vh; }
+  }
+
+  /* Au telephone, le champ suit le defilement : dix cartes ajoutees d'affilee
+     demandaient dix remontees. Il ne peut coller que dans un parent aussi long
+     que la liste, d'ou les conteneurs effaces. */
+  @media (max-width: 860px) {
+    .add-layout { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); }
+    .add-tools, .add-tools .field { display: contents; }
+    .add-tools .search {
+      position: sticky; top: var(--topbar-h);
+      z-index: calc(var(--z-sticky) - 1);
+      margin-block: calc(-1 * var(--sp-2));
+      padding-block: var(--sp-2);
+      background: var(--bg);
+    }
+    .add-results { order: 1; scroll-margin-top: calc(var(--topbar-h) + var(--sp-4)); }
+
+    /* Une seule ligne, sans cadre : les premieres cartes montent d'autant. */
+    .add-options { flex-wrap: nowrap; gap: var(--sp-3); padding: 0; border: 0; background: none; }
+    .add-options .cluster { flex-direction: column; align-items: start; gap: var(--sp-1); }
+    .add-options .btn { padding-inline: clamp(var(--sp-2), 3vw, var(--sp-4)); }
+  }
+
+  /* Sous 16 px, Safari agrandit la page des qu'un champ prend le focus. */
+  @media (pointer: coarse) {
+    .add-options .stepper__value { font-size: 16px; }
   }
 </style>
 </head>
 <body>
 
-<div id="page">
+<div id="page" class="add-page">
   <div class="stack-2">
-    <h2 class="h2">Ajouter des cartes à ma collection</h2>
-    <p class="muted small">
-      Carte par carte, avec son édition et sa finition. Pour entrer une longue liste
-      d'un coup, passez plutôt par
-      <a href="/collection/import" style="color:var(--accent)">l'import d'une liste</a>.
-    </p>
+    <h1 class="h2">Ajouter des cartes</h1>
+    <p class="muted small">Carte par carte, avec son édition et sa finition. Une longue liste
+      s’ajoute d’un coup par <a class="accent" href="/collection/import">l’import</a>.</p>
   </div>
 
   <div class="add-layout">
-    <div class="stack-6">
-      <div class="stack">
-        <div class="big-search">
+    <div class="add-tools stack">
+      <div class="field">
+        <label class="label" for="q">Nom de la carte, en français ou en anglais</label>
+        <div class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-               stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-          <input id="q" type="search" placeholder="Nom de la carte…" autocomplete="off"
-                 autofocus enterkeyhint="search">
-        </div>
-
-        <div class="add-options">
-          <span class="label" style="margin:0">Ajouter en</span>
-          <div class="btn-group" role="group" aria-label="Finition">
-            <button class="btn btn--sm" data-finish="nonfoil" aria-pressed="true">Normale</button>
-            <button class="btn btn--sm" data-finish="foil" aria-pressed="false">Foil</button>
-            <button class="btn btn--sm" data-finish="etched" aria-pressed="false">Gravée</button>
-          </div>
-          <div class="cluster-2" style="margin-left:auto">
-            <span class="label" style="margin:0">Quantité</span>
-            <span class="stepper">
-              <button id="qtyDown" aria-label="Diminuer">−</button>
-              <span class="stepper__value" id="qtyValue">1</span>
-              <button id="qtyUp" aria-label="Augmenter">+</button>
-            </span>
-          </div>
+               stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <input class="input" id="q" type="search" placeholder="Anneau solaire, Sol Ring…"
+                 autocomplete="off" enterkeyhint="search">
         </div>
       </div>
 
-      <div id="results"></div>
+      <div class="add-options">
+        <div class="cluster">
+          <span class="label" id="finishLabel">Finition</span>
+          <div class="btn-group" role="group" aria-labelledby="finishLabel" id="finishes">
+            <button class="btn btn--sm" type="button" data-finish="nonfoil" aria-pressed="true">Normale</button>
+            <button class="btn btn--sm" type="button" data-finish="foil" aria-pressed="false">Foil</button>
+            <button class="btn btn--sm" type="button" data-finish="etched" aria-pressed="false">Gravée</button>
+          </div>
+        </div>
+        <div class="cluster">
+          <label class="label" for="quantity">Quantité</label>
+          <span class="stepper">
+            <button type="button" data-step="-1" aria-label="Un exemplaire de moins"></button>
+            <input class="stepper__value" id="quantity" type="number" inputmode="numeric"
+                   min="1" max="99" value="1">
+            <button type="button" data-step="1" aria-label="Un exemplaire de plus"></button>
+          </span>
+        </div>
+      </div>
     </div>
 
-    <aside class="basket panel">
-      <div class="panel__head">
-        <div class="stack-2">
-          <h2 class="h3">Cette session</h2>
-          <p class="xs dim" id="sessionSummary">Aucune carte ajoutée</p>
+    <div class="add-results stack" id="results"></div>
+
+    <aside class="add-session" aria-label="Cette session">
+      <details class="fold" id="session">
+        <summary>Cette session<span class="fold__meta" id="sessionSummary"></span></summary>
+        <ul class="rows add-session__list" id="sessionList"></ul>
+        <div class="fold__body stack-2">
+          <p class="small muted" id="sessionEmpty">Les cartes que vous ajoutez s’affichent ici,
+            avec de quoi annuler.</p>
+          <a class="btn btn--block" href="/collection">Voir ma collection</a>
+          <button class="btn btn--ghost btn--block" type="button" id="clearSession">Vider cette liste</button>
         </div>
-        <button class="btn btn--ghost btn--sm" id="clearSession" hidden>Effacer</button>
-      </div>
-      <div class="panel__body panel__body--flush">
-        <div class="basket__list" id="basket"></div>
-      </div>
-      <div class="panel__body" style="border-top:1px solid var(--line)">
-        <a class="btn btn--block" href="/collection">Voir ma collection</a>
-      </div>
+      </details>
     </aside>
   </div>
 </div>
@@ -137,252 +150,403 @@
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({
-    title: 'Ajouter des cartes',
-    nav: 'add',
-  });
+  const user = await MM.boot({ title: 'Ajouter des cartes', nav: 'collection', sub: 'add' });
   if (!user) return;
 
-  const state = { finish: 'nonfoil', quantity: 1, added: [], results: [] };
+  const { el, els, esc } = MM;
+  const FOUND_MAX = 18;
+  const DEFAULTS = { q: '' };
 
-  /* ── Options d'ajout ──────────────────────────────────────────────────── */
+  const field = el('#q');
+  const quantity = el('#quantity');
+  const results = el('#results');
+  const place = MM.place();
+  // Au doigt, rendre la main au champ ouvrirait le clavier sur la liste.
+  const precise = window.matchMedia('(hover: hover) and (pointer: fine)');
 
-  MM.els('[data-finish]').forEach((button) => {
-    button.addEventListener('click', () => {
-      state.finish = button.dataset.finish;
-      MM.els('[data-finish]').forEach((other) =>
-        other.setAttribute('aria-pressed', String(other === button)));
-    });
+  const state = { finish: 'nonfoil', quantity: 1, term: '', cards: [], added: [] };
+
+  /* ── Reglages ─────────────────────────────────────────────────────────── */
+
+  const FINISHES = { nonfoil: '', foil: ' en foil', etched: ' en gravée' };
+
+  /** La finition de l'exemplaire : celle de la page, sauf quand l'edition
+   *  choisie n'existe pas ainsi. */
+  function finishOf({ printing }) {
+    const offered = (printing && printing.finishes) || [];
+    if (!offered.length || offered.includes(state.finish)) return state.finish;
+    return offered.includes('nonfoil') ? 'nonfoil' : offered[0];
+  }
+
+  const codeOf = (printing) => `${printing.set_code} nº ${printing.collector_number}`;
+
+  /** La cote de reference du projet : la tendance, la meilleure offre a defaut. */
+  function priceOf(printing, finish) {
+    const normal = [printing.trend_price, printing.low_price];
+    const foil = [printing.foil_trend, printing.foil_low];
+    return (finish === 'nonfoil' ? normal : foil).find((price) => price > 0) ?? null;
+  }
+
+  /** Ce que les reglages de la page changent sur la vignette d'une carte. */
+  function settings(card) {
+    const finish = finishOf(card);
+    const count = state.quantity > 1 ? ` ${state.quantity}` : '';
+    const printed = card.printed_name === card.name ? '' : card.printed_name;
+    return {
+      item: card.printing ? { unit_price: priceOf(card.printing, finish) } : {},
+      options: {
+        primary: { act: 'add', icon: 'plus', label: `Ajouter${count}${FINISHES[finish]}` },
+        reason: finish === state.finish ? printed
+          : `Cette édition n’existe pas${FINISHES[state.finish] || ' en version normale'}.`,
+      },
+    };
+  }
+
+  const tiles = () => els('[data-tile]', results);
+  const sameCard = (name) => {
+    const key = MM.cardKey(name);
+    return (other) => MM.cardKey(other) === key;
+  };
+  const tileOf = (name) => tiles().find((node) => sameCard(name)(node.dataset.name));
+  const cardOf = (name) => state.cards.find((card) => sameCard(name)(card.name));
+
+  const applySettings = () => tiles().forEach((node) =>
+    MM.updateTile(node, settings(cardOf(node.dataset.name))));
+
+  el('#finishes').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-finish]');
+    if (!button) return;
+    state.finish = button.dataset.finish;
+    els('[data-finish]').forEach((other) =>
+      other.setAttribute('aria-pressed', String(other === button)));
+    applySettings();
   });
 
   function setQuantity(value) {
-    state.quantity = Math.max(1, Math.min(99, value));
-    MM.el('#qtyValue').textContent = state.quantity;
+    state.quantity = Math.max(1, Math.min(99, Math.round(value) || 1));
+    applySettings();
   }
-  MM.el('#qtyUp').addEventListener('click', () => setQuantity(state.quantity + 1));
-  MM.el('#qtyDown').addEventListener('click', () => setQuantity(state.quantity - 1));
+  const showQuantity = () => { quantity.value = state.quantity; };
+  els('[data-step]').forEach((button) => {
+    const step = Number(button.dataset.step);
+    button.innerHTML = step > 0 ? MM.icons.plus : MM.icons.minus;
+    button.addEventListener('click', () => { setQuantity(state.quantity + step); showQuantity(); });
+  });
+  // Les vignettes suivent la frappe. Redessinees en quittant le champ, elles
+  // perdaient le clic sur « Ajouter » qui l'avait fait quitter.
+  quantity.addEventListener('input', () => setQuantity(Number(quantity.value)));
+  quantity.addEventListener('change', showQuantity);
 
   /* ── Recherche ────────────────────────────────────────────────────────── */
 
-  const results = MM.el('#results');
-
-  /** Ce que montre la page tant qu'aucune recherche n'est en cours. Les noms
-   *  des cartes sont en anglais : c'est la premiere chose a savoir ici. */
   function showStart() {
     results.innerHTML = MM.toolIntro({
       icon: 'plus',
       title: 'Cherchez une carte par son nom',
-      text: 'Les noms sont en anglais, comme sur les cartes : « Sol Ring », pas '
-        + '« Anneau solaire ».',
+      text: 'Le nom français et le nom anglais conviennent tous les deux.',
       steps: [
         { title: 'Tapez les premières lettres',
-          text: 'Les propositions apparaissent au fil de la frappe, illustration '
-              + 'comprise, pour reconnaître l’édition d’un coup d’œil.' },
-        { title: 'Réglez finition et quantité',
-          text: 'Le choix reste actif d’un ajout à l’autre : réglez-le une fois, puis '
-              + 'enchaînez les cartes d’un même lot.' },
-        { title: 'Ajoutez d’un clic',
-          text: 'Chaque ajout s’inscrit dans le panneau « Cette session », où il peut '
-              + 'être annulé aussitôt.' },
+          text: 'Les cartes apparaissent au fil de la frappe. Celles que vous avez déjà le disent.' },
+        { title: 'Réglez la finition et la quantité',
+          text: 'Le réglage reste d’un ajout à l’autre : faites-le une fois pour tout un lot.' },
+        { title: 'Ajoutez, puis tapez la suivante',
+          text: 'Chaque ajout s’inscrit dans « Cette session », où il s’annule d’un geste.' },
       ],
+      checksTitle: 'Bon à savoir',
       checks: [
-        { strong: 'Les cartes déjà possédées :',
-          text: 'affichent leur quantité sur la vignette — inutile de vérifier ailleurs.' },
-        { strong: 'L’édition :',
-          text: 'le bouton « autre édition » liste les impressions disponibles avec leur prix.' },
-        { strong: 'Foil et gravée :',
-          text: 'comptées séparément de la version normale de la même carte.' },
+        { strong: 'L’édition',
+          text: 'se choisit sur la vignette. Sans ce choix, la carte entre avec la mention '
+            + '« Édition à préciser », que vous pourrez compléter plus tard.' },
+        { strong: 'Foil et gravée', text: 'se comptent à part de la version normale.' },
+        ...(precise.matches ? [{ strong: 'Au clavier,',
+          text: 'Entrée mène au premier résultat, Entrée l’ajoute, et le champ attend la suivante.' }] : []),
       ],
-      checksTitle: 'Ce qu’il faut savoir',
-      note: 'Pour saisir tout un lot, l’import d’une liste accepte le format '
-          + '« 1 Sol Ring » collé depuis n’importe quel site.',
     });
   }
 
-  showStart();
-
-  const search = MM.debounce(async (term) => {
-    if (term.length < 2) return;
-    results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(6)}</div>`;
-    try {
-      const data = await MM.api.get(
-        `/api/v2/cards/suggest?q=${encodeURIComponent(term)}&limit=18`);
-      state.results = data.cards;
-      render(data.cards, term);
-    } catch (err) {
-      results.innerHTML = MM.empty({ icon: 'warning', title: 'Recherche impossible',
-        text: err.message });
-    }
-  }, 240);
-
-  function render(cards, term) {
-    if (!cards.length) {
-      results.innerHTML = MM.empty({
-        icon: 'search',
-        title: 'Aucune carte trouvée',
-        text: `Rien ne correspond à « ${term} ». Vérifiez l'orthographe : les noms sont en anglais.`,
-      });
-      return;
-    }
-    results.innerHTML = `<div class="card-grid">${cards.map((card) => MM.cardTile(card, {
-      context: 'collection',
-      actions: [{ label: `${MM.esc(card.set_code || '')} · autre édition`,
-                  act: 'printings', variant: 'ghost',
-                  title: 'Choisir une autre édition de cette carte' }],
-    })).join('')}</div>`;
+  function tile(card) {
+    const { printing } = card;
+    const { item, options } = settings(card);
+    const { scryfall_id, image_small, image_normal } = printing || card;
+    const gesture = printing ? 'Changer l’édition' : 'Choisir l’édition';
+    // Sans choix, l'illustration est celle d'une edition que personne n'a
+    // designee : son code n'est pas ecrit, et ne sera pas enregistre.
+    return MM.cardTile({ ...card, scryfall_id, image_small, image_normal,
+      set_code: printing ? printing.set_code : null, ...item }, {
+      ...options, variant: 'collection', menu: card.owned ? ['manage'] : [],
+      note: `<button class="mtg-card__why" type="button" data-act="editions"
+        data-card="${esc(card.name)}" aria-label="${gesture} : ${esc(card.name)}">${gesture}</button>`,
+    });
   }
 
-  MM.el('#q').addEventListener('input', (event) => {
-    const term = event.target.value.trim();
-    if (term.length < 2) {
-      state.results = [];
-      showStart();
-      return;
+  function render() {
+    const { cards, term } = state;
+    const many = cards.length === FOUND_MAX;
+    results.innerHTML = cards.length ? `
+      <p class="small muted">${many
+        ? `Les ${FOUND_MAX} premières cartes trouvées. Un nom plus précis en montrera d’autres.`
+        : MM.fmt.plural(cards.length, 'carte trouvée', 'cartes trouvées')}</p>
+      <div class="card-grid">${cards.map(tile).join('')}</div>`
+      : MM.empty({ icon: 'search', title: 'Aucune carte trouvée',
+        text: `Rien ne correspond à « ${term} ». Vérifiez l’orthographe, ou essayez l’autre langue.` });
+    MM.announce(cards.length ? MM.fmt.plural(cards.length, 'carte trouvée', 'cartes trouvées')
+      : 'Aucune carte trouvée.');
+  }
+
+  // Une reponse en retard ne remplace pas celle du dernier nom tape.
+  let ticket = 0;
+  // Entree a ete pressee : le premier resultat prend le focus a son arrivee.
+  let enter = false;
+
+  function toFirst() {
+    const button = el('[data-act="add"]', results);
+    if (button) button.focus();
+  }
+
+  async function search(term) {
+    const mine = (ticket += 1);
+    state.term = term;
+    MM.urlState.write({ q: term }, DEFAULTS);
+    let found = { cards: [] };
+    if (term.length > 1) {
+      // Les resultats precedents restent le temps de la reponse : a chaque
+      // lettre, la liste clignotait.
+      if (!tiles().length) results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(6)}</div>`;
+      results.setAttribute('aria-busy', 'true');
+      found = await MM.api.get('/api/v2/cards/suggest' + MM.api.qs({ q: term, limit: FOUND_MAX }))
+        .catch((error) => ({ cards: [], error }));
+      if (mine !== ticket) return;
     }
-    search(term);
-  });
+    state.cards = found.cards;
+    if (found.error) {
+      results.innerHTML = MM.failure(found.error.message);
+      state.term = null;   // Entree, ou la meme frappe, relance la recherche
+    } else if (term.length > 1) render();
+    else showStart();
+    results.removeAttribute('aria-busy');
+    // La page defilee, le champ est colle en haut : la nouvelle liste se montre
+    // par son debut, et non la ou l'on etait dans la precedente.
+    if (results.getBoundingClientRect().top < field.getBoundingClientRect().bottom) {
+      results.scrollIntoView();
+    }
+    if (enter) toFirst();
+    enter = false;
+    place.restore();
+  }
+
+  const typed = () => field.value.trim();
+  const searchSoon = MM.debounce(() => { if (typed() !== state.term) search(typed()); }, 240);
+  field.addEventListener('input', () => { enter = false; searchSoon(); });
+  // Le nom suivant remplace le precedent, sans qu'il faille l'effacer.
+  field.addEventListener('focus', () => setTimeout(() => field.select()));
+
+  [field, quantity].forEach((input) => input.addEventListener('keydown', (event) => {
+    // Une touche restee enfoncee ne doit pas enchainer les ajouts.
+    if (event.key !== 'Enter' || event.repeat) return;
+    event.preventDefault();
+    if (typed() !== state.term) search(typed());
+    if (results.hasAttribute('aria-busy')) enter = true;
+    else toFirst();
+  }));
 
   /* ── Ajout ────────────────────────────────────────────────────────────── */
 
+  const FACTS = ['owned', 'used', 'free', 'opened', 'deck_count', 'status'];
+
+  /** Les comptes de la carte viennent du serveur ; sa vignette les reprend. */
+  function showFacts(name, source) {
+    const card = cardOf(name);
+    if (!card || !source) return;
+    const facts = Object.fromEntries(FACTS.map((key) => [key, source[key]]));
+    Object.assign(card, facts);
+    MM.updateTile(tileOf(name), { item: facts, options: { menu: card.owned ? ['manage'] : [] } });
+  }
+  const readFacts = (name) => MM.resolveCards([name])
+    .then((known) => showFacts(name, known[name]))
+    .catch(() => { /* l'ajout est fait ; ses comptes se reliront avec la page */ });
+
+  function nextCard() {
+    field.focus({ preventScroll: true });
+    // Les recherches recentes s'ouvriraient sur la carte qui vient d'entrer.
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  }
+
+  async function add(card, { keyboard }) {
+    if (card.busy) return;
+    card.busy = true;
+    const count = state.quantity;
+    const finish = finishOf(card);
+    const { printing } = card;
+    // Sans attendre la reponse : le nom suivant se tape deja.
+    if (keyboard || precise.matches) nextCard();
+    try {
+      const { item } = await MM.api.post('/api/v2/collection/items', {
+        card_name: card.name, quantity: count, finish,
+        set_code: printing ? printing.set_code : null,
+        collector_number: printing ? printing.collector_number : null,
+      });
+      state.added.unshift({
+        id: item.id, name: card.name, quantity: count,
+        image: (printing || card).image_small,
+        what: [`×${count}`, printing ? codeOf(printing) : 'Édition à préciser',
+               MM.fmt.finish(item.finish)].filter(Boolean).join(' · '),
+      });
+      renderSession();
+
+      const node = tileOf(card.name);
+      if (node) {
+        MM.updateTile(node, { options: { primary: { act: 'add', icon: 'check', done: true,
+          label: count > 1 ? `${count} ajoutées` : 'Ajoutée' } } });
+        setTimeout(() => MM.updateTile(node, settings(card)), 1600);
+      }
+      MM.announce(`${card.name} : ${MM.fmt.plural(count, 'exemplaire ajouté', 'exemplaires ajoutés')}.`);
+      readFacts(card.name);
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      // La duree d'un double-clic : le second temps ajoutait une carte de trop.
+      setTimeout(() => { card.busy = false; }, 500);
+    }
+  }
+
   results.addEventListener('click', (event) => {
-    // L'ajout passe par le reglage « en collection » de la vignette ; ce
-    // bouton ne sert qu'a choisir une edition precise.
-    const printings = event.target.closest('[data-act="printings"]');
-    if (!printings) return;
-    const card = state.results.find((item) => item.name === printings.dataset.card);
-    if (card) choosePrinting(card);
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const card = cardOf(button.dataset.card);
+    if (button.dataset.act === 'retry') search(typed());
+    // Un clic donne au clavier n'a pas de rang.
+    else if (button.dataset.act === 'add') add(card, { keyboard: event.detail === 0 });
+    else if (button.dataset.act === 'editions') chooseEdition(card);
   });
 
+  // La fiche d'une carte peut aussi changer ses exemplaires.
+  document.addEventListener('mm:card-change', (event) => readFacts(event.detail.card_name));
 
-  async function addCard(card, node, override) {
-    if (!card) return;
-    const payload = {
-      card_name: card.name,
-      quantity: state.quantity,
-      set_code: (override && override.set_code) || card.set_code,
-      collector_number: (override && override.collector_number) || card.collector_number,
-      finish: state.finish,
-    };
-    try {
-      const result = await MM.api.post('/api/v2/collection/items', payload);
-      card.owned = (card.owned || 0) + state.quantity;
+  /* ── Edition ──────────────────────────────────────────────────────────── */
 
-      if (node) {
-        node.classList.add('is-added');
-        const badge = MM.el('.mtg-card__qty', node);
-        if (badge) badge.textContent = card.owned;
-        else MM.el('.mtg-card__frame', node).insertAdjacentHTML('beforeend',
-          `<span class="mtg-card__qty">${card.owned}</span>`);
-        setTimeout(() => node.classList.remove('is-added'), 900);
-      }
-
-      pushToBasket({
-        id: result.item.id,
-        name: card.name,
-        image: card.image_small,
-        quantity: state.quantity,
-        set_code: payload.set_code,
-        finish: state.finish,
-        total: result.item.quantity,
-      });
-    } catch (err) {
-      MM.toast.error(err.message);
-    }
-  }
-
-  /* ── Choix de l'édition ───────────────────────────────────────────────── */
-
-  async function choosePrinting(card) {
-    const modal = MM.modal({
-      title: `Éditions de ${card.name}`,
-      wide: true,
-      body: '<div class="center" style="padding:40px"><span class="spinner spinner--lg"></span></div>',
-    });
-    try {
-      const data = await MM.api.get(
-        `/api/v2/cards/${encodeURIComponent(card.name)}/printings?limit=60`);
-      modal.body.innerHTML = `<div class="card-grid card-grid--sm">
-        ${data.printings.map((printing, index) => `
-          <article class="mtg-card" data-p="${index}" style="cursor:pointer">
-            <div class="mtg-card__frame">${MM.img.frame(printing)}</div>
-            <div class="mtg-card__foot">
-              <span class="mtg-card__name" data-no-detail>${MM.esc(printing.set_code)}
-                ${printing.collector_number ? '#' + MM.esc(printing.collector_number) : ''}</span>
-              <span class="mtg-card__meta truncate">${MM.esc(printing.set_name || '')}</span>
-            </div>
-          </article>`).join('')}</div>`;
-
-      modal.body.addEventListener('click', async (event) => {
-        const chosen = event.target.closest('[data-p]');
-        if (!chosen) return;
-        const printing = data.printings[Number(chosen.dataset.p)];
-        await addCard(card, null, printing);
-        MM.toast.ok(`${card.name} (${printing.set_code}) ajoutée.`);
-        modal.close();
-      });
-    } catch (err) {
-      modal.body.innerHTML = `<p class="muted">${MM.esc(err.message)}</p>`;
-    }
-  }
-
-  /* ── Journal de session ───────────────────────────────────────────────── */
-
-  function pushToBasket(entry) {
-    state.added.unshift(entry);
-    renderBasket();
-  }
-
-  function renderBasket() {
-    const host = MM.el('#basket');
-    const copies = state.added.reduce((sum, entry) => sum + entry.quantity, 0);
-
-    MM.el('#sessionSummary').textContent = state.added.length
-      ? `${MM.fmt.plural(copies, 'carte')} ajoutée${copies > 1 ? 's' : ''}`
-      : 'Aucune carte ajoutée';
-    MM.el('#clearSession').hidden = !state.added.length;
-
-    if (!state.added.length) {
-      host.innerHTML = `<p class="xs dim" style="padding:var(--sp-4)">
-        Les cartes ajoutées apparaissent ici, avec la possibilité d'annuler.</p>`;
-      return;
-    }
-
-    host.innerHTML = state.added.map((entry, index) => `
-      <div class="basket-row">
-        ${entry.image ? `<img src="${MM.esc(entry.image)}" alt="" loading="lazy">` : ''}
-        <div class="grow" style="min-width:0">
-          <p class="small truncate">${MM.esc(entry.name)}</p>
-          <p class="xs dim">${MM.esc(entry.set_code || '')}
-            ${MM.fmt.finish(entry.finish) ? '· ' + MM.fmt.finish(entry.finish) : ''}
-            · +${entry.quantity}</p>
+  function editionTile(card, printing, index) {
+    const code = codeOf(printing);
+    const name = printing.set_name || printing.set_code;
+    const missing = finishOf({ printing }) !== state.finish;
+    const price = priceOf(printing, finishOf({ printing }));
+    return `
+      <article class="mtg-card" data-pick="${index}">
+        <div class="mtg-card__frame" data-no-detail>${MM.img.frame({ ...printing, card_name: card.name })}</div>
+        <div class="mtg-card__foot">
+          <div class="mtg-card__head">
+            <button class="mtg-card__name" type="button" data-no-detail
+                    aria-label="Choisir cette édition : ${esc(name)}, ${esc(code)}"
+              ><span class="clamp-2">${esc(name)}</span></button>
+          </div>
+          <span class="mtg-card__meta"><span>${esc(code)}</span>
+            <span class="mtg-card__price ${price === null ? 'dim' : ''}">${
+              price === null ? 'sans prix' : MM.fmt.eur(price)}</span></span>
+          ${missing ? `<span class="xs dim">n’existe pas${
+            FINISHES[state.finish] || ' en version normale'}</span>` : ''}
         </div>
-        <button class="btn btn--ghost btn--sm btn--icon" data-undo="${index}"
-                aria-label="Annuler cet ajout">${MM.icons.close}</button>
-      </div>`).join('');
+      </article>`;
   }
 
-  MM.el('#basket').addEventListener('click', async (event) => {
+  async function chooseEdition(card) {
+    const dialog = MM.modal({
+      title: `Édition de ${card.name}`, wide: true,
+      body: '',
+      footer: card.printing
+        ? '<button class="btn" type="button" data-none>Ne pas préciser l’édition</button>' : '',
+    });
+    let printings = [];
+
+    async function load() {
+      dialog.body.innerHTML = `<p class="sr-only">Chargement des éditions…</p>
+        <div class="card-grid card-grid--sm">${MM.cardSkeletons(12)}</div>`;
+      try {
+        const data = await MM.api.get(`/api/v2/cards/${encodeURIComponent(card.name)}/detail`);
+        printings = data.printings || [];
+        dialog.body.innerHTML = `<div class="card-grid card-grid--sm editions">${
+          printings.map((printing, index) => editionTile(card, printing, index)).join('')}</div>`;
+        const first = el('[data-pick] button', dialog.body);
+        if (first) first.focus();
+      } catch (error) {
+        dialog.body.innerHTML = MM.failure(error.message);
+      }
+    }
+
+    dialog.root.addEventListener('click', (event) => {
+      if (event.target.closest('[data-act="retry"]')) { load(); return; }
+      const picked = event.target.closest('[data-pick]');
+      if (!picked && !event.target.closest('[data-none]')) return;
+      card.printing = picked ? printings[Number(picked.dataset.pick)] : null;
+      const node = tileOf(card.name);
+      if (node) node.outerHTML = tile(card);
+      dialog.close();
+      const button = node && el('[data-act="add"]', tileOf(card.name));
+      if (button) button.focus();
+    });
+    load();
+  }
+
+  /* ── Cette session ────────────────────────────────────────────────────── */
+
+  // Sur une colonne, la liste ouverte repousserait les cartes trouvees.
+  el('#session').open = !window.matchMedia('(max-width: 1080px)').matches;
+
+  function renderSession() {
+    const { added } = state;
+    const copies = added.reduce((sum, entry) => sum + entry.quantity, 0);
+    el('#sessionSummary').textContent = added.length
+      ? MM.fmt.plural(copies, 'exemplaire ajouté', 'exemplaires ajoutés') : 'Aucun ajout';
+    el('#sessionEmpty').hidden = added.length > 0;
+    el('#clearSession').hidden = !added.length;
+    el('#sessionList').innerHTML = added.map((entry, index) => `
+      <li class="row">
+        ${entry.image ? `<img class="row__thumb" src="${esc(entry.image)}" alt="" loading="lazy">`
+          : '<span class="row__thumb"></span>'}
+        <div class="row__main">
+          <p class="row__title">${esc(entry.name)}</p>
+          <p class="row__sub">${esc(entry.what)}</p>
+        </div>
+        <button class="btn btn--ghost btn--sm btn--icon" type="button" data-undo="${index}"
+                aria-label="Annuler l’ajout de ${esc(entry.name)}">${MM.icons.close}</button>
+      </li>`).join('');
+  }
+
+  el('#sessionList').addEventListener('click', async (event) => {
     const button = event.target.closest('[data-undo]');
-    if (!button) return;
+    if (!button || button.dataset.busy) return;
+    button.dataset.busy = '1';
     const index = Number(button.dataset.undo);
     const entry = state.added[index];
-    const remaining = entry.total - entry.quantity;
     try {
-      if (remaining <= 0) await MM.api.del(`/api/v2/collection/items/${entry.id}`);
-      else await MM.api.patch(`/api/v2/collection/items/${entry.id}`, { quantity: remaining });
-      state.added.splice(index, 1);
-      renderBasket();
+      // Ce que cet ajout a apporte a sa ligne, et rien de plus : elle a pu
+      // recevoir d'autres exemplaires depuis.
+      const result = await MM.api.post('/api/v2/collection/adjust',
+        { card_name: entry.name, id: entry.id, delta: -entry.quantity });
+      state.added = state.added.filter((other) => other !== entry);
+      renderSession();
+      const left = els('[data-undo]');
+      if (left.length) left[Math.min(index, left.length - 1)].focus();
+      else field.focus();
+      showFacts(entry.name, result);
       MM.toast(`Ajout de ${entry.name} annulé.`);
-    } catch (err) { MM.toast.error(err.message); }
+    } catch (error) {
+      delete button.dataset.busy;
+      MM.toast.error(error.message);
+    }
   });
 
-  MM.el('#clearSession').addEventListener('click', () => {
+  el('#clearSession').addEventListener('click', () => {
     state.added = [];
-    renderBasket();
+    renderSession();
+    MM.toast('Liste vidée. Vos cartes restent dans votre collection.');
+    nextCard();
   });
 
-  renderBasket();
-  MM.el('#q').focus();
+  renderSession();
+  field.value = MM.urlState.read(DEFAULTS).q;
+  search(typed());
+  // Une recherche deja dans l'adresse montre ses cartes, pas les recherches recentes.
+  MM.recall.load();
+  if (precise.matches && !typed()) field.focus();
 })();
 </script>
 </body>

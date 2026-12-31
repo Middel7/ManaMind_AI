@@ -33,13 +33,13 @@
 <div id="page">
   <div class="stack-2">
     <div class="between themes-head">
-      <h2 class="h2">Mes collections à thème</h2>
+      <h1 class="h2">Mes collections à thème</h1>
       <button class="btn btn--primary btn--sm" id="newBtn" type="button">Nouvelle collection</button>
     </div>
     <p class="muted small">
       Un objectif de collection défini par des critères : toutes les éditions des anges,
       tout ce qui coûte 4… La liste se recalcule à chaque ouverture, et les cartes des
-      nouvelles extensions y entrent d'elles-mêmes.
+      nouvelles extensions y entrent d’elles-mêmes.
     </p>
   </div>
 
@@ -50,15 +50,14 @@
 <script src="/static/js/themes.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Mes collections à thème', nav: 'themes' });
+  const user = await MM.boot({ title: 'Mes collections à thème', nav: 'collection', sub: 'themes' });
   if (!user) return;
 
   const results = MM.el('#results');
 
   if (user.role !== 'admin') {
     MM.el('#newBtn').hidden = true;
-    results.innerHTML = MM.empty({ icon: 'collection', title: 'Bientôt disponible',
-      text: 'Les collections à thème sont en essai.' });
+    results.innerHTML = MMThemes.closed();
     return;
   }
 
@@ -67,7 +66,7 @@
     if (!s) {
       return `
         <a class="deck-chip" href="/collection/themes/${entry.id}">
-          <span class="deck-chip__name truncate">${MM.esc(entry.name)}</span>
+          <span class="deck-chip__name clamp-2">${MM.esc(entry.name)}</span>
           <span class="deck-chip__meta">${MM.esc(entry.error || '')}</span>
         </a>`;
     }
@@ -76,10 +75,10 @@
     return `
       <a class="deck-chip" href="/collection/themes/${entry.id}">
         ${art ? `<span class="deck-chip__art" style="background-image:url('${MM.esc(art)}')"></span>` : ''}
-        <span class="deck-chip__name truncate">${MM.esc(entry.name)}</span>
+        <span class="deck-chip__name clamp-2">${MM.esc(entry.name)}</span>
         <span class="deck-chip__meta num">
           ${MM.fmt.int(s.owned)} / ${MM.fmt.plural(s.editions, MMThemes.unit(entry))} · ${MM.fmt.pct(pct)}</span>
-        <div class="progress"><div class="progress__bar" style="width:${pct.toFixed(1)}%"></div></div>
+        ${MM.progress(pct)}
         <span class="deck-chip__meta num">
           ${MM.fmt.eur(s.value_owned)} possédés · ${MM.fmt.eur(s.cost_missing)} manquants</span>
       </a>`;
@@ -93,16 +92,22 @@
       results.innerHTML = data.collections.length
         ? `<div class="deck-strip themes">${data.collections.map(chip).join('')}</div>`
         : MM.empty({ icon: 'collection', title: 'Aucune collection à thème',
-            text: 'Créez-en une avec « Nouvelle collection » : un nom, une langue et des critères.' });
+            text: 'Un nom, une langue et des critères suffisent pour en créer une.',
+            action: { act: 'new', label: 'Créer une collection' } });
     } catch (err) {
-      results.innerHTML = MM.empty({ icon: 'collection', title: 'Chargement impossible',
-        text: err.message });
+      results.innerHTML = MM.failure(err.message);
     }
   }
 
-  MM.el('#newBtn').addEventListener('click', () => MMThemes.editor({
+  const create = () => MMThemes.editor({
     onSaved: (id) => { location.href = `/collection/themes/${id}`; },
-  }));
+  });
+  MM.el('#newBtn').addEventListener('click', create);
+  results.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    if (button.dataset.act === 'new') create(); else load();
+  });
 
   load();
 })();

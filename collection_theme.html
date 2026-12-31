@@ -20,6 +20,10 @@
   /* Le titre et ses trois boutons passent l'un sous l'autre a 420 px plutot
      que de deborder. */
   .theme-page .between { flex-wrap: wrap; gap: var(--sp-3); }
+  /* Les gestes sur la liste restent au bout de la rangee d'onglets, et passent
+     dessous quand la place manque. */
+  .theme-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); }
+  .theme-bar .view-tabs { flex: 1 1 260px; }
   /* Grille dense : une colonne par tuile, chaque carte en couvre autant
      qu'elle a de tuiles (fixe par layout()). En ligne simple, une carte trop
      large pour la fin d'une rangee y laissait un trou ; « dense » y fait
@@ -35,10 +39,10 @@
   .theme-page .theme-card { min-width: 0; }
   /* Le titre suit la largeur des tuiles au lieu de l'imposer : un long nom
      elargissait le bloc d'une tuile unique. */
-  .theme-page .theme-card__head { width: 0; min-width: 100%; }
+  .theme-page .theme-card__head { width: 0; min-width: 100%; gap: 0; }
   /* L'en-tete a toujours la meme hauteur : un nom sur une ligne ou deux, ou
      sans nom anglais, decalait les visuels d'une meme rangee. */
-  .theme-page .theme-card__head h3 {
+  .theme-page .theme-card__head h2 {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
     overflow: hidden; min-height: 2lh;
   }
@@ -49,43 +53,122 @@
     display: flex; flex-wrap: wrap; gap: var(--sp-5); margin-top: var(--sp-3);
   }
   .theme-page .theme-card .mtg-card { width: var(--tile); }
-  /* Les filtres partagent la ligne ; sur telephone ils passent a la ligne. */
-  .theme-page .theme-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-  .theme-page .theme-filters .input { flex: 1 1 200px; width: auto; min-width: 0; }
-  .theme-page .theme-filters .select { flex: 0 1 200px; width: auto; min-width: 0; }
+  /* Acheter et declarer possedee se partagent la premiere ligne : trois boutons
+     l'un sous l'autre faisaient plus de la moitie de la vignette. */
+  .theme-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+  .theme-actions .btn { flex: 1 1 auto; padding-inline: var(--sp-2); }
+
+  .theme-filters { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+  .theme-filters .select { width: 200px; }
+  .theme-page #fSort { width: auto; }
+  /* Au telephone, la recherche prend sa ligne ; le tri et les filtres se
+     partagent la suivante. */
+  @media (max-width: 680px) {
+    .theme-page .toolbar { gap: var(--sp-2); }
+    .theme-page .toolbar__search { flex: 1 1 100%; }
+    .theme-page #fSort { flex: 1 1 100px; min-width: 0; }
+  }
+  /* A 360 px, il manquait 4 px pour deux tuiles par rangee : une seule tenait,
+     et la moitie de l'ecran restait vide. */
+  @media (max-width: 420px) {
+    .theme-page .theme-flow, .theme-page .theme-card .card-grid { column-gap: var(--sp-4); }
+  }
 </style>
 </head>
 <body>
 
 <div id="page" class="theme-page">
-  <div id="head"></div>
-  <div id="results"></div>
+  <div class="stack">
+    <div class="between">
+      <div class="stack-2">
+        <h1 class="h2" id="name">Collection à thème</h1>
+        <p class="small muted" id="counted"></p>
+      </div>
+      <div class="cluster-2" id="gestures" hidden>
+        <button class="btn btn--sm" id="editBtn" type="button">Modifier</button>
+        <button class="btn btn--sm" id="dupBtn" type="button">Dupliquer</button>
+        <button class="btn btn--sm btn--danger" id="delBtn" type="button">Supprimer</button>
+      </div>
+    </div>
+    <div class="stats" id="stats" hidden></div>
+  </div>
+
+  <div class="stack" id="tools" hidden>
+    <div class="theme-bar">
+      <div class="view-tabs" id="views">
+        <button class="view-tab" type="button" data-tab="owned">Possédées
+          <span class="view-tab__count" id="ownedCount"></span></button>
+        <button class="view-tab" type="button" data-tab="wanted">Recherchées
+          <span class="view-tab__count" id="wantedCount"></span></button>
+      </div>
+      <div class="cluster-2" id="wantedTools" hidden>
+        <button class="btn btn--sm" id="buyAll" type="button"></button>
+        <button class="btn btn--sm" id="exportBtn" type="button"
+                title="Quantité, nom, extension et numéro de chaque carte de cette liste"
+          >Exporter (.txt)</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="search toolbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input class="input" id="fSearch" type="search" placeholder="Rechercher une carte…"
+               aria-label="Rechercher une carte de cette collection" enterkeyhint="search">
+      </div>
+      <div class="theme-filters" id="filters">
+        <select class="select" id="fSet" aria-label="Extension"></select>
+        <select class="select" id="fRarity" aria-label="Rareté"></select>
+      </div>
+      <select class="select" id="fSort" aria-label="Trier par">
+        <option value="value">Valeur décroissante</option>
+        <option value="name">Ordre alphabétique</option>
+      </select>
+      <button class="btn" type="button" id="toggleFilters">Filtres</button>
+    </div>
+    <div id="activeFilters" hidden></div>
+    <p class="small muted" id="count"></p>
+  </div>
+
+  <div id="cards"></div>
 </div>
 
 <script src="/static/js/mm.js"></script>
 <script src="/static/js/themes.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Collection à thème', nav: 'themes',
+  const user = await MM.boot({ title: 'Collection à thème', nav: 'collection', sub: 'themes',
                                back: '/collection/themes' });
   if (!user) return;
 
+  const { el, els, esc } = MM;
+  const list = el('#cards');
+  if (user.role !== 'admin') {
+    list.innerHTML = MMThemes.closed();
+    return;
+  }
+
   const id = Number(location.pathname.split('/').pop());
-  const head = MM.el('#head');
-  const results = MM.el('#results');
   const PAGE = 40;
 
-  const state = { tab: 'owned', search: '', set: '', rarity: '', sort: 'value', shown: PAGE };
+  const DEFAULTS = { tab: 'owned', search: '', set: '', rarity: '', sort: 'value' };
+  const place = MM.place(() => ({ shown: state.shown }));
+  const state = { ...MM.urlState.read(DEFAULTS), shown: (place.saved && place.saved.shown) || PAGE };
+  // Une adresse retouchee a la main ouvre la vue de depart.
+  if (state.tab !== 'wanted') state.tab = DEFAULTS.tab;
+  if (state.sort !== 'name') state.sort = DEFAULTS.sort;
   let data = null;
-  // Cartes deja dans la buylist : leur bouton le dit, et un second clic les
-  // en retire.
+  // Cartes deja dans les achats : leur bouton le dit, et un second appui les en
+  // retire.
   let pinned = new Set();
+  let setNames = new Map();
 
   const priceOf = (edition) => edition.price || 0;
   // Recherche sans accents ni casse : « faucheuse du vol d'argent » trouve
   // « Faucheuse du Vol d'Argent de lune ».
   const fold = (value) => String(value || '').normalize('NFD')
-    .replace(/[̀-ͯ]/g, '').toLowerCase();
+    .replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
+  const editionCode = (set, number) => `${set}${number ? ` nº ${number}` : ''}`;
 
   /** Les cartes de l'onglet courant, filtrees et triees. Une carte se trouve
    *  sous son nom anglais comme sous son nom dans la langue de la collection. */
@@ -117,270 +200,296 @@
     return cards;
   }
 
+  /* ── Vignettes ────────────────────────────────────────────────────────── */
+
+  /** Les gestes d'une edition recherchee. Une edition possedee n'en porte pas :
+   *  ni achat, ni retour en arriere. */
+  function actions(card, edition, buyCode) {
+    const bought = pinned.has(card.name.toLowerCase());
+    const buying = bought ? 'Retirer de mes achats' : 'Ajouter à mes achats';
+    const { set_code, collector_number, cardmarket_id } = edition;
+    return `
+      <div class="mtg-card__control theme-actions">
+        <a class="btn btn--sm btn--outline" target="_blank" rel="noopener"
+           href="${esc(MM.market.buyEdition(cardmarket_id, card.name))}"
+           aria-label="Acheter : ${esc(card.name)}, ${esc(buyCode)}, sur Cardmarket (nouvel onglet)"
+          >Acheter</a>
+        <button class="btn btn--sm" type="button" data-own
+                data-set="${esc(set_code)}" data-num="${esc(collector_number)}"
+                title="Compter cette édition comme possédée, dans cette collection seulement"
+                aria-label="Possédée : ${esc(card.name)}, ${esc(editionCode(set_code, collector_number))}"
+          >Possédée</button>
+        <button class="btn btn--sm ${bought ? 'is-done' : ''}" type="button" data-buy="${esc(card.name)}"
+                aria-label="${buying} : ${esc(card.name)}">${buying}</button>
+      </div>`;
+  }
+
+  /** Une edition, ou une illustration. Son titre est l'extension : le nom de la
+   *  carte est ecrit une fois, au-dessus de ses tuiles. Possede se compte ici par
+   *  edition et par langue : le repere commun de disponibilite, qui compte la
+   *  carte entiere, n'y a pas sa place. */
   function tile(card, edition) {
-    // Une edition declaree possedee ne porte pas de mention : sous l'onglet
-    // « Possedees », elle l'est, et le bouton « Annuler » suffit a la reprendre.
-    const marks = [];
-    if (edition.copies) {
-      marks.push(`<span class="badge badge--ok">possédée ×${MM.fmt.int(edition.copies)}</span>`);
-    }
-    const inBuylist = pinned.has(card.name.toLowerCase());
-    const editionKey = `data-set="${MM.esc(edition.set_code)}" data-num="${MM.esc(edition.collector_number)}"`;
+    const name = edition.set_name || edition.set_code;
+    const code = editionCode(edition.set_code, edition.collector_number);
     // Compte par illustration : la tuile montre l'edition la plus ancienne mais
     // achete la moins chere.
-    const buyOther = edition.buy_set_code && (edition.buy_set_code !== edition.set_code
-      || edition.buy_collector_number !== edition.collector_number);
-    const buyLabel = `${edition.buy_set_code} #${edition.buy_collector_number}`;
-    // Une tuile possedee n'a plus de geste : ni achat, ni retour en arriere.
-    // Seule une tuile recherchee porte ses boutons.
-    const own = edition.owned ? '' : `<button class="btn btn--sm btn--block" type="button" data-own ${editionKey}
-               title="Compter cette édition comme possédée, dans cette collection seulement"
-               >Possédée</button>`;
+    const buyCode = edition.buy_set_code
+      ? editionCode(edition.buy_set_code, edition.buy_collector_number) : code;
     return `
-      <article class="mtg-card" data-name="${MM.esc(card.name)}"
-               title="${MM.esc(MM.fmt.rarity(edition.rarity))}">
-        <div class="mtg-card__frame" title="Voir ${MM.esc(card.name)} en grand">
+      <article class="mtg-card" data-name="${esc(card.name)}">
+        <div class="mtg-card__frame" title="Ouvrir la fiche de ${esc(card.name)}">
           ${MM.img.frame({ card_name: card.name, scryfall_id: edition.scryfall_id,
                            image_normal: edition.image_normal, image_small: edition.image_small })}
         </div>
         <div class="mtg-card__foot">
-          <span class="mtg-card__name" data-no-detail
-                title="${MM.esc(edition.set_name || edition.set_code)}"
-            >${MM.esc(edition.set_name || edition.set_code)}</span>
-          <span class="mtg-card__meta">
-            <span>${MM.esc(edition.set_code)}${edition.collector_number
-              ? ` #${MM.esc(edition.collector_number)}` : ''}</span>
-            ${edition.price != null
-              ? `<span class="mtg-card__price" ${buyOther ? `title="Prix de ${MM.esc(buyLabel)}, l'édition la moins chère de cette illustration"` : ''}
-                  >${buyOther ? 'dès ' : ''}${MM.fmt.eur(edition.price)}</span>`
-              : '<span class="dim">non cotée</span>'}
-          </span>
-          ${marks.length ? `<span class="mtg-card__meta"><span class="cluster">${marks.join('')}</span></span>` : ''}
-          ${edition.owned ? '' : `
-          <span class="mtg-card__bottom">
-            <span class="mtg-card__market">
-              <a class="btn btn--sm" target="_blank" rel="noopener"
-                 href="${MM.esc(MM.market.buyEdition(edition.cardmarket_id, card.name))}"
-                 title="${buyOther ? `Voir les offres de ${MM.esc(buyLabel)}, l'édition la moins chère de cette illustration, sur Cardmarket`
-                   : 'Voir les offres de cette édition sur Cardmarket'}">Acheter</a>
-              <button class="btn btn--sm ${inBuylist ? 'is-done' : ''}" type="button"
-                      data-buy="${MM.esc(card.name)}" aria-pressed="${inBuylist}"
-                      title="${inBuylist ? 'Retirer cette carte de ma buylist'
-                        : "Ajouter cette carte à ma buylist : elle retient la carte, pas l'édition"}"
-                >${inBuylist ? 'En buylist' : 'Buylist'}</button>
-            </span>
-            ${own}
-          </span>`}
+          <div class="mtg-card__head">
+            <button class="mtg-card__name" type="button" data-card-detail="${esc(card.name)}"
+                    aria-label="${esc(name)} : ouvrir la fiche de ${esc(card.name)}"
+              ><span class="clamp-2">${esc(name)}</span></button>
+          </div>
+          <div class="mtg-card__meta">
+            <span title="${esc(MM.fmt.rarity(edition.rarity))}">${esc(code)}</span>
+            <span class="mtg-card__price ${edition.price == null ? 'dim' : ''}">${
+              edition.price == null ? 'sans prix' : MM.fmt.eur(edition.price)}</span>
+          </div>
+          ${buyCode === code || edition.price == null ? ''
+            : `<p class="mtg-card__reason">Prix de ${esc(buyCode)}, l’édition la moins chère de cette illustration</p>`}
+          ${edition.copies ? `<span><span class="badge badge--ok">Possédée ×${
+            MM.fmt.int(edition.copies)}</span></span>` : ''}
+          ${edition.owned ? '' : actions(card, edition, buyCode)}
         </div>
       </article>`;
   }
 
   function block(card) {
-    const unit = MMThemes.unit(data);
+    const name = card.local_name || card.name;
     // « Toutes possedees » ne se propose plus ; une carte deja marquee garde
     // de quoi revenir en arriere.
-    const undo = card.marked ? `<button class="btn btn--sm btn--ghost" data-unmark="${card.card_id}"
-        title="Revenir au décompte réel des ${unit}s possédées">Annuler « toutes possédées »</button>` : '';
+    const undo = card.marked ? `<button class="btn btn--sm btn--ghost" type="button"
+        data-unmark="${card.card_id}" aria-label="Annuler « toutes possédées » : ${esc(name)}"
+        title="Revenir au décompte réel des ${MMThemes.unit(data)}s possédées">Annuler « toutes possédées »</button>` : '';
     return `
-      <section class="theme-card" data-tiles="${card.shown.length}">
-        <div class="theme-card__head">
-          <div class="stack-2" style="gap:2px">
-            <h3 class="h4" title="${MM.esc(card.local_name || card.name)}">${MM.esc(card.local_name || card.name)}</h3>
-            <span class="xs dim truncate">${card.local_name && card.local_name !== card.name
-              ? MM.esc(card.name) : ''}</span>
-          </div>
+      <section class="theme-card" data-tiles="${card.shown.length}" data-group="${card.card_id}">
+        <div class="theme-card__head stack-2">
+          <h2 class="h4" title="${esc(name)}">${esc(name)}</h2>
+          <span class="xs dim truncate">${name === card.name ? '' : esc(card.name)}</span>
         </div>
         <div class="card-grid">${card.shown.map((e) => tile(card, e)).join('')}</div>
         ${undo}
       </section>`;
   }
 
+  /* ── En-tete ──────────────────────────────────────────────────────────── */
+
   function renderHead() {
-    const s = data.stats;
-    const pct = s && s.editions ? (s.owned / s.editions) * 100 : 0;
-    const complete = data.cards.filter((card) => card.owned_count === card.editions.length).length;
+    const { stats } = data;
     const unit = MMThemes.unit(data);
-    const language = (MM.languages.find(([code]) => code === data.language) || [, data.language])[1];
-    head.innerHTML = `
-      <div class="stack">
-        <div class="between">
-          <div class="stack-2" style="gap:2px">
-            <h2 class="h2">${MM.esc(data.name)}</h2>
-            <span class="small muted">Éditions en ${MM.esc(language.toLowerCase())}${data.by_illustration
-              ? ', comptées par illustration' : ''}</span>
-          </div>
-          <div class="cluster-2">
-            <button class="btn btn--sm" id="editBtn" type="button">Modifier</button>
-            <button class="btn btn--sm" id="dupBtn" type="button">Dupliquer</button>
-            <button class="btn btn--sm btn--danger" id="delBtn" type="button">Supprimer</button>
-          </div>
-        </div>
-        ${s ? `
-        <div class="stats">
-          <div class="stat">
-            <span class="stat__value num">${MM.fmt.pct(pct)}</span>
-            <span class="stat__label">Progression</span>
-            <span class="stat__note num">${MM.fmt.int(s.owned)} / ${MM.fmt.plural(s.editions, unit)}</span>
-            <div class="progress"><div class="progress__bar" style="width:${pct.toFixed(1)}%"></div></div>
-          </div>
-          <div class="stat">
-            <span class="stat__value num">${MM.fmt.int(complete)} / ${MM.fmt.int(s.cards)}</span>
-            <span class="stat__label">Cartes complètes</span>
-            <span class="stat__note">toutes leurs ${unit}s possédées</span>
-          </div>
-          <div class="stat">
-            <span class="stat__value num">${MM.fmt.eur(s.value_owned)}</span>
-            <span class="stat__label">Valeur possédée</span>
-            <span class="stat__note">une fois par ${unit}, au trend Cardmarket</span>
-          </div>
-          <div class="stat">
-            <span class="stat__value num">${MM.fmt.eur(s.cost_missing)}</span>
-            <span class="stat__label">Coût des manquantes</span>
-            <span class="stat__note">une fois par ${unit}, au trend Cardmarket</span>
-          </div>
-        </div>` : ''}
-      </div>`;
+    const [, language] = MM.languages.find(([code]) => code === data.language) || [, data.language];
+    MM.setTitle(data.name);
+    el('#name').textContent = data.name;
+    el('#counted').textContent = `Éditions en ${language.toLowerCase()}${data.by_illustration
+      ? ', comptées par illustration' : ''}`;
+    el('#gestures').hidden = false;
+    el('#stats').hidden = !stats;
+    if (!stats) return;
 
-    MM.el('#editBtn').addEventListener('click', () => MMThemes.editor({
-      initial: data, onSaved: () => load(),
-    }));
-    MM.el('#dupBtn').addEventListener('click', async () => {
-      try {
-        const copy = await MM.api.post(`/api/v2/themes/${id}/duplicate`);
-        location.href = `/collection/themes/${copy.id}`;
-      } catch (err) { MM.toast.error(err.message); }
-    });
-    MM.el('#delBtn').addEventListener('click', async () => {
-      const ok = await MM.confirm({ title: 'Supprimer la collection',
-        text: `« ${data.name} » sera supprimée. Votre collection de cartes n'est pas touchée.`,
-        confirmLabel: 'Supprimer', danger: true });
-      if (!ok) return;
-      try {
-        await MM.api.del(`/api/v2/themes/${id}`);
-        location.href = '/collection/themes';
-      } catch (err) { MM.toast.error(err.message); }
-    });
+    const percent = stats.editions ? (stats.owned / stats.editions) * 100 : 0;
+    const complete = data.cards.filter((card) => card.owned_count === card.editions.length).length;
+    const stat = (value, label, note, more = '') => `
+      <div class="stat">
+        <span class="stat__value num">${value}</span>
+        <span class="stat__label">${label}</span>
+        <span class="stat__note num">${note}</span>${more}
+      </div>`;
+    const price = `une fois par ${unit}, au prix de tendance Cardmarket`;
+    el('#stats').innerHTML =
+      stat(MM.fmt.pct(percent), 'Progression',
+        `${MM.fmt.int(stats.owned)} / ${MM.fmt.plural(stats.editions, unit)}`, MM.progress(percent))
+      + stat(`${MM.fmt.int(complete)} / ${MM.fmt.int(stats.cards)}`, 'Cartes complètes',
+        `toutes leurs ${unit}s possédées`)
+      + stat(MM.fmt.eur(stats.value_owned, { compact: true }), 'Valeur possédée', price)
+      + stat(MM.fmt.eur(stats.cost_missing, { compact: true }), 'Coût des manquantes', price);
   }
 
-  function renderToolbar() {
-    const owned = data.cards.reduce((n, c) => n + c.editions.filter((e) => e.owned).length, 0);
-    const wanted = data.cards.reduce((n, c) => n + c.editions.filter((e) => !e.owned).length, 0);
-    const sets = new Map();
+  el('#editBtn').addEventListener('click', () => MMThemes.editor({ initial: data, onSaved: () => load() }));
+  el('#dupBtn').addEventListener('click', async () => {
+    try {
+      const copy = await MM.api.post(`/api/v2/themes/${id}/duplicate`);
+      location.href = `/collection/themes/${copy.id}`;
+    } catch (error) { MM.toast.error(error.message); }
+  });
+  el('#delBtn').addEventListener('click', async () => {
+    const sure = await MM.confirm({ title: 'Supprimer la collection',
+      text: `« ${data.name} » sera supprimée. Votre collection de cartes n’est pas touchée.`,
+      confirmLabel: 'Supprimer', danger: true });
+    if (!sure) return;
+    try {
+      await MM.api.del(`/api/v2/themes/${id}`);
+      location.href = '/collection/themes';
+    } catch (error) { MM.toast.error(error.message); }
+  });
+
+  /* ── Filtres ──────────────────────────────────────────────────────────── */
+
+  const activeFilters = () => [
+    state.set && { label: setNames.get(state.set) || state.set, clear: () => change({ set: '' }) },
+    state.rarity && { label: MM.fmt.rarity(state.rarity), clear: () => change({ rarity: '' }) },
+  ].filter(Boolean);
+
+  const filters = MM.filters({
+    panel: el('#filters'), trigger: el('#toggleFilters'), recap: el('#activeFilters'), list,
+    title: 'Filtrer cette collection', active: activeFilters,
+    reset: () => change({ set: '', rarity: '' }),
+    count: () => (data ? visibleCards().length : null),
+  });
+
+  const FIELDS = { fSearch: 'search', fSet: 'set', fRarity: 'rarity', fSort: 'sort' };
+  const showFields = () => Object.entries(FIELDS).forEach(([field, key]) => {
+    if (el(`#${field}`).value !== state[key]) el(`#${field}`).value = state[key];
+  });
+
+  function change(values) {
+    Object.assign(state, values, { shown: PAGE });
+    MM.urlState.write(state, DEFAULTS);
+    showFields();
+    MM.announce(MM.fmt.plural(renderList(), 'carte'));
+    filters.refresh();
+  }
+
+  el('#fSearch').addEventListener('input', MM.debounce((event) =>
+    change({ search: event.target.value }), 200));
+  ['fSet', 'fRarity', 'fSort'].forEach((field) =>
+    el(`#${field}`).addEventListener('change', (event) => change({ [FIELDS[field]]: event.target.value })));
+
+  /** Les extensions et les raretes que la collection contient vraiment. */
+  function renderChoices() {
+    setNames = new Map();
     const rarities = new Set();
-    data.cards.forEach((card) => card.editions.forEach((e) => {
-      sets.set(e.set_code, e.set_name || e.set_code);
-      rarities.add(e.rarity);
+    const count = { owned: 0, wanted: 0 };
+    data.cards.forEach((card) => card.editions.forEach((edition) => {
+      setNames.set(edition.set_code, edition.set_name || edition.set_code);
+      if (edition.rarity) rarities.add(edition.rarity);
+      count[edition.owned ? 'owned' : 'wanted'] += 1;
     }));
-    const option = (value, label, current) =>
-      `<option value="${MM.esc(value)}" ${value === current ? 'selected' : ''}>${MM.esc(label)}</option>`;
-    return `
-      <div class="toolbar">
-        <div class="chips" role="tablist">
-          <button class="chip" data-tab="owned" aria-pressed="${state.tab === 'owned'}">
-            Possédées <span class="chip__count">${MM.fmt.int(owned)}</span></button>
-          <button class="chip" data-tab="wanted" aria-pressed="${state.tab === 'wanted'}">
-            Recherchées <span class="chip__count">${MM.fmt.int(wanted)}</span></button>
-        </div>
-        ${state.tab === 'wanted' ? `
-        <div class="cluster-2">
-          <button class="btn btn--sm" id="buyAll" type="button"
-                  title="Ajouter à ma buylist chaque carte dont il manque au moins une édition"
-            >Tout envoyer dans la buylist</button>
-          <button class="btn btn--sm" id="exportBtn" type="button"
-                  title="Télécharger la liste des éditions manquantes : quantité, nom, extension et numéro"
-            >Exporter les manquantes (.txt)</button>
-        </div>` : ''}
-      </div>
-      <div class="theme-filters">
-        <input class="input" id="fSearch" type="search" placeholder="Rechercher une carte…"
-               value="${MM.esc(state.search)}">
-        <select class="select" id="fSet" aria-label="Extension">
-          ${option('', 'Toutes les extensions', state.set)}
-          ${[...sets].sort((a, b) => a[1].localeCompare(b[1]))
-            .map(([code, name]) => option(code, `${name} (${code})`, state.set)).join('')}
-        </select>
-        <select class="select" id="fRarity" aria-label="Rareté">
-          ${option('', 'Toutes les raretés', state.rarity)}
-          ${[...rarities].filter(Boolean).map((r) => option(r, MM.fmt.rarity(r), state.rarity)).join('')}
-        </select>
-        <select class="select" id="fSort" aria-label="Tri">
-          ${option('value', 'Par valeur totale', state.sort)}
-          ${option('name', 'Par ordre alphabétique', state.sort)}
-        </select>
-      </div>`;
+    const options = (all, pairs) => [['', all], ...pairs].map(([value, label]) =>
+      `<option value="${esc(value)}">${esc(label)}</option>`).join('');
+    el('#fSet').innerHTML = options('Toutes les extensions',
+      [...setNames].sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => [code, `${name} (${code})`]));
+    el('#fRarity').innerHTML = options('Toutes les raretés',
+      [...rarities].map((rarity) => [rarity, MM.fmt.rarity(rarity)]));
+    // Une adresse ancienne peut citer une extension sortie de la collection.
+    if (!setNames.has(state.set)) state.set = '';
+    if (!rarities.has(state.rarity)) state.rarity = '';
+    el('#ownedCount').textContent = MM.fmt.int(count.owned);
+    el('#wantedCount').textContent = MM.fmt.int(count.wanted);
+    el('#views').setAttribute('aria-label', data.by_illustration
+      ? 'Illustrations à montrer' : 'Éditions à montrer');
+    showFields();
   }
 
+  /* ── Liste ────────────────────────────────────────────────────────────── */
+
+  function nothing() {
+    const unit = MMThemes.unit(data);
+    if (state.search || activeFilters().length) {
+      return MM.empty({ icon: 'search', title: 'Aucune carte ne correspond',
+        text: 'Élargissez la recherche ou retirez des filtres.',
+        action: { act: 'clear', label: 'Tout effacer' } });
+    }
+    return state.tab === 'owned'
+      ? MM.empty({ icon: 'collection', title: `Aucune ${unit} possédée`,
+          text: `Aucune ${unit} de cette collection ne se trouve parmi vos cartes.` })
+      : MM.empty({ icon: 'check', title: 'Rien ne manque',
+          text: `Vous possédez toutes les ${unit}s de cette collection.` });
+  }
+
+  /** @returns {number} les cartes trouvees */
   function renderList() {
     const cards = visibleCards();
-    const list = MM.el('#cards');
-    if (!cards.length) {
-      list.innerHTML = MM.empty({ icon: 'collection',
-        title: state.tab === 'owned' ? `Aucune ${MMThemes.unit(data)} possédée` : 'Rien ne manque',
-        text: state.tab === 'owned'
-          ? `Aucune ${MMThemes.unit(data)} de cette collection ne se trouve dans votre collection, ou les filtres les écartent.`
-          : `Vous possédez toutes les ${MMThemes.unit(data)}s de cette collection, ou les filtres les écartent.` });
-      return;
-    }
-    list.innerHTML = `<div class="theme-flow">${cards.slice(0, state.shown).map(block).join('')}</div>`
-      + (cards.length > state.shown
-        ? `<div class="center"><button class="btn" id="moreBtn" type="button">
-             Afficher plus (${MM.fmt.plural(cards.length - state.shown, 'carte')} restantes)</button></div>`
-        : '');
+    const editions = cards.reduce((sum, card) => sum + card.shown.length, 0);
+    const wanted = state.tab === 'wanted';
+    el('#wantedTools').hidden = !wanted || !cards.length;
+    el('#buyAll').textContent = `Ajouter ${cards.length > 1
+      ? `ces ${MM.fmt.int(cards.length)} cartes` : 'cette carte'} à mes achats`;
+    el('#count').textContent = cards.length
+      ? `${MM.fmt.plural(cards.length, 'carte')} · ${MM.fmt.plural(editions, MMThemes.unit(data))}` : '';
+    list.innerHTML = !cards.length ? nothing()
+      : `<div class="theme-flow">${cards.slice(0, state.shown).map(block).join('')}</div>`
+        + (cards.length > state.shown ? `
+          <div class="center"><button class="btn" id="moreBtn" type="button">
+            Afficher plus (${MM.fmt.plural(cards.length - state.shown, 'carte restante', 'cartes restantes')})</button></div>`
+          : '');
     layout();
+    return cards.length;
   }
 
   /** Fait couvrir a chaque carte autant de colonnes qu'elle a de tuiles, sans
    *  depasser la largeur : une carte plus large que la page passe ses tuiles
    *  a la ligne en son sein. */
   function layout() {
-    const flow = MM.el('.theme-flow');
+    const flow = el('.theme-flow');
     if (!flow) return;
     // Compte tire de la largeur, pas des pistes : un empan reste d'une largeur
     // precedente cree des colonnes implicites, que les pistes compteraient.
     const style = getComputedStyle(flow);
     const gap = parseFloat(style.columnGap) || 0;
-    const tile = parseFloat(style.getPropertyValue('--tile'));
-    const columns = Math.floor((flow.clientWidth + gap) / (tile + gap));
-    MM.els('.theme-card', flow).forEach((card) => {
+    const width = parseFloat(style.getPropertyValue('--tile'));
+    const columns = Math.floor((flow.clientWidth + gap) / (width + gap));
+    els('.theme-card', flow).forEach((card) => {
       card.style.gridColumn = `span ${Math.max(1, Math.min(Number(card.dataset.tiles), columns))}`;
     });
   }
   window.addEventListener('resize', MM.debounce(layout, 100));
 
-  function render() {
-    renderHead();
-    if (data.error) {
-      results.innerHTML = MM.empty({ icon: 'collection', title: 'Critères à revoir', text: data.error });
-      return;
-    }
-    results.innerHTML = `<div class="stack">${renderToolbar()}<div class="stack" id="cards"></div></div>`;
-    renderList();
-  }
+  const views = MM.tabs(el('#views'), { panel: list, onSelect: (tab) => { if (data) change({ tab }); } });
+  views.select(state.tab);
+
+  /* ── Chargement ───────────────────────────────────────────────────────── */
 
   async function loadPinned() {
     try {
-      const list = (await MM.api.get('/api/v2/buylist/pinned')).cards || [];
-      pinned = new Set(list.map((name) => name.toLowerCase()));
+      const { cards } = await MM.api.get('/api/v2/buylist/pinned');
+      pinned = new Set((cards || []).map((name) => name.toLowerCase()));
     } catch { pinned = new Set(); }
   }
+
+  let ticket = 0;
 
   /** Recharge la collection. Un reglage fait sur une carte ne doit pas
    *  ramener la page tout en haut, loin de la carte. */
   async function load() {
-    if (!data) {
-      results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
+    const mine = (ticket += 1);
+    const first = !data;
+    if (first) list.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
+    try {
+      const [answer] = await Promise.all([MM.api.get(`/api/v2/themes/${id}`), loadPinned()]);
+      // Deux gestes rapproches : seule la derniere lecture compte les deux.
+      if (mine !== ticket) return;
+      data = answer;
+    } catch (error) {
+      if (mine !== ticket) return;
+      if (!first) MM.toast.error(error.message);
+      else {
+        list.innerHTML = error.message === 'Collection introuvable'
+          ? MM.empty({ icon: 'collection', title: 'Collection introuvable',
+              text: 'Elle a peut-être été supprimée, ou son adresse est incomplète.',
+              action: { href: '/collection/themes', label: 'Voir mes collections à thème' } })
+          : MM.failure(error.message);
+      }
+      return;
     }
     const scroll = window.scrollY;
-    try {
-      [data] = await Promise.all([MM.api.get(`/api/v2/themes/${id}`), loadPinned()]);
-      MM.el('title').textContent = `ManaMind — ${data.name}`;
-      render();
-      window.scrollTo(0, scroll);
-    } catch (err) {
-      head.innerHTML = '';
-      results.innerHTML = MM.empty({ icon: 'collection', title: 'Collection introuvable',
-        text: err.message, action: { href: '/collection/themes', label: 'Mes collections à thème' } });
+    renderHead();
+    el('#tools').hidden = Boolean(data.error);
+    if (data.error) {
+      list.innerHTML = MM.empty({ icon: 'collection', title: 'Critères à revoir', text: data.error });
+      return;
     }
+    renderChoices();
+    renderList();
+    filters.refresh();
+    window.scrollTo(0, scroll);
+    if (first) place.restore();
   }
 
   function exportWanted() {
@@ -399,77 +508,73 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
-  results.addEventListener('click', async (event) => {
-    const target = event.target;
-    const tab = target.closest('[data-tab]');
-    if (tab) {
-      state.tab = tab.dataset.tab;
-      state.shown = PAGE;
-      render();
-      return;
+  /* ── Gestes ───────────────────────────────────────────────────────────── */
+
+  /** Fait un geste, redessine, et rend le focus : au meme bouton s'il existe
+   *  encore, sinon a celui de l'edition suivante de la carte, sinon a celui qui
+   *  a pris sa place. */
+  async function act(button, gesture, redraw) {
+    if (button.dataset.busy) return;
+    button.dataset.busy = '1';
+    const kind = button.dataset.unmark ? '[data-unmark]' : button.dataset.buy ? '[data-buy]' : '[data-own]';
+    const group = button.closest('[data-group]');
+    const inGroup = (root) => (group ? els(`[data-group="${group.dataset.group}"] ${kind}`, root) : []);
+    const rank = els(kind, list).indexOf(button);
+    const own = inGroup(list).indexOf(button);
+    try {
+      await gesture();
+      await redraw();
+      if (button.isConnected) return;
+      const near = inGroup(list);
+      const all = els(kind, list);
+      const next = near[Math.min(own, near.length - 1)] || all[Math.min(rank, all.length - 1)]
+        || el('[aria-selected="true"]', el('#views'));
+      next.focus({ preventScroll: true });
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      delete button.dataset.busy;
     }
-    if (target.closest('#moreBtn')) {
+  }
+
+  list.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { own, unmark, buy, set, num } = button.dataset;
+    if (button.id === 'moreBtn') {
+      const at = state.shown;
       state.shown += PAGE;
       renderList();
-      return;
-    }
-    if (target.closest('#exportBtn')) { exportWanted(); return; }
-    const mark = target.closest('[data-mark], [data-unmark]');
-    if (mark) {
-      mark.disabled = true;
-      const cardId = mark.dataset.mark || mark.dataset.unmark;
-      try {
-        if (mark.dataset.mark) await MM.api.post(`/api/v2/themes/${id}/complete/${cardId}`);
-        else await MM.api.del(`/api/v2/themes/${id}/complete/${cardId}`);
-        await load();
-      } catch (err) { MM.toast.error(err.message); mark.disabled = false; }
-      return;
-    }
-    const own = target.closest('[data-own]');
-    if (own) {
-      own.disabled = true;
-      try {
-        await MM.api.post(`/api/v2/themes/${id}/editions`, {
-          set_code: own.dataset.set, collector_number: own.dataset.num, owned: true });
-        await load();
-      } catch (err) { MM.toast.error(err.message); own.disabled = false; }
-      return;
-    }
-    const buy = target.closest('[data-buy], #buyAll');
-    if (buy) {
-      buy.disabled = true;
-      try {
-        if (buy.dataset.buy && pinned.has(buy.dataset.buy.toLowerCase())) {
-          await MM.api.del('/api/v2/buylist/pinned'
-            + MM.api.qs({ card_name: buy.dataset.buy }));
-          MM.toast.ok(`${buy.dataset.buy} retirée de votre buylist.`);
-        } else {
-          const body = buy.dataset.buy
-            ? { names: [buy.dataset.buy] }
-            : { names: visibleCards().map((card) => card.name) };
-          const result = await MM.api.post(`/api/v2/themes/${id}/buylist`, body);
-          MM.toast.ok(`${MM.fmt.plural(result.added, 'carte')} dans votre buylist.`);
-        }
-        await loadPinned();
-        renderList();
-      } catch (err) { MM.toast.error(err.message); buy.disabled = false; }
+      // La lecture reprend a la premiere carte ajoutee.
+      el('.mtg-card__name', els('.theme-card', list)[at]).focus({ preventScroll: true });
+    } else if (button.dataset.act === 'retry') load();
+    else if (button.dataset.act === 'clear') {
+      change({ search: '', set: '', rarity: '' });
+      el('#fSearch').focus();
+    } else if (unmark) act(button, () => MM.api.del(`/api/v2/themes/${id}/complete/${unmark}`), load);
+    else if (own !== undefined) {
+      act(button, () => MM.api.post(`/api/v2/themes/${id}/editions`,
+        { set_code: set, collector_number: num, owned: true }), load);
+    } else if (buy) {
+      act(button, async () => {
+        if (pinned.has(buy.toLowerCase())) {
+          await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: buy }));
+          MM.toast.ok(`${buy} : retirée de vos achats.`);
+        } else await addToBuylist([buy]);
+      }, async () => { await loadPinned(); renderList(); });
     }
   });
 
-  results.addEventListener('input', MM.debounce((event) => {
-    if (event.target.id !== 'fSearch') return;
-    state.search = event.target.value;
-    state.shown = PAGE;
-    renderList();
-  }, 200));
+  async function addToBuylist(names) {
+    const { added } = await MM.api.post(`/api/v2/themes/${id}/buylist`, { names });
+    MM.toast.ok(names.length === 1 ? `${names[0]} : ajoutée à vos achats.`
+      : `${MM.fmt.plural(added, 'carte ajoutée', 'cartes ajoutées')} à vos achats.`);
+  }
 
-  results.addEventListener('change', (event) => {
-    const key = { fSet: 'set', fRarity: 'rarity', fSort: 'sort' }[event.target.id];
-    if (!key) return;
-    state[key] = event.target.value;
-    state.shown = PAGE;
-    renderList();
-  });
+  el('#buyAll').addEventListener('click', (event) => act(event.currentTarget,
+    () => addToBuylist(visibleCards().map((card) => card.name)),
+    async () => { await loadPinned(); renderList(); }));
+  el('#exportBtn').addEventListener('click', exportWanted);
 
   // Une edition ajoutee ou corrigee depuis la fiche d'une carte change ce qui
   // est possede : la collection se recompte.
