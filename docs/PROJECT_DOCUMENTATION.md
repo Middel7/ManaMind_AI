@@ -372,7 +372,7 @@ Toute route vérifie la session ; une route d'administration vérifie en plus le
 
 | Méthode | Route | Description |
 |---|---|---|
-| GET | `/api/dashboard` | Decks récents, chiffres, étapes de l'installation, `collection_known` |
+| GET | `/api/dashboard` | Decks récents, chiffres, étapes de l'installation, `collection_known`, `ready_decks` (ceux qui peuvent s'analyser) |
 | GET | `/api/dashboard/actions` | Améliorations possibles, nouveautés, cartes inutilisées, éléments à vérifier |
 | GET | `/api/dashboard/shopping` | Résumé des achats, aux mêmes nombres que leur page |
 | GET/PUT/DELETE | `/api/profile` | Profil (dont `onboarding_dismissed`), modification, suppression du compte |
@@ -384,13 +384,17 @@ Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** : `accueil.py` a
 les mêmes fonctions qu'elles. Seuils : une carte libre compte comme amélioration à
 partir de 20 % des decks du commandant, une carte inutilisée comme utile à partir de 10 %.
 
+La liste d'achats se recalcule à chaque ouverture de l'accueil. Seul le classement de
+chaque commandant reste en mémoire (`buylist._classement`), sous la date de ses
+statistiques : une collecte qui les change le périme.
+
 #### Collection et cartes
 
 | Méthode | Route | Description |
 |---|---|---|
 | GET/DELETE | `/api/v2/collection` | Exemplaires paginés et filtrés ; vider la collection |
 | GET | `/api/v2/collection/facets` | Valeurs de filtres avec effectifs |
-| GET | `/api/v2/collection/unused` | Cartes qu'aucun deck ne cite, et les decks où elles iraient |
+| GET | `/api/v2/collection/unused` | Cartes qu'aucun deck ne cite, la part des decks qui les jouent, et le deck que chacune pourrait rejoindre |
 | POST | `/api/v2/collection/items` | Ajout d'un exemplaire ou d'un lot (`entries`) |
 | PATCH/DELETE | `/api/v2/collection/items/{id}` | Modification, suppression d'un exemplaire |
 | POST | `/api/v2/collection/adjust` | Un exemplaire de plus ou de moins, par nom (boutons + et −) |
@@ -416,6 +420,10 @@ tire une clé par liste (`import_key`) : un second envoi avec la même clé ne r
 rien et rend la première réponse. La même liste sous une autre clé répond
 `{ "ok": false, "duplicate": … }` tant que `allow_duplicate` n'est pas posé. Les reçus
 (`user_import_receipts`) sont purgés après 30 jours ; ce n'est pas un historique.
+
+Un fichier JSON se lit par ses clés, sans souci de capitales ni de tirets : `cards`,
+`mainboard` ou `mainBoard`, `set_code` ou `setCode`. Le commandant donné à part et répété
+dans la liste ne compte qu'une fois ; sa ligne la plus détaillée reste.
 
 La reconnaissance part d'un bloc (`deck_import/catalogue.py`) : nom anglais, puis nom
 imprimé dans l'une des onze langues du catalogue. Un gros import recompte ensuite les
@@ -448,15 +456,26 @@ choisissaient un mauvais plan.
 | GET | `/api/collection-commanders` | Commandants que sa collection permet de jouer |
 | GET | `/api/v2/commander-build/{nom}` | Cartes disponibles, employées ailleurs, manquantes |
 | GET | `/api/commander-suggest?card=&mode=mine\|all` | Commandants qui jouent une carte |
-| GET | `/api/commander-search?q=` | Commandants par leur nom, anglais ou français |
+| GET | `/api/commander-search?q=` | Commandants par leur nom, anglais ou français, sans souci d'accents ni d'apostrophes |
 | GET | `/api/commander-swap?deck=&sort=&max_colors=&candidate=` | Autres commandants pour un deck ; `candidate` en détaille un |
+
+« À acheter » compte ce dont aucun exemplaire n'est libre, comme Mes achats : une carte
+seulement supposée n'est pas déduite.
 
 #### Achats
 
 `/api/v2/buylist` (liste), `/new` (nouveautés), `/decks` (decks retenus), `/hidden` et
 `/pinned` (cartes masquées, ajoutées à la main). Le total compte les 100 premières
 cartes après celles ajoutées à la main, à l'édition la moins chère ; une carte sans prix
-n'y entre pas, et la page le dit.
+n'y entre pas, et la page le dit. `decks_unknown` compte les decks dont aucun autre deck
+du commandant n'est connu : la page ne prétend pas que rien ne leur manque.
+
+**Les statistiques écrivent mal près de quatre cents noms** (« Atraxa, Praetors'Voice »,
+« Dusk //Dawn »). `card_commander_matcher.Referentiel.corrections` rend celui du catalogue,
+à employer dès qu'on compare ces noms à un deck ou à une collection : sans cela, une
+carte déjà dans le deck revenait à acheter. De même, `commanders.commander_spellings`
+donne les noms sous lesquels un commandant peut y être rangé : « Minsc & Boo, Timeless
+Heroes », une seule carte, y est devenue « Boo, Timeless Heroes & Minsc ».
 
 #### Administration
 
@@ -971,6 +990,10 @@ La table se remplit à la première demande — un commandant absent est calcul�
 enregistré (~0,1 s) — et `scripts/mox_to_stats.py` la réécrit après chaque scrape,
 en même temps que `deck_stat_commander`.
 
+Un recalcul complet dure une vingtaine de minutes, pendant lesquelles le site lit ces
+deux tables : il remplace donc les commandants un à un, et ne retire qu'à la fin ceux
+qui n'ont plus de deck. Si `deck_cards` est vide, il s'arrête : rien n'est retiré.
+
 ### Tables de ManaMind ajoutées le 2026-12-30
 
 Elles appartiennent au rôle `manamind` et sont créées par les migrations de ce dépôt.
@@ -1099,7 +1122,8 @@ treize changements livrés ensemble.
   ligne, second envoi sans effet. Mille lignes : 6 min → 1 s.
 - **Accueil** : ce qu'il y a à faire, aux nombres des pages ouvertes ; première
   utilisation en trois parcours.
-- **Mes cartes inutilisées** : nouvelle page, avec les decks où elles iraient.
+- **Mes cartes inutilisées** : nouvelle page, avec la part des decks qui jouent chaque
+  carte et celui que chacune pourrait rejoindre, quand il y en a un.
 - **Filtres** au téléphone : une feuille inférieure commune.
 - **Accessibilité** : cible WCAG 2.2 AA portée par le socle et relue par les tests.
 - **Francisation** : « Donner mon avis », « Soutenir ManaMind », erreurs du serveur.
