@@ -1161,7 +1161,7 @@
     if (await importAgain(result.duplicate)) send(true);
   }
 
-  function importAgain({ minutes, deck, collection }) {
+  function importAgain({ minutes, deck, collection, partial }) {
     const when = minutes < 1 ? 'à l’instant'
       : minutes < 60 ? `il y a ${fmt.plural(minutes, 'minute')}`
       : `il y a ${fmt.plural(Math.floor(minutes / 60), 'heure')}`;
@@ -1171,7 +1171,7 @@
     ].filter(Boolean).join(' et ');
     const after = [
       deck && 'créera un second deck',
-      collection && 'ajoutera encore ces exemplaires',
+      collection && `ajoutera encore ${partial ? 'une partie de ' : ''}ces exemplaires`,
     ].filter(Boolean).join(' et ');
     return MM.confirm({
       title: 'Cette liste a déjà été importée',

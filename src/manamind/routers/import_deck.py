@@ -191,11 +191,8 @@ async def api_import_confirm(request: Request) -> Response:
                       "Corrigez une ligne, ou choisissez une autre partie de la liste.")
 
     fingerprint = body.get("fingerprint")
-    if isinstance(fingerprint, str) and _RE_FINGERPRINT.fullmatch(fingerprint):
-        # La réserve importée après le deck n'est pas la même liste une seconde fois.
-        parts = [(fingerprint, *sorted({entry.zone.value for entry in chosen}))]
-    else:
-        parts = [_content(entry) for entry in kept]
+    if not (isinstance(fingerprint, str) and _RE_FINGERPRINT.fullmatch(fingerprint)):
+        fingerprint = import_store.list_fingerprint(_content(entry) for entry in kept)
 
     destinations = [d for d in _DESTINATIONS if d in asked]
     # Un deck Commander peut avoir deux commandants (Partner, Background,
@@ -208,8 +205,8 @@ async def api_import_confirm(request: Request) -> Response:
     deck_id = import_store.deck_id_for(user["id"], key or uuid.uuid4().hex)
     try:
         answer = await run_in_threadpool(
-            import_store.import_once, user["id"], key,
-            import_store.list_fingerprint(parts), destinations,
+            import_store.import_once, user["id"], key, fingerprint, destinations,
+            {entry.zone.value for entry in kept},
             lambda session: _write(session, user["id"], kept, lost, destinations,
                                    join_commanders(commanders), name, deck_id),
             allow_duplicate=body.get("allow_duplicate") is True)
@@ -253,6 +250,7 @@ def _write(session: Session, user_id: int, kept: list[CanonicalEntry],
     return {
         "destination": destinations[0],
         "destinations": destinations,
+        "zones": sorted({entry.zone.value for entry in kept}),
         "imported": (deck["cards"] if deck else 0) + (collection["lines"] if collection else 0),
         "skipped": len(lost),
         "errors": errors,

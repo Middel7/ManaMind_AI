@@ -35,13 +35,15 @@ class ImportBusy(Exception):
 
 
 def import_once(user_id: int, key: str | None, fingerprint: str, destinations: Iterable[str],
-                work: Callable[[Session], dict], *, allow_duplicate: bool = False) -> dict:
+                zones: Iterable[str], work: Callable[[Session], dict], *,
+                allow_duplicate: bool = False) -> dict:
     """Exécute `work` dans une seule transaction, et une seule fois par clé.
 
-    `work` rend ce qu'il a écrit : `{"deck": {…} | None, "collection": {…} | None, …}`.
-    Un essai de plus rend le même résultat avec `already_imported`. Si la même liste
-    vient d'être importée vers l'une de ces destinations, rien n'est écrit et la
-    réponse est `{"duplicate": …}`, sauf `allow_duplicate`.
+    `work` rend ce qu'il a écrit : `{"deck": {…} | None, "collection": {…} | None,
+    "zones": […], …}`. Un essai de plus rend le même résultat avec `already_imported`.
+    Si l'une de ces parties de la même liste vient d'être importée vers l'une de ces
+    destinations, rien n'est écrit et la réponse est `{"duplicate": …}`, sauf
+    `allow_duplicate`.
     """
     try:
         with SessionLocal() as session, session.begin():
@@ -55,7 +57,7 @@ def import_once(user_id: int, key: str | None, fingerprint: str, destinations: I
             if receipt:
                 return {**json.loads(receipt), "already_imported": True}
             if not allow_duplicate:
-                twin = _recent_twin(session, user_id, fingerprint, set(destinations))
+                twin = _recent_twin(session, user_id, fingerprint, set(destinations), set(zones))
                 if twin:
                     return {"duplicate": twin}
 
@@ -113,11 +115,13 @@ def _wait_turn(session: Session, user_id: int) -> None:
 
 
 def _recent_twin(session: Session, user_id: int, fingerprint: str,
-                 destinations: set[str]) -> dict | None:
+                 destinations: set[str], zones: set[str]) -> dict | None:
     """Ce que cette liste a déjà écrit aujourd'hui aux mêmes endroits, ou None.
 
     La même liste importée comme deck, puis comme collection, n'est pas un
-    doublon ; ni celle dont le deck a été supprimé depuis.
+    doublon ; ni sa réserve après son deck principal, ni celle dont le deck a été
+    supprimé depuis. `partial` : seule une partie de ce qui a été écrit le serait
+    de nouveau.
     """
     rows = session.execute(text("""
         SELECT result, created_at FROM user_import_receipts
@@ -128,13 +132,16 @@ def _recent_twin(session: Session, user_id: int, fingerprint: str,
         if age > _RECENT:
             break
         result = json.loads(row.result)
+        written = set(result["zones"])
+        if written.isdisjoint(zones):
+            continue
         deck = result.get("deck") if "deck" in destinations else None
         if deck and not _deck_exists(session, user_id, deck["deck_id"]):
             deck = None
         collection = result.get("collection") if "collection" in destinations else None
         if deck or collection:
             return {"minutes": max(0, int(age.total_seconds() // 60)),
-                    "deck": deck, "collection": collection}
+                    "deck": deck, "collection": collection, "partial": not written <= zones}
     return None
 
 
