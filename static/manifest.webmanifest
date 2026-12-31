@@ -34,14 +34,24 @@
   ],
   "shortcuts": [
     {
-      "name": "Mes decks",
-      "short_name": "Decks",
-      "url": "/decks"
+      "name": "Améliorer un deck",
+      "short_name": "Améliorer",
+      "url": "/analyse"
     },
     {
       "name": "Ma collection",
       "short_name": "Collection",
       "url": "/collection"
+    },
+    {
+      "name": "Mes decks",
+      "short_name": "Decks",
+      "url": "/decks"
+    },
+    {
+      "name": "Mes achats",
+      "short_name": "Achats",
+      "url": "/collection/buylist"
     }
   ]
 }

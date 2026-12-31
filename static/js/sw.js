@@ -12,8 +12,9 @@
  * qu'un filet pour le hors-ligne.
  */
 
-// mm-2 : l'embleme du logo rejoint le socle, pour la page hors-ligne.
-const VERSION = 'mm-2';
+// mm-3 : la refonte retire des scripts et des pages, dont l'ancien cache
+// gardait la copie.
+const VERSION = 'mm-3';
 const SHELL = `shell-${VERSION}`;
 
 // Le socle du front, pour que la page hors-ligne garde la charte meme sans
@@ -58,18 +59,18 @@ function pageHorsLigne() {
 <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
-<div class="content">
+<main class="content">
   <div class="empty">
     <img src="/static/img/logo-emblem.webp" alt="" width="64" height="64">
     <div class="stack-2" style="align-items:center">
-      <p class="empty__title">Pas de connexion</p>
+      <h1 class="empty__title">Pas de connexion</h1>
       <p class="empty__text">ManaMind lit votre collection et vos decks sur le
         serveur : sans réseau, il n'a rien à afficher. Réessayez dès que la
         connexion revient.</p>
     </div>
     <button class="btn btn--primary" onclick="location.reload()">Réessayer</button>
   </div>
-</div>
+</main>
 </body>
 </html>`;
   return new Response(html, {
