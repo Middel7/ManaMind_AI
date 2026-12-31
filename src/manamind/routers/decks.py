@@ -5,10 +5,11 @@ import re
 import sys
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Body, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from manamind.routers._shared import ROOT, UPLOADS_DIR, OUTPUTS_DIR, _json_response
+from manamind.routers.decks_v2 import MAX_DECK_NAME
 
 router = APIRouter()
 
@@ -101,11 +102,15 @@ def api_moxfield_list(request: Request) -> JSONResponse:
 
 @router.delete("/api/moxfield-decks/{deck_id}")
 def api_moxfield_delete(deck_id: str, request: Request) -> JSONResponse:
+    """Supprime un deck et sa liste. La collection n'est pas touchée."""
     from manamind.auth import get_current_user, COOKIE_NAME
     user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
+    from manamind.collection_store import invalidate_stats
     from manamind.user_decks import remove_deck_for_user
-    ok = remove_deck_for_user(user["id"], deck_id)
-    return _json_response({"ok": ok})
+    if not remove_deck_for_user(user["id"], deck_id):
+        return _json_response({"error": "Deck introuvable"}, status_code=404)
+    invalidate_stats(user["id"])
+    return _json_response({"ok": True})
 
 
 @router.get("/api/deck-detail/{deck_id}")
@@ -127,17 +132,19 @@ def api_deck_detail(deck_id: str, request: Request) -> JSONResponse:
 
 
 @router.post("/api/deck-rename/{deck_id}")
-async def api_deck_rename(deck_id: str, request: Request) -> JSONResponse:
+def api_deck_rename(deck_id: str, request: Request,
+                    name: str = Body("", embed=True)) -> JSONResponse:
     from manamind.auth import get_current_user, COOKIE_NAME
     user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    try:
-        body = await request.json()
-    except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
-    new_name = (body.get("name") or "").strip()
+    new_name = name.strip()
     if not new_name:
-        return _json_response({"error": "Nom vide"}, status_code=400)
+        return _json_response({"error": "Donnez un nom à ce deck."}, status_code=400)
+    if len(new_name) > MAX_DECK_NAME:
+        return _json_response(
+            {"error": f"Un nom de deck compte {MAX_DECK_NAME} caractères au plus."},
+            status_code=400)
     from sqlalchemy import text as _t
+    from manamind.collection_store import invalidate_stats
     from manamind.db.engine import SessionLocal
     with SessionLocal() as sess:
         result = sess.execute(_t("""
@@ -147,6 +154,7 @@ async def api_deck_rename(deck_id: str, request: Request) -> JSONResponse:
         sess.commit()
     if result.rowcount == 0:
         return _json_response({"error": "Deck introuvable"}, status_code=404)
+    invalidate_stats(user["id"])
     return _json_response({"ok": True})
 
 

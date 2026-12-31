@@ -10,6 +10,7 @@ import unicodedata
 from typing import Optional
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from manamind.commanders import split_commanders
 from manamind.db.engine import SessionLocal
@@ -60,17 +61,20 @@ def load_config_for_user(user_id: int) -> list[dict]:
     return sorted(decks, key=lambda d: d.get("commander") or "")
 
 
-def save_deck_for_user(user_id: int, deck_id: str, url: str, commander: str, name: str) -> None:
-    with SessionLocal() as sess:
-        sess.execute(text("""
-            INSERT INTO user_moxfield_decks (user_id, deck_id, moxfield_url, commander, name)
-            VALUES (:uid, :did, :url, :cmd, :name)
-            ON CONFLICT (user_id, deck_id) DO UPDATE
-              SET moxfield_url = EXCLUDED.moxfield_url,
-                  commander    = EXCLUDED.commander,
-                  name         = EXCLUDED.name
-        """), {"uid": user_id, "did": deck_id, "url": url, "cmd": commander, "name": name})
-        sess.commit()
+def save_deck_for_user(user_id: int, deck_id: str, url: str, commander: str, name: str,
+                       *, session: Session | None = None) -> None:
+    """Enregistre un deck, sans ses cartes. Avec `session`, l'appelant valide."""
+    if session is None:
+        with SessionLocal() as sess, sess.begin():
+            return save_deck_for_user(user_id, deck_id, url, commander, name, session=sess)
+    session.execute(text("""
+        INSERT INTO user_moxfield_decks (user_id, deck_id, moxfield_url, commander, name)
+        VALUES (:uid, :did, :url, :cmd, :name)
+        ON CONFLICT (user_id, deck_id) DO UPDATE
+          SET moxfield_url = EXCLUDED.moxfield_url,
+              commander    = EXCLUDED.commander,
+              name         = EXCLUDED.name
+    """), {"uid": user_id, "did": deck_id, "url": url, "cmd": commander, "name": name})
 
 
 def remove_deck_for_user(user_id: int, deck_id: str) -> bool:
@@ -143,26 +147,39 @@ def get_deck_cards_by_id(user_id: int, deck_id: str) -> list[tuple[str, int]]:
 
 
 def set_deck_cards(user_id: int, commander: str, cards: list[tuple[str, int]],
-                   deck_id: str | None = None) -> None:
-    """Remplace toutes les cartes d'un deck (opération atomique)."""
-    target = resolve_deck(user_id, deck_id, commander)
-    if target is None:
-        raise ValueError("Deck introuvable")
-    did, cmd = target
-    with SessionLocal() as sess:
-        with sess.begin():  # transaction atomique — rollback auto si exception
-            sess.execute(text("""
-                DELETE FROM user_deck_cards WHERE user_id = :uid AND deck_id = :did
-            """), {"uid": user_id, "did": did})
-            if cards:
-                for card_name, qty in cards:
-                    sess.execute(text("""
-                        INSERT INTO user_deck_cards
-                               (user_id, deck_id, commander, card_name, quantity)
-                        VALUES (:uid, :did, :cmd, :name, :qty)
-                    """), {"uid": user_id, "did": did, "cmd": cmd,
-                             "name": card_name, "qty": qty})
-        # commit automatique à la sortie du with sess.begin()
+                   deck_id: str | None = None, *, session: Session | None = None) -> None:
+    """Remplace toutes les cartes d'un deck (opération atomique).
+
+    Avec `session`, le deck vient d'être créé dans la transaction de l'appelant :
+    personne d'autre ne le voit encore, il n'y a pas à le chercher.
+    """
+    if session is None:
+        target = resolve_deck(user_id, deck_id, commander)
+        if target is None:
+            raise ValueError("Deck introuvable")
+        with SessionLocal() as sess, sess.begin():
+            return set_deck_cards(user_id, target[1], cards, target[0], session=sess)
+    session.execute(text("""
+        DELETE FROM user_deck_cards WHERE user_id = :uid AND deck_id = :did
+    """), {"uid": user_id, "did": deck_id})
+    if cards:
+        session.execute(text("""
+            INSERT INTO user_deck_cards (user_id, deck_id, commander, card_name, quantity)
+            VALUES (:uid, :did, :cmd, :name, :qty)
+        """), [{"uid": user_id, "did": deck_id, "cmd": commander, "name": name, "qty": qty}
+               for name, qty in cards])
+
+
+def create_deck_with_cards(session: Session, user_id: int, *, deck_id: str, commander: str,
+                           name: str, cards: list[tuple[str, int]]) -> None:
+    """Crée un deck et ses cartes dans la transaction de l'appelant.
+
+    En deux transactions, un échec de la seconde laissait un deck vide.
+    """
+    save_deck_for_user(user_id=user_id, deck_id=deck_id, url="", commander=commander,
+                       name=name, session=session)
+    set_deck_cards(user_id=user_id, commander=commander, cards=cards, deck_id=deck_id,
+                   session=session)
 
 
 def resolve_deck(user_id: int, deck_id: str | None, commander: str | None) -> tuple[str, str] | None:

@@ -25,6 +25,7 @@ from datetime import date
 from sqlalchemy import Row, text
 from sqlalchemy.orm import Session
 
+from manamind import collection_store, user_decks
 from manamind.commanders import MAX_COMMANDERS, join_commanders, split_commanders
 from manamind.db.engine import SessionLocal
 
@@ -33,9 +34,6 @@ MTGJSON_API = "https://mtgjson.com/api/v5"
 # Le seul type retenu : l'application sert le format Commander. Les autres
 # (Duel Decks, Starter Kits…) n'y auraient aucun commandant.
 DECK_TYPE = "Commander Deck"
-
-# Langue des exemplaires versés dans la collection : celle des listes MTGJSON.
-_LANGUAGE = "en"
 
 
 # ── Lecture d'un deck MTGJSON ────────────────────────────────────────────────
@@ -156,7 +154,7 @@ def refresh(*, force: bool = False, log: Callable[[str], None] = print) -> dict:
     import httpx
 
     with httpx.Client(timeout=60, follow_redirects=True,
-                      headers={"User-Agent": "ManaMind (manamind.eu)"}) as client:
+                      headers={"User-Agent": "ManaMind"}) as client:
         log("Lecture de l'index des decks MTGJSON…")
         index = client.get(f"{MTGJSON_API}/DeckList.json").raise_for_status().json()["data"]
         wanted = [d for d in index if d.get("type") == DECK_TYPE]
@@ -271,7 +269,7 @@ def list_precons(user_id: int) -> list[dict]:
             SELECT pd.id, pd.name, pd.set_code, pd.release_date, pd.commander,
                    pd.lead_scryfall_id, pd.card_count,
                    ms.name AS set_name,
-                   lead.color_identity,
+                   zone.colors,
                    EXISTS (
                        SELECT 1 FROM user_moxfield_decks d
                        WHERE d.user_id = :uid AND d.name = pd.name
@@ -279,13 +277,17 @@ def list_precons(user_id: int) -> list[dict]:
                    ) AS added
             FROM precon_decks pd
             LEFT JOIN scryfall_mtg_sets ms ON LOWER(ms.code) = LOWER(pd.set_code)
+            -- Les couleurs des deux commandants d'une paire, et par leur nom :
+            -- l'impression d'un Secret Lair manque parfois au catalogue, et le
+            -- deck passait pour incolore.
             LEFT JOIN LATERAL (
-                SELECT c.color_identity
-                FROM scryfall_card_printings p
-                JOIN scryfall_cards c ON c.id = p.card_id
-                WHERE p.scryfall_id::text = pd.lead_scryfall_id
-                LIMIT 1
-            ) lead ON TRUE
+                SELECT array_agg(DISTINCT color) AS colors
+                FROM precon_deck_cards pc
+                JOIN scryfall_cards c ON c.normalized_name = mm_normalize_name(pc.card_name)
+                                     AND c.type_line NOT LIKE 'Card%'
+                CROSS JOIN unnest(c.color_identity) AS color
+                WHERE pc.precon_id = pd.id AND pc.zone = 'commander'
+            ) zone ON TRUE
             ORDER BY pd.release_date DESC NULLS LAST, pd.name
         """), {"uid": user_id}).fetchall()
     return [{
@@ -296,7 +298,7 @@ def list_precons(user_id: int) -> list[dict]:
         "release_date": r.release_date.isoformat() if r.release_date else None,
         "commander": r.commander,
         "lead_scryfall_id": r.lead_scryfall_id,
-        "colors": list(r.color_identity or []),
+        "colors": [color for color in "WUBRG" if color in (r.colors or [])],
         "card_count": r.card_count,
         "added": bool(r.added),
     } for r in rows]
@@ -312,8 +314,6 @@ def add_precon(user_id: int, precon_id: str, *, add_to_collection: bool) -> dict
     impression exacte (édition, numéro, foil), et les jetons de la boîte sont
     marqués comme mis de côté pour ce deck.
     """
-    from manamind.collection_store import invalidate_stats
-
     with SessionLocal() as session:
         precon = session.execute(text("""
             SELECT id, name, commander FROM precon_decks WHERE id = :id
@@ -327,11 +327,6 @@ def add_precon(user_id: int, precon_id: str, *, add_to_collection: bool) -> dict
         """), {"id": precon_id}).fetchall()
 
         deck_id = f"precon-{uuid.uuid4().hex[:12]}"
-        session.execute(text("""
-            INSERT INTO user_moxfield_decks (user_id, deck_id, moxfield_url, commander, name)
-            VALUES (:uid, :did, '', :cmd, :name)
-        """), {"uid": user_id, "did": deck_id, "cmd": precon.commander, "name": precon.name})
-
         # Une ligne par nom de carte, comme l'impose user_deck_cards : les
         # terrains de base d'un précon arrivent souvent en plusieurs
         # impressions, qui ne font qu'une carte pour le deck.
@@ -339,80 +334,36 @@ def add_precon(user_id: int, precon_id: str, *, add_to_collection: bool) -> dict
         for line in lines:
             if line.zone != "token":
                 per_name[line.card_name] += line.quantity
-        session.execute(text("""
-            INSERT INTO user_deck_cards (user_id, deck_id, commander, card_name, quantity)
-            VALUES (:uid, :did, :cmd, :name, :qty)
-        """), [{"uid": user_id, "did": deck_id, "cmd": precon.commander,
-                "name": name, "qty": qty} for name, qty in per_name.items()])
+        user_decks.create_deck_with_cards(
+            session, user_id, deck_id=deck_id, commander=precon.commander, name=precon.name,
+            cards=list(per_name.items()))
 
-        copies = 0
+        added = {"copies": 0, "unknown": []}
         if add_to_collection:
-            copies = _add_to_collection(session, user_id,
-                                        [ln for ln in lines if ln.zone != "token"])
+            added = _add_to_collection(session, user_id,
+                                       [ln for ln in lines if ln.zone != "token"])
             _set_aside_tokens(session, user_id, deck_id,
                               [ln for ln in lines if ln.zone == "token"])
         session.commit()
 
-    if add_to_collection:
-        invalidate_stats(user_id)
+    collection_store.invalidate_stats(user_id)
     return {"deck_id": deck_id, "name": precon.name, "cards": sum(per_name.values()),
-            "collection_copies": copies}
+            "collection_copies": added["copies"], "unknown_edition": len(added["unknown"])}
 
 
-def _add_to_collection(session: Session, user_id: int, lines: list[Row]) -> int:
+def _add_to_collection(session: Session, user_id: int, lines: list[Row]) -> dict:
     """Verse les cartes dans la collection, impression par impression.
 
-    Même clé de fusion que l'ajout manuel (collection_store.add_item) : une
-    carte déjà possédée dans cette impression voit sa quantité augmenter.
+    Celle que le catalogue ne connaît pas encore entre sans édition, à préciser
+    plus tard : écartée, elle manquait à la collection sans que rien le dise.
     """
-    per_printing: dict[tuple[str, bool], int] = defaultdict(int)
+    per_printing: dict[tuple[str, str | None, bool], int] = defaultdict(int)
     for line in lines:
-        if line.scryfall_id:
-            per_printing[(line.scryfall_id, bool(line.is_foil))] += line.quantity
-    if not per_printing:
-        return 0
-
-    printings = {
-        r.sid: r for r in session.execute(text("""
-            SELECT p.scryfall_id::text AS sid, p.id AS printing_id, p.card_id,
-                   UPPER(p.set_code) AS set_code, p.collector_number, c.name
-            FROM scryfall_card_printings p
-            JOIN scryfall_cards c ON c.id = p.card_id
-            WHERE p.scryfall_id::text = ANY(:ids)
-        """), {"ids": list({sid for sid, _ in per_printing})})
-    }
-
-    copies = 0
-    for (sid, foil), qty in per_printing.items():
-        printing = printings.get(sid)
-        if printing is None:
-            continue
-        session.execute(text("""
-            INSERT INTO user_collection (
-                user_id, card_name, quantity, set_code, collector_number,
-                finish, language, scryfall_id, card_id, printing_id, raw_line,
-                added_at, updated_at
-            ) VALUES (
-                :uid, :name, :qty, :set, :num, :finish, :lang, :sid,
-                :card_id, :printing_id, :raw, NOW(), NOW()
-            )
-            ON CONFLICT (user_id, LOWER(TRIM(card_name)), COALESCE(set_code, ''),
-                         COALESCE(collector_number, ''), finish, language,
-                         COALESCE(condition, ''))
-            DO UPDATE SET quantity   = user_collection.quantity + EXCLUDED.quantity,
-                          updated_at = NOW(),
-                          scryfall_id = COALESCE(user_collection.scryfall_id, EXCLUDED.scryfall_id),
-                          card_id     = COALESCE(user_collection.card_id, EXCLUDED.card_id),
-                          printing_id = COALESCE(user_collection.printing_id, EXCLUDED.printing_id)
-        """), {
-            "uid": user_id, "name": printing.name, "qty": qty,
-            "set": printing.set_code, "num": printing.collector_number,
-            "finish": "foil" if foil else "nonfoil", "lang": _LANGUAGE,
-            "sid": sid, "card_id": printing.card_id, "printing_id": printing.printing_id,
-            "raw": f"{qty} {printing.name} ({printing.set_code})",
-        })
-        copies += qty
-    return copies
+        per_printing[(line.card_name, line.scryfall_id, bool(line.is_foil))] += line.quantity
+    return collection_store.bulk_add(user_id, [{
+        "name": name, "quantity": quantity, "scryfall_id": scryfall_id,
+        "finish": "foil" if foil else "nonfoil",
+    } for (name, scryfall_id, foil), quantity in per_printing.items()], session=session)
 
 
 def _set_aside_tokens(session: Session, user_id: int, deck_id: str, lines: list[Row]) -> None:

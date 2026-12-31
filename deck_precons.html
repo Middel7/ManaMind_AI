@@ -17,78 +17,91 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  /* Meme grille que Mes decks : un precon ajoute y retrouvera sa place, et
-     l'oeil reconnait la tuile d'un deck des cette page. */
+  .precons-page .precon-filters { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); }
+
+  /* Meme grille que Mes decks : un deck ajoute y retrouvera sa place, et l'oeil
+     reconnait la tuile d'un deck des cette page. */
   .precons-page .precon-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: var(--sp-4);
+    display: grid; gap: var(--sp-4);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   }
-  .precons-page .precon-grid > * { min-width: 0; }
+  .precons-page .precon-grid .skeleton { height: 210px; border-radius: var(--r-lg); }
 
-  /* Une annee par bloc : on cherche un precon par sa sortie (« celui de
-     l'an dernier ») autant que par son nom. */
-  .precons-page .precon-year { margin: var(--sp-8) 0 var(--sp-3); }
-  .precons-page .precon-year:first-child { margin-top: 0; }
-
-  /* L'illustration du commandant porte la couleur de la tuile, comme sur Mes
-     decks ; le voile garde le texte lisible sur une image claire. */
   .precons-page .precon-tile {
     position: relative;
-    display: flex; flex-direction: column;
-    min-height: 200px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    gap: var(--sp-3);
+    min-width: 0; min-height: 210px;
+    /* La place du repere « Dans vos decks », pose dans le coin. */
+    padding: var(--sp-12) var(--sp-5) var(--sp-4);
     border-radius: var(--r-lg);
     border: 1px solid var(--line);
     overflow: hidden;
     isolation: isolate;
-    transition: border-color var(--dur) var(--ease);
   }
-  .precons-page .precon-tile:hover { border-color: var(--line-accent); }
+  /* L'illustration du commandant porte la couleur de la tuile ; le voile garde
+     le texte lisible sur une image claire. */
   .precons-page .precon-tile__art {
     position: absolute; inset: 0; z-index: -2;
-    background-size: cover; background-position: center 26%;
+    width: 100%; height: 100%;
+    object-fit: cover; object-position: center 26%;
     opacity: 0.5;
   }
-  .precons-page .precon-tile::after {
+  .precons-page .precon-tile::before {
     content: ""; position: absolute; inset: 0; z-index: -1;
-    background: linear-gradient(0deg, var(--bg-raised) 30%, rgba(14,14,21,0.45) 80%,
-                                rgba(14,14,21,0.2) 100%);
+    background: linear-gradient(0deg, var(--bg-raised) 30%,
+      color-mix(in srgb, var(--bg-raised) 45%, transparent) 80%,
+      color-mix(in srgb, var(--bg-raised) 20%, transparent));
   }
-  .precons-page .precon-tile__body {
-    margin-top: auto;
-    display: flex; flex-direction: column; gap: var(--sp-1);
-    padding: var(--sp-4) var(--sp-5);
+  .precons-page .precon-tile__flag {
+    position: absolute; top: var(--sp-3); right: var(--sp-3);
+    background: var(--bg-raised);
   }
-  .precons-page .precon-tile__foot {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: var(--sp-2); flex-wrap: wrap;
-    margin-top: var(--sp-3);
+  .precons-page .precon-tile__text { display: flex; flex-direction: column; gap: var(--sp-1); }
+  .precons-page .precon-tile .pips { margin-right: var(--sp-1); }
+
+  /* Au telephone, la recherche prend sa ligne ; les filtres et le compte se
+     partagent la suivante. */
+  @media (max-width: 680px) {
+    .precons-page .toolbar__search { flex: 1 1 100%; }
   }
 </style>
 </head>
 <body>
 
 <div id="page" class="precons-page">
-  <div class="toolbar">
-    <div class="search toolbar__search">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-           stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-      <input class="input" id="search" type="search"
-             placeholder="Rechercher un deck, un commandant ou une édition…">
+  <p class="muted">Les decks Commander vendus tout faits, avec leur liste officielle. Ajoutez le
+    vôtre en un clic au lieu de saisir ses cent cartes.</p>
+
+  <div class="stack">
+    <div class="toolbar">
+      <div class="search toolbar__search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input class="input" id="search" type="search" autocomplete="off"
+               placeholder="Deck, commandant ou édition…"
+               aria-label="Rechercher un deck préconstruit, son commandant ou son édition">
+      </div>
+      <button class="btn" type="button" id="openFilters">Filtres</button>
+      <p class="small muted" id="count"></p>
     </div>
+    <div class="precon-filters" id="filters">
+      <div class="filter-group" role="group" aria-label="Couleurs">
+        <span class="label">Couleurs</span>
+        <div class="chips" id="colors"></div>
+      </div>
+      <div class="filter-group">
+        <label class="label" for="year">Année de sortie</label>
+        <select class="select" id="year" style="width:auto"><option value="">Toutes</option></select>
+      </div>
+    </div>
+    <div id="activeFilters" hidden></div>
   </div>
 
-  <p class="small muted" style="margin-bottom:var(--sp-5)">
-    Les decks Commander vendus tout faits, avec leur liste officielle. Ajoutez le
-    vôtre en un clic au lieu de saisir ses cent cartes.
-  </p>
-
   <div id="results">
-    <div class="precon-grid">
-      <div class="skeleton" style="height:200px"></div>
-      <div class="skeleton" style="height:200px"></div>
-      <div class="skeleton" style="height:200px"></div>
-      <div class="skeleton" style="height:200px"></div>
+    <div class="precon-grid" aria-hidden="true">
+      <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+      <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
     </div>
   </div>
 </div>
@@ -96,147 +109,265 @@
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Decks préconstruits', nav: 'decks', back: '/decks' });
+  const user = await MM.boot({ title: 'Decks préconstruits', nav: 'decks', sub: 'precons' });
   if (!user) return;
 
-  const state = { precons: [], search: '' };
+  const { esc, el } = MM;
+  const { int, plural } = MM.fmt;
+  const results = el('#results');
 
-  try {
-    state.precons = (await MM.api.get('/api/precons')).precons;
-  } catch (err) {
-    MM.el('#results').innerHTML = MM.empty({
-      icon: 'warning', title: 'Chargement impossible', text: err.message });
-    return;
-  }
+  const DEFAULTS = { search: '', colors: [], year: '' };
+  const state = MM.urlState.read(DEFAULTS);
+  const place = MM.place();
+
+  let precons = null;     // null tant que la liste n'est pas arrivee
+  let shown = [];
+
+  /* ── Recherche et filtres ─────────────────────────────────────────────── */
 
   // Sans accents ni casse, comme la recherche de Mes decks.
   const fold = (value) => String(value || '').normalize('NFD')
-    .replace(/[̀-ͯ]/g, '').toLowerCase();
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  const yearOf = (precon) => (precon.release_date || '').slice(0, 4) || 'Sans date';
+
+  function matches(precon) {
+    const term = fold(state.search);
+    return [precon.name, precon.commander, precon.set_name, precon.set_code]
+      .some((text) => fold(text).includes(term))
+      && (!state.year || yearOf(precon) === state.year)
+      // Deux couleurs choisies : le deck joue les deux.
+      && state.colors.every((color) => (color === 'C' ? !precon.colors.length
+        : precon.colors.includes(color)));
+  }
+
+  const COLORS = { W: 'Blanc', U: 'Bleu', B: 'Noir', R: 'Rouge', G: 'Vert', C: 'Incolore' };
+  el('#colors').innerHTML = Object.entries(COLORS).map(([key, label]) => `
+    <button class="chip chip--color" type="button" data-color="${key}"
+      ><span class="pip pip--${key}"></span>${label}</button>`).join('');
+
+  /** Les controles suivent l'etat, d'ou que vienne le changement. */
+  function syncFilters() {
+    MM.els('[data-color]').forEach((chip) =>
+      chip.setAttribute('aria-pressed', String(state.colors.includes(chip.dataset.color))));
+    el('#year').value = state.year;
+  }
+
+  const filters = MM.filters({
+    panel: el('#filters'), trigger: el('#openFilters'), recap: el('#activeFilters'),
+    list: results, title: 'Filtrer les decks préconstruits', unit: ['deck', 'decks'],
+    active: () => [
+      ...state.colors.map((color) => ({ label: COLORS[color] || color,
+        clear() { state.colors = state.colors.filter((other) => other !== color); update(); } })),
+      ...(state.year ? [{ label: state.year, clear() { state.year = ''; update(); } }] : []),
+    ],
+    reset() { state.colors = []; state.year = ''; update(); },
+    count: () => (precons ? shown.length : null),
+  });
+
+  el('#search').value = state.search;
+  el('#search').addEventListener('input', MM.debounce((event) => {
+    state.search = event.target.value.trim();
+    update();
+  }, 200));
+  el('#colors').addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-color]');
+    if (!chip) return;
+    const { color } = chip.dataset;
+    // Un deck incolore n'a aucune des cinq couleurs : ce choix remplace les autres.
+    const others = state.colors.filter((other) =>
+      other !== color && (color === 'C') === (other === 'C'));
+    state.colors = state.colors.includes(color) ? others : [...others, color];
+    update();
+  });
+  el('#year').addEventListener('change', (event) => {
+    state.year = event.target.value;
+    update();
+  });
+
+  function update() {
+    MM.urlState.write(state, DEFAULTS);
+    syncFilters();
+    render();
+    if (precons) MM.announce(el('#count').textContent);
+  }
+
+  /* ── Liste ────────────────────────────────────────────────────────────── */
 
   function tile(precon) {
-    const art = precon.lead_scryfall_id ? MM.scryfallArt(precon.lead_scryfall_id) : null;
+    const name = esc(precon.name);
     return `
       <article class="precon-tile">
-        ${art ? `<div class="precon-tile__art" style="background-image:url('${MM.esc(art)}')"></div>` : ''}
-        <div class="precon-tile__body">
-          <p class="h3 truncate" title="${MM.esc(precon.name)}">${MM.esc(precon.name)}</p>
-          <p class="xs muted truncate" title="${MM.esc(precon.commander)}">
-            ${MM.esc(precon.commander)}</p>
-          <p class="xs dim truncate">
-            ${MM.img.pips(precon.colors)}
-            ${MM.esc(precon.set_name)} · ${MM.esc(MM.fmt.date(precon.release_date))}</p>
-          <div class="precon-tile__foot">
-            ${precon.added
-              ? '<span class="badge badge--ok">Déjà dans vos decks</span>'
-              : `<span class="xs dim">${MM.fmt.int(precon.card_count)} cartes</span>`}
-            <button class="btn btn--sm ${precon.added ? '' : 'btn--primary'}"
-                    data-add="${MM.esc(precon.id)}">
-              ${precon.added ? 'Ajouter encore' : 'Ajouter à mes decks'}</button>
-          </div>
+        ${precon.lead_scryfall_id ? `<img class="precon-tile__art" alt="" loading="lazy"
+          decoding="async" src="${esc(MM.scryfallArt(precon.lead_scryfall_id))}">` : ''}
+        ${precon.added
+          ? '<span class="badge badge--ok precon-tile__flag">Déjà dans vos decks</span>' : ''}
+        <div class="precon-tile__text">
+          <h3 class="h3">${name}</h3>
+          <p class="small muted">${esc(precon.commander)}</p>
+          <p class="xs dim">${MM.img.pips(precon.colors)}
+            ${esc(precon.set_name)} · ${esc(MM.fmt.date(precon.release_date))}</p>
+        </div>
+        <div class="between">
+          <span class="xs muted">${plural(precon.card_count, 'carte')}</span>
+          <button class="btn btn--sm ${precon.added ? '' : 'btn--outline'}" type="button"
+                  data-add="${esc(precon.id)}"
+                  aria-label="${precon.added ? 'Ajouter encore' : 'Ajouter à mes decks'} : ${name}"
+            >${precon.added ? 'Ajouter encore' : 'Ajouter à mes decks'}</button>
         </div>
       </article>`;
   }
 
   function render() {
-    if (!state.precons.length) {
-      MM.el('#results').innerHTML = MM.empty({
-        icon: 'decks',
-        title: 'Aucun deck préconstruit pour le moment',
-        text: "La liste des decks préconstruits n'a pas encore été importée. "
-          + "L'administrateur peut la charger depuis l'écran d'administration, onglet Catalogue.",
-      });
+    shown = (precons || []).filter(matches);
+    filters.refresh();
+    if (!precons) return;
+    el('#count').textContent = shown.length < precons.length
+      ? `${int(shown.length)} sur ${plural(precons.length, 'deck')}` : plural(precons.length, 'deck');
+
+    if (!precons.length) {
+      results.innerHTML = MM.empty({
+        icon: 'decks', title: 'Aucun deck préconstruit pour le moment',
+        text: 'Leur liste n’a pas encore été chargée. L’administrateur peut le faire depuis '
+          + 'l’écran d’administration, onglet Catalogue.' });
       return;
     }
-
-    const term = fold(state.search);
-    const shown = state.precons.filter((p) => !term
-      || fold(p.name).includes(term) || fold(p.commander).includes(term)
-      || fold(p.set_name).includes(term) || fold(p.set_code).includes(term));
-
     if (!shown.length) {
-      MM.el('#results').innerHTML = MM.empty({
-        icon: 'search', title: 'Aucun deck trouvé',
-        text: `Aucun deck préconstruit ne correspond à « ${state.search} ».` });
+      results.innerHTML = MM.empty({
+        icon: 'search', title: 'Aucun deck préconstruit trouvé',
+        text: 'Élargissez la recherche ou retirez un filtre.',
+        action: { label: 'Tout afficher', act: 'clear' } });
       return;
     }
 
-    // Les precons arrivent du plus recent au plus ancien : un bloc par annee.
-    const years = [];
+    // Une annee par bloc : on cherche un deck par sa sortie (« celui de l'an
+    // dernier ») autant que par son nom. Ils arrivent du plus recent au plus ancien.
+    const years = new Map();
     shown.forEach((precon) => {
-      const year = (precon.release_date || '').slice(0, 4) || 'Sans date';
-      if (!years.length || years[years.length - 1].year !== year) years.push({ year, list: [] });
-      years[years.length - 1].list.push(precon);
+      const year = yearOf(precon);
+      years.set(year, [...(years.get(year) || []), precon]);
     });
-
-    MM.el('#results').innerHTML = years.map(({ year, list }) => `
-      <h2 class="h3 precon-year">${MM.esc(year)}
-        <span class="xs dim">${MM.fmt.plural(list.length, 'deck')}</span></h2>
-      <div class="precon-grid">${list.map(tile).join('')}</div>`).join('');
+    results.innerHTML = `<div class="stack-6">${[...years].map(([year, list]) => `
+      <section class="section">
+        <h2 class="h3">${esc(year)} <span class="small dim">${plural(list.length, 'deck')}</span></h2>
+        <div class="precon-grid">${list.map(tile).join('')}</div>
+      </section>`).join('')}</div>`;
   }
 
-  MM.el('#search').addEventListener('input', (event) => {
-    state.search = event.target.value.trim();
+  async function load() {
+    try {
+      ({ precons } = await MM.api.get('/api/precons'));
+    } catch (error) {
+      results.innerHTML = MM.failure(error.message);
+      return;
+    }
+    el('#year').innerHTML = '<option value="">Toutes</option>'
+      + [...new Set(precons.map(yearOf))].map((year) => `<option>${esc(year)}</option>`).join('');
+    syncFilters();
     render();
-  });
+    place.restore();
+  }
 
-  MM.el('#results').addEventListener('click', (event) => {
-    const button = event.target.closest('[data-add]');
+  results.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-add], [data-act]');
     if (!button) return;
-    const precon = state.precons.find((p) => p.id === button.dataset.add);
-    if (precon) openAdd(precon);
+    if (button.dataset.act === 'retry') load();
+    else if (button.dataset.act === 'clear') {
+      Object.assign(state, DEFAULTS);
+      el('#search').value = '';
+      update();
+      el('#search').focus();
+    } else openAdd(precons.find((precon) => precon.id === button.dataset.add), button);
   });
 
-  function openAdd(precon) {
+  /* ── Ajouter un deck ──────────────────────────────────────────────────── */
+
+  function openAdd(precon, button) {
+    const effect = (on) => (on
+      ? `Ses ${plural(precon.card_count, 'carte')} s’ajoutent à votre collection, avec leur édition `
+        + 'et leur finition. Si elles y sont déjà, elles compteront deux fois. Les jetons de la '
+        + 'boîte seront notés avec ce deck.'
+      : 'Votre collection ne change pas : seul le deck est ajouté.');
     const dialog = MM.modal({
       title: `Ajouter « ${precon.name} »`,
       body: `
         <div class="stack">
-          <p class="muted">Le deck rejoint vos decks avec ses
-            ${MM.fmt.int(precon.card_count)} cartes, autour de
-            ${MM.esc(precon.commander)}. Vous pourrez ensuite le modifier
-            comme n'importe quel deck.</p>
-          ${precon.added ? `<p class="small" style="color:var(--accent)">Ce deck est déjà
-            dans vos decks : l'ajouter encore en crée une seconde copie.</p>` : ''}
-          <label class="switch">
-            <input type="checkbox" id="toCollection">
-            <span class="switch__track"></span>
-            <span class="small">J'ai ce deck en main : ajouter ses cartes à ma collection</span>
-          </label>
-          <p class="xs dim">Les cartes entrent dans votre collection avec leur édition
-            exacte, foils compris, et les jetons de la boîte sont notés comme mis de
-            côté pour ce deck.</p>
-          <p class="small" id="addError" style="color:var(--danger)" hidden></p>
+          <p>Ce deck de ${plural(precon.card_count, 'carte')}, mené par ${esc(precon.commander)},
+            rejoint vos decks. Vous pourrez le modifier comme les autres.</p>
+          ${precon.added ? `<p class="note"><b>Vous avez déjà ce deck.</b> L’ajouter encore en crée
+            une seconde copie.</p>` : ''}
+          <div class="stack-2">
+            <label class="switch">
+              <input type="checkbox" id="toCollection" aria-describedby="collectionEffect">
+              <span class="switch__track"></span>
+              <span>J’ai ce deck en main : ajouter ses cartes à ma collection</span>
+            </label>
+            <p class="small muted" id="collectionEffect" role="status">${effect(false)}</p>
+          </div>
+          <p class="small" id="addError" role="alert" style="color:var(--danger)"></p>
         </div>`,
       footer: `
-        <button class="btn" data-cancel>Annuler</button>
-        <button class="btn btn--primary" data-ok>Ajouter à mes decks</button>`,
+        <button class="btn" type="button" data-close>Annuler</button>
+        <button class="btn btn--primary" type="button" data-ok aria-describedby="addError"
+          >Ajouter à mes decks</button>`,
+    });
+    const choice = el('#toCollection', dialog.root);
+    const ok = el('[data-ok]', dialog.root);
+    choice.addEventListener('change', () => {
+      el('#collectionEffect', dialog.root).textContent = effect(choice.checked);
     });
 
-    dialog.root.addEventListener('click', async (event) => {
-      if (event.target.closest('[data-cancel]')) { dialog.close(); return; }
-      const ok = event.target.closest('[data-ok]');
-      if (!ok) return;
-      ok.disabled = true;
+    let sending = false;    // un second clic ajouterait une seconde copie
+    ok.addEventListener('click', async () => {
+      if (sending) return;
+      sending = true;
       ok.innerHTML = '<span class="spinner"></span> Ajout…';
+      el('#addError', dialog.root).textContent = '';
       try {
-        const result = await MM.api.post(`/api/precons/${encodeURIComponent(precon.id)}/add`, {
-          add_to_collection: dialog.root.querySelector('#toCollection').checked,
-        });
-        MM.toast.ok(result.collection_copies
-          ? `Deck ajouté, et ${MM.fmt.plural(result.collection_copies, 'carte')} dans votre collection.`
-          : 'Deck ajouté à vos decks.');
-        location.href = `/decks/${encodeURIComponent(result.deck_id)}`;
-      } catch (err) {
-        const error = dialog.root.querySelector('#addError');
-        error.hidden = false;
-        error.textContent = err.message;
-        ok.disabled = false;
+        const result = await MM.api.post(`/api/precons/${encodeURIComponent(precon.id)}/add`,
+          { add_to_collection: choice.checked });
+        precon.added = true;
+        button.closest('.precon-tile').outerHTML = tile(precon);
+        dialog.close();
+        showAdded(result);
+      } catch (error) {
+        el('#addError', dialog.root).textContent = error.message;
         ok.textContent = 'Ajouter à mes decks';
+        sending = false;
       }
     });
   }
 
-  render();
+  /** Ce qui a change, et ce que l'on peut faire de ce nouveau deck. */
+  function showAdded({ deck_id: id, name, collection_copies: copies, unknown_edition: unknown }) {
+    const dialog = MM.modal({
+      title: 'Deck ajouté',
+      focusBox: true,
+      body: `
+        <div class="stack">
+          <p>« ${esc(name)} » est dans vos decks. ${copies
+            ? `${plural(copies, 'carte s’est ajoutée', 'cartes se sont ajoutées')} à votre collection.`
+            : 'Votre collection n’a pas changé.'}</p>
+          ${unknown ? `<p class="note"><b>${plural(unknown, 'carte attend son édition',
+            'cartes attendent leur édition')}.</b> Notre catalogue ne connaît pas encore leur version
+            dans cette boîte.
+            <a href="/collection?edition=unknown">Préciser les éditions</a></p>` : ''}
+        </div>`,
+      footer: `
+        <a class="btn" href="/analyse?deck=${encodeURIComponent(id)}">Améliorer ce deck</a>
+        <a class="btn btn--primary" href="/decks/${encodeURIComponent(id)}">Ouvrir le deck</a>`,
+    });
+    // Le second temps d'un double-clic sur « Ajouter » tombe sur cette fenetre,
+    // parue entre-temps sous le curseur : il ne choisit pas a la place du joueur.
+    dialog.root.addEventListener('click', (event) => {
+      if (event.detail < 2) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
+
+  syncFilters();
+  load();
 })();
 </script>
 </body>

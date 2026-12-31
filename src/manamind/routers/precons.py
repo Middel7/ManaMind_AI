@@ -1,7 +1,7 @@
 """Router des decks préconstruits : la liste et l'ajout en un clic."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import Response
 
 from manamind.auth import COOKIE_NAME, get_current_user
@@ -27,17 +27,13 @@ def api_list_precons(request: Request) -> Response:
 # Chaque ajout écrit une centaine de lignes, et jusqu'à autant dans la
 # collection : un clic répété par erreur ne doit pas en multiplier les copies.
 @limiter.limit("10/minute")
-async def api_add_precon(precon_id: str, request: Request) -> Response:
+def api_add_precon(precon_id: str, request: Request,
+                   add_to_collection: bool = Body(False, embed=True)) -> Response:
     """Crée un deck du joueur à partir d'un précon."""
     from manamind.precons import add_precon
 
     user = _user(request)
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    result = add_precon(user["id"], precon_id,
-                        add_to_collection=bool(body.get("add_to_collection")))
+    result = add_precon(user["id"], precon_id, add_to_collection=add_to_collection)
     if result is None:
         return _json_response({"error": "Deck préconstruit introuvable"}, status_code=404)
     return _json_response({"ok": True, **result})
