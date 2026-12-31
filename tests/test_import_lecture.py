@@ -259,6 +259,77 @@ def test_un_fichier_json_garde_toutes_ses_listes(fichier):
     assert not deck.unread and not deck.errors
 
 
+@pytest.mark.parametrize("propriete", ["cards", "mainboard", "main", "deck"])
+@pytest.mark.parametrize("a_part, dans_la_liste", [
+    ("Tergrid, God of Fright", "Tergrid, God of Fright // Tergrid's Lantern"),
+    ("K’rrik, Son of Yawgmoth", "K'rrik, Son of Yawgmoth"),
+    ("Lim-Dul the Necromancer", "Lim-Dûl the Necromancer"),
+])
+def test_json_le_commandant_ne_compte_qu_une_fois(propriete, a_part, dans_la_liste):
+    """Écrit autrement dans la liste, ou rangé sous « mainboard », il comptait double."""
+    deck = parse(json.dumps({"commander": a_part, propriete: [{"name": dans_la_liste}, _ANNEAU]}))
+    assert [(e.raw_name, e.zone) for e in deck.entries] == [
+        (dans_la_liste, Zone.COMMANDER), ("Sol Ring", Zone.MAINBOARD)]
+
+
+@pytest.mark.parametrize("a_part, dans_la_liste", [
+    ("Krenko, Mob Boss", {"set": "ddt", "collector_number": "52", "foil": True}),
+    ({"set": "ddt", "collector_number": "52", "foil": True}, {"quantity": 1}),
+])
+def test_json_la_ligne_la_plus_detaillee_du_commandant_reste(a_part, dans_la_liste):
+    if isinstance(a_part, dict):
+        a_part = {**_KRENKO, **a_part}
+    entree, = parse(json.dumps({"commander": a_part,
+                                "cards": [{**_KRENKO, **dans_la_liste}]})).entries
+    assert (entree.zone, entree.set_code, entree.collector_number, entree.finish) == (
+        Zone.COMMANDER, "DDT", "52", "foil")
+
+
+def test_json_deux_commandants_ecrits_ensemble():
+    """« A & B » se coupe si la liste porte les deux : un seul nom peut avoir un « & »."""
+    paire = "Thrasios, Triton Hero & Tymna the Weaver"
+    deux = [{"name": nom} for nom in paire.split(" & ")]
+    deck = parse(json.dumps({"commander": paire, "cards": [*deux, _ANNEAU]}))
+    assert [(e.raw_name, e.zone) for e in deck.entries] == [
+        ("Thrasios, Triton Hero", Zone.COMMANDER), ("Tymna the Weaver", Zone.COMMANDER),
+        ("Sol Ring", Zone.MAINBOARD)]
+    entree, _ = parse(json.dumps({"commander": "Minsc & Boo, Timeless Heroes",
+                                  "cards": [_ANNEAU]})).entries
+    assert (entree.raw_name, entree.zone) == ("Minsc & Boo, Timeless Heroes", Zone.COMMANDER)
+
+
+def test_json_une_carte_ecrite_en_toutes_lettres_garde_sa_quantite():
+    deck = parse('{"commander": "1 Krenko, Mob Boss (DDT) 52 *F*",'
+                 ' "mainboard": ["30 Mountain", "Sol Ring"]}')
+    assert [(e.quantity, e.raw_name, e.set_code, e.finish) for e in deck.entries] == [
+        (1, "Krenko, Mob Boss", "DDT", "foil"), (30, "Mountain", None, None),
+        (1, "Sol Ring", None, None)]
+
+
+@pytest.mark.parametrize("cles", [
+    ("name", "count", "setCode", "number", "isFoil"),
+    ("Name", "Quantity", "Set", "Collector Number", "Foil"),
+    ("card_name", "qty", "set_code", "collectorNumber", "is_foil"),
+])
+def test_json_les_cles_d_une_carte_se_lisent_quelle_que_soit_leur_ecriture(cles):
+    carte = dict(zip(cles, ("Sol Ring", 2, "ltc", "284", True), strict=True))
+    entree = _seule(json.dumps({"Cards": [carte]}))
+    assert (entree.quantity, entree.raw_name, entree.set_code, entree.collector_number,
+            entree.finish) == (2, "Sol Ring", "LTC", "284", "foil")
+
+
+def test_json_une_ligne_sans_nom_est_signalee():
+    deck = parse(json.dumps({"commanders": [{}, "Krenko, Mob Boss"], "cards": [{}, _ANNEAU]}))
+    assert [e.raw_name for e in deck.entries] == ["Krenko, Mob Boss", "Sol Ring"]
+    assert len(deck.unread) == 2
+
+
+def test_json_les_cartes_de_trop_se_comptent():
+    deck = parse(json.dumps(["Sol Ring"] * 20_000))
+    assert (len(deck.entries), deck.statistics.lines_received) == (2_000, 20_000)
+    assert "18\u202f000 de trop" in deck.errors[0]
+
+
 def test_le_nom_du_deck_n_est_pas_une_carte():
     deck = parse('{"deck": "Mes gobelins", "cards": [{"name": "Sol Ring"}]}')
     assert [e.raw_name for e in deck.entries] == ["Sol Ring"]

@@ -873,6 +873,7 @@
   }
 
   async function pick(line, card) {
+    MM.announce('Vérification de la ligne…');
     try {
       if (await reread(line, card.name, true) === false) {
         MM.toast.error('Cette carte n’a pas pu être retenue. Cherchez-la avec « Corriger ».');
@@ -881,8 +882,8 @@
   }
 
   function openFix(line) {
-    const asked = {};
-    let busy = false;
+    // La demande en cours de cette fenetre : un nouveau choix la remplace.
+    let asked = null;
     const dialog = MM.modal({
       title: 'Corriger la ligne',
       body: `
@@ -905,39 +906,53 @@
         <button class="btn btn--primary" type="submit" form="fixForm">Valider</button>`,
       // « Annuler » pendant la recherche : la reponse ne doit plus changer la ligne.
       onClose() {
-        if (line.asked !== asked) return;
+        if (!asked || line.asked !== asked) return;
         line.asked = null;
         renderRecap();
       },
     });
     const input = el('#fixName', dialog.root);
     const ok = el('[type="submit"]', dialog.root);
+    const problem = el('#fixError', dialog.root);
 
     function wait(on) {
-      busy = on;
       ok.setAttribute('aria-disabled', String(on));
       ok.innerHTML = on ? '<span class="spinner"></span> Recherche…' : 'Valider';
+      if (!on) return;
+      problem.hidden = true;
+      input.removeAttribute('aria-invalid');
+      MM.announce('Recherche de la carte…');
     }
 
     function complain(message) {
-      showError(el('#fixError', dialog.root), message, false);
+      showError(problem, message, false);
       input.setAttribute('aria-invalid', 'true');
       input.focus();
     }
 
     async function submit(name, picked) {
-      if (busy) return;
-      if (!name) { complain('Tapez le nom d’une carte.'); return; }
+      if (!name) {
+        if (!asked) complain('Tapez le nom d’une carte.');
+        return;
+      }
+      if (asked && asked.name === name && asked.picked === picked) return;
+      const mine = { name, picked };
+      asked = mine;
       wait(true);
       try {
-        const found = await reread(line, name, picked, asked);
+        const found = await reread(line, name, picked, mine);
         if (found) dialog.close();
         else if (found === false) {
           complain(`Aucune carte ne s’appelle « ${name} ». Choisissez-en une dans la liste.`);
         }
       } catch (error) {
         complain(error.message);
-      } finally { wait(false); }
+      } finally {
+        if (asked === mine) {
+          asked = null;
+          wait(false);
+        }
+      }
     }
 
     MM.autocomplete(input, (card) => {
@@ -1211,7 +1226,7 @@
         </div>
         ${skipped ? `
           <details class="fold">
-            <summary>Lignes laissées de côté<span class="fold__meta">${fmt.int(skipped)}</span></summary>
+            <summary>Lignes non reconnues<span class="fold__meta">${fmt.int(skipped)}</span></summary>
             <div class="fold__body stack-2">
               ${errors.map((text) => `<p class="small muted">${esc(text)}</p>`).join('')}
               ${skipped > errors.length
