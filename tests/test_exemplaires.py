@@ -90,8 +90,15 @@ def test_les_exemplaires_deplaces_perdent_la_note_qu_on_leur_retire(exemplaires)
     assert exemplaires(1, condition="NM", location="", note="") == [(4, "NM", None, None)]
 
 
-def test_une_note_deja_reunie_ne_se_repete_pas():
-    assert collection_store._together("Signée ; Pliée", "Pliée") == "Signée ; Pliée"
+@pytest.mark.parametrize("textes, reunis", [
+    (("Signée ; Pliée", "Pliée"), "Signée ; Pliée"),
+    (("Signée", "Signée ; Pliée"), "Signée ; Pliée"),
+    # Cherchés l'un dans l'autre, le second disparaissait.
+    (("Boîte 10", "Boîte 1"), "Boîte 10 ; Boîte 1"),
+    (("Non signée", "signée"), "Non signée ; signée"),
+])
+def test_deux_textes_reunis_ne_se_perdent_ni_ne_se_repetent(textes, reunis):
+    assert collection_store._together(*textes) == reunis
 
 
 @pytest.mark.parametrize("quantite", ["", "beaucoup", -1, 10_000, 99_999_999_999, [2]])

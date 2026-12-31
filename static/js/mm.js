@@ -462,8 +462,9 @@
   function pressed(item) {
     const { busy, ...data } = item.dataset;
     const card = item.closest('.mtg-card');
-    return JSON.stringify([item.tagName, item.id, data, item.getAttribute('aria-label')
-      || item.textContent.trim().slice(0, 80), card && [card.dataset.name, card.dataset.id]]);
+    return JSON.stringify([item.tagName, item.id, data, item.title,
+      item.getAttribute('aria-label') || item.textContent.trim().slice(0, 80),
+      card && [card.dataset.name, card.dataset.id]]);
   }
 
   window.addEventListener('pointerdown', (event) => {
@@ -2696,6 +2697,9 @@
   // La ligne de collection que le dernier reglage d'une carte a touchee : « − »
   // puis « + » changeait un exemplaire d'edition.
   const touched = new Map();
+  // Les cartes que « + » vient de faire entrer par leur seul nom : leur exemplaire
+  // n'a encore ni edition, ni etat, ni note, et se retire sans question.
+  const fresh = new Set();
 
   /* Reglages de quantite : une seule ecoute pour tout le projet. Les vignettes
      de la carte se mettent a jour d'elles-memes ; la page n'ecoute l'evenement
@@ -2721,10 +2725,7 @@
 
     try {
       // Le dernier exemplaire emporte sa ligne : edition, etat, note, rangement.
-      // Ajoute par son nom seul, il n'a pas encore d'edition : rien a perdre.
-      const entry = article && tiles.get(Number(article.dataset.tile));
-      if (target === 'coll' && delta < 0
-          && (itemId || !(entry && entry.item.unknown_printing))
+      if (target === 'coll' && delta < 0 && (itemId || !fresh.has(name))
           && el('.stepper__value', button.closest('.stepper')).textContent.trim() === '1'
           && !await MM.confirm({
             title: 'Retirer cette carte ?', confirmLabel: 'Retirer', danger: true,
@@ -2741,6 +2742,7 @@
           line: touched.get(name),
         });
         touched.set(name, result.line);
+        if (delta > 0 && result.owned === 1) fresh.add(name);
       } else {
         const deck = MM.deckContext;
         if (!deck) throw new Error('Aucun deck sélectionné.');
@@ -2824,6 +2826,7 @@
   };
 
   MM.cardDetail = async function (name, options = {}) {
+    fresh.delete(name);   // sa fiche permet d'en preciser l'edition et l'etat
     const dialog = MM.modal({
       title: name, wide: 'xl',
       body: '<p class="muted">Chargement…</p>',

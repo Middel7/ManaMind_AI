@@ -317,7 +317,7 @@ def _commander_cards(session: Session, commander: str | None) -> dict[str, Row |
             LIMIT 1
         """), {"name": name}).one_or_none()
 
-    # Un nom porte un « & » au plus : quatre morceaux couvrent deux commandants.
+    # Quatre morceaux couvrent toutes les cartes et toutes les paires du catalogue.
     parts = split_commanders(commander)[:2 * MAX_COMMANDERS]
     spans = {SEPARATOR.join(parts[first:last]) for first in range(len(parts))
              for last in range(first + 1, len(parts) + 1)}

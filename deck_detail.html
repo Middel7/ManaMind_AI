@@ -1361,7 +1361,7 @@
             { deck_id: deckId, commander: deck.commander, card_name: name });
           // La vignette attend sur place que le deck relu la range parmi les siennes :
           // retiree avant, elle emportait le focus.
-          MM.updateTile(button, { options: {
+          MM.updateTile(button, { item: result, options: {
             deckQty: result.deck_quantity, menu: wantedMenu(true) } });
           document.dispatchEvent(new CustomEvent('mm:card-change', { detail: {
             card_name: name, scope: 'deck', delta: 1, id: null, count: result.deck_quantity, result } }));

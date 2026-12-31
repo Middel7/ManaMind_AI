@@ -821,12 +821,9 @@ def _localized_printing(session: Any, printing_id: int, language: str) -> Any:
 
 def _together(*texts: str | None) -> str | None:
     """Les notes, ou les rangements, de deux lignes que l'on réunit : rien ne se
-    perd ni ne se répète."""
-    kept = ""
-    for written in filter(None, texts):
-        if written not in kept:
-            kept = f"{kept} ; {written}" if kept else written
-    return kept or None
+    perd ni ne se répète. « Boîte 1 » n'est pas déjà dite par « Boîte 10 »."""
+    parts = [part for written in filter(None, texts) for part in written.split(" ; ")]
+    return " ; ".join(dict.fromkeys(parts)) or None
 
 
 def reassign_item(
