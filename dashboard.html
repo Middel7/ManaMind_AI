@@ -249,8 +249,13 @@
         title: able > 1
           ? `${all ? `Vos ${int(able)}` : `${int(able)} de vos`} decks sont prêts à être analysés.`
           : `${all ? 'Votre deck' : 'Un de vos decks'} est prêt à être analysé.`,
-        text: `Comparez-${able > 1 ? 'les' : 'le'} à ceux des autres joueurs. Avec votre collection, `
-          + 'vous saurez aussi quelles cartes vous avez déjà.',
+        // Tous les commandants n'ont pas assez de decks connus pour etre compares.
+        text: (able > 1
+          ? 'Vous verrez ce qu’ils jouent et, quand leur commandant est assez connu, comment ils '
+            + 'se comparent aux autres decks. '
+          : 'Vous verrez ce qu’il joue et, si son commandant est assez connu, comment il se '
+            + 'compare aux autres decks. ')
+          + 'Avec votre collection, vous saurez aussi quelles cartes vous avez déjà.',
         links: [{ label: `Analyser ${shortName(ready.commander)}`, href: improveUrl(ready) },
           { label: 'Importer ma collection', href: '/collection/import' }] };
     }
@@ -378,13 +383,14 @@
           ouvertes</a>. Vous retrouverez ces étapes dans votre profil.</p>
       </div>` : '';
 
-    const left = progress.steps.filter((entry) => !entry.done);
+    const { steps } = progress;
+    const left = steps.filter((entry) => !entry.done);
     el('#start').innerHTML = empty || progress.complete || progress.dismissed ? '' : `
       <section class="section">
         <div class="section-head">
           <div class="section-head__title"><h2 id="premiers-pas" tabindex="-1">Premiers pas</h2>
-            <span class="muted small">${plural(progress.done, 'étape faite', 'étapes faites')}
-              sur ${progress.total}</span></div>
+            <span class="muted small">${plural(steps.length - left.length,
+              'étape faite', 'étapes faites')} sur ${steps.length}</span></div>
           <button class="btn btn--sm" type="button" data-act="later"
             title="Vous retrouverez ces étapes dans votre profil">Plus tard</button>
         </div>
@@ -563,7 +569,7 @@
       text: `${plural(copies, 'exemplaire')} dont l’édition n’est pas enregistrée` }),
     assumed: ({ count, decks }) => check({ decks,
       title: `${plural(count, 'carte')} de vos decks à vérifier`,
-      text: 'Supposées d’après les extensions que vous avez ouvertes',
+      text: `${count > 1 ? 'Supposées' : 'Supposée'} d’après les extensions que vous avez ouvertes`,
       aside: (deck) => plural(deck.count, 'carte') }),
     no_commander: ({ count, decks }) => check({ decks,
       title: `${plural(count, 'deck')} sans commandant`,

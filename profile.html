@@ -388,8 +388,8 @@
       <section class="panel">
         <div class="panel__head">
           <h2 class="h3" id="premiers-pas" tabindex="-1">Premiers pas</h2>
-          <span class="small muted">${plural(progress.done, 'étape faite', 'étapes faites')}
-            sur ${progress.total}</span>
+          <span class="small muted">${plural(progress.steps.filter((step) => step.done).length,
+            'étape faite', 'étapes faites')} sur ${progress.steps.length}</span>
         </div>
         <div class="panel__body stack">
           ${hidden ? `

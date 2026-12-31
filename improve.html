@@ -274,10 +274,10 @@
   /* ── Filtres ──────────────────────────────────────────────────────────── */
 
   const OWN = {
-    mine: { label: 'Mes cartes', of: ['free', 'taken', 'assumed'],
-      hint: 'Toutes celles de votre collection, et celles de vos extensions ouvertes' },
+    mine: { label: 'Mes cartes', of: ['free', 'taken'],
+      hint: 'Toutes celles de votre collection' },
     free: { label: 'Disponibles', of: ['free'],
-      hint: 'Vous les possédez et aucun deck ne les utilise' },
+      hint: 'Au moins un exemplaire qu’aucun deck n’utilise' },
     taken: { label: 'Déjà utilisées', of: ['taken'],
       hint: 'Vous les possédez, mais vos decks utilisent tous vos exemplaires' },
     assumed: { label: 'À vérifier', of: ['assumed'],
@@ -462,15 +462,14 @@
 
   const tile = (card, index) => {
     const cut = view === 'retirer';
-    const fresh = view === 'nouveautes';
     return MM.cardTile(card, {
       variant: 'analysis',
       move: cut ? 'cut' : 'add',
       deckQty: card.deck_quantity ?? (cut ? card.quantity : 0),
       note: rateOf(card),
       reason: card.reason,
-      why: !fresh,
-      flag: !fresh && card.recent ? 'Nouveauté' : '',
+      why: Boolean(card.reasons),
+      flag: view !== 'nouveautes' && card.recent ? 'Nouveauté' : '',
       flagTitle: 'Sortie il y a moins de six mois',
       buylist: cut ? null : isPinned(card.card_name),
       data: { index, ...(cut ? {} : { pinnable: 1 }) },
@@ -619,12 +618,15 @@
     try {
       const data = await MM.api.get('/api/commander-new-cards'
         + MM.api.qs({ commander: analysis.reference.commander || deck.commander }));
+      // Celles que l'analyse connait gardent ses raisons : elles s'expliquent ici aussi.
+      const known = new Map(analysis.additions.map((card) => [MM.cardKey(card.card_name), card]));
       const cards = data.cards.map((card) => ({
-        ...card, roles: [],
+        roles: [], ...known.get(MM.cardKey(card.card_name)), ...card,
         // Le multiple dit ce que le pourcentage tait : la carte est-elle
         // jouee partout, ou d'abord avec ce commandant ?
         reason: card.lift >= 1.5
-          ? `Jouée ${fmt.dec(card.lift, 1)} fois plus souvent qu’ailleurs.` : '',
+          ? `Jouée ${fmt.dec(card.lift, 1)} fois plus souvent qu’ailleurs.`
+          : 'Carte récente, déjà jouée avec ce commandant.',
       }));
       await complete(cards);
       if (mine !== ticket) return;

@@ -464,7 +464,7 @@
         printings = data.printings || [];
         // Un millier de cartes du catalogue n'existent qu'en version numerique.
         dialog.body.innerHTML = !printings.length ? MM.empty({
-          icon: 'cards', title: 'Aucune édition papier',
+          icon: 'layers', title: 'Aucune édition papier',
           text: 'Cette carte s’ajoute sans édition précisée.' })
           : `<div class="card-grid card-grid--sm editions">${
             printings.map((printing, index) => editionTile(card, printing, index)).join('')}</div>`;

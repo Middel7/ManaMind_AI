@@ -1945,7 +1945,7 @@
 
   const AVAILABILITY = {
     free: { label: 'Disponible', icon: 'check', tone: 'ok',
-      hint: 'Vous la possédez et aucun deck ne l’utilise.' },
+      hint: 'Il vous en reste au moins un exemplaire qu’aucun deck n’utilise.' },
     taken: { label: 'Déjà utilisée', icon: 'layers', tone: 'info',
       hint: 'Vous la possédez, mais vos decks utilisent tous vos exemplaires.' },
     assumed: { label: 'À vérifier', icon: 'help', tone: 'warn',
@@ -2337,11 +2337,12 @@
 
   function tileAction(entry, action) {
     const { name, owned, status } = entry.facts;
+    // Une carte supposee n'est pas enregistree : elle ne se vend ni ne se gere.
+    // Une collection vide, elle, n'apprend rien.
+    const mine = status && status !== 'unknown' ? owned > 0 : undefined;
     const made = typeof action === 'string'
-      ? ACTIONS[action]({ name, options: entry.options,
-        mine: status ? owned > 0 || status === 'assumed' : undefined })
-      : action;
-    return made && { card: entry.facts.name, ...made };
+      ? ACTIONS[action]({ name, mine, options: entry.options }) : action;
+    return made && { card: name, ...made };
   }
 
   function tileMenu(entry) {
