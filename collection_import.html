@@ -308,7 +308,7 @@
     source: null,       // { text } ou { file }, pour relire apres un echec
     reading: false,
     deck: null,         // la liste verifiee, sans ses lignes
-    lines: [],          // { index, written, entry, choices, done, dropped }
+    lines: [],          // { index, written, entry, choices, done, dropped, asked }
     key: null,          // une cle par liste analysee, gardee pour tous ses essais
     zones: new Set(),
     name: null,         // nom saisi ; null tant que la liste le fournit
@@ -331,6 +331,10 @@
     .filter((zone) => state.lines.some((line) => line.entry.zone === zone));
   const toDeck = () => state.destination !== 'collection';
   const toCollection = () => state.destination !== 'deck';
+
+  // Tant qu'une ligne corrigee n'est pas revenue, l'import ecrirait la carte
+  // d'avant : il attend.
+  const rereading = () => state.lines.some((line) => line.asked);
 
   /** Les commandants reconnus : la verification n'en laisse que deux au plus. */
   const commanders = () => state.lines
@@ -581,7 +585,7 @@
     state.name = null;
     state.lines = entries.map((entry, index) => ({
       index, entry, written: written.entries[index], choices: entry.alternatives,
-      done: false, dropped: false,
+      done: false, dropped: false, asked: null,
     }));
     const zones = zonesOfList();
     const main = zones.filter((zone) => zone === 'commander' || zone === 'mainboard');
@@ -604,8 +608,9 @@
       deck.deck_name && `« ${deck.deck_name} »`,
     ].filter(Boolean).join(' · ');
 
-    // Ce qui n'est pas entre dans la liste ne se voit nulle part ailleurs.
-    const { errors, warnings, unread } = deck;
+    // Ce qui n'est pas entre dans la liste ne se voit nulle part ailleurs. Le
+    // serveur ne cite que les premieres lignes non lues ; le bilan les compte.
+    const { errors, warnings, unread, review: { lines_ignored: missed } } = deck;
     el('#reviewAlerts').hidden = !errors.length && !warnings.length && !unread.length;
     el('#reviewAlerts').innerHTML = `
       ${errors.map((text) => `
@@ -613,11 +618,10 @@
       ${warnings.map((text) => `<p class="note">${esc(text)}</p>`).join('')}
       ${unread.length ? `
         <details class="fold">
-          <summary>Lignes non lues<span class="fold__meta">${fmt.int(unread.length)}</span></summary>
+          <summary>Lignes non lues<span class="fold__meta">${fmt.int(missed)}</span></summary>
           <div class="fold__body stack-2">
             ${unread.slice(0, 50).map((text) => `<p class="small muted">${esc(text)}</p>`).join('')}
-            ${unread.length > 50
-              ? `<p class="small dim">… et ${fmt.int(unread.length - 50)} autres.</p>` : ''}
+            ${missed > 50 ? `<p class="small dim">… et ${fmt.plural(missed - 50, 'autre')}.</p>` : ''}
           </div>
         </details>` : ''}`;
   }
@@ -834,16 +838,30 @@
   }
 
   /** Fait relire une ligne au serveur sous un autre nom. L'edition et le numero
-   *  ecrits sont gardes s'ils vont a cette carte. Faux si le nom reste inconnu. */
-  async function reread(line, cardName, picked) {
+   *  ecrits sont gardes s'ils vont a cette carte. Faux si le nom reste inconnu.
+   *
+   *  `asked` designe la demande : seule la derniere d'une ligne compte. Reprise
+   *  par un autre geste avant la reponse, la ligne garde ce que ce geste en a
+   *  fait, et la fonction rend null. */
+  async function reread(line, cardName, picked, asked = {}) {
+    line.asked = asked;
+    renderRecap();
     const tags = line.entry.tags.filter((tag) => tag !== 'choisie');
-    const { deck } = await MM.api.post('/api/import/resolve', {
-      deck: { source: state.deck.source, entries: [{
-        ...line.written, zone: line.entry.zone, raw_name: cardName,
-        tags: picked ? [...tags, 'choisie'] : tags,
-      }] },
-    });
-    const [entry] = deck.entries;
+    let answer = null;
+    let failure = null;
+    try {
+      answer = await MM.api.post('/api/import/resolve', {
+        deck: { source: state.deck.source, entries: [{
+          ...line.written, zone: line.entry.zone, raw_name: cardName,
+          tags: picked ? [...tags, 'choisie'] : tags,
+        }] },
+      });
+    } catch (error) { failure = error; }
+    if (line.asked !== asked || state.lines[line.index] !== line) return null;
+    line.asked = null;
+    renderRecap();
+    if (failure) throw failure;
+    const [entry] = answer.deck.entries;
     if (entry.review_state === 'unrecognized') return false;
     line.entry = entry;
     line.done = entry.review_state === 'identified';
@@ -856,13 +874,14 @@
 
   async function pick(line, card) {
     try {
-      if (!await reread(line, card.name, true)) {
+      if (await reread(line, card.name, true) === false) {
         MM.toast.error('Cette carte n’a pas pu être retenue. Cherchez-la avec « Corriger ».');
       }
     } catch (error) { MM.toast.error(error.message); }
   }
 
   function openFix(line) {
+    const asked = {};
     let busy = false;
     const dialog = MM.modal({
       title: 'Corriger la ligne',
@@ -884,8 +903,21 @@
       footer: `
         <button class="btn" type="button" data-close>Annuler</button>
         <button class="btn btn--primary" type="submit" form="fixForm">Valider</button>`,
+      // « Annuler » pendant la recherche : la reponse ne doit plus changer la ligne.
+      onClose() {
+        if (line.asked !== asked) return;
+        line.asked = null;
+        renderRecap();
+      },
     });
     const input = el('#fixName', dialog.root);
+    const ok = el('[type="submit"]', dialog.root);
+
+    function wait(on) {
+      busy = on;
+      ok.setAttribute('aria-disabled', String(on));
+      ok.innerHTML = on ? '<span class="spinner"></span> Recherche…' : 'Valider';
+    }
 
     function complain(message) {
       showError(el('#fixError', dialog.root), message, false);
@@ -896,13 +928,16 @@
     async function submit(name, picked) {
       if (busy) return;
       if (!name) { complain('Tapez le nom d’une carte.'); return; }
-      busy = true;
+      wait(true);
       try {
-        if (await reread(line, name, picked)) dialog.close();
-        else complain(`Aucune carte ne s’appelle « ${name} ». Choisissez-en une dans la liste.`);
+        const found = await reread(line, name, picked, asked);
+        if (found) dialog.close();
+        else if (found === false) {
+          complain(`Aucune carte ne s’appelle « ${name} ». Choisissez-en une dans la liste.`);
+        }
       } catch (error) {
         complain(error.message);
-      } finally { busy = false; }
+      } finally { wait(false); }
     }
 
     MM.autocomplete(input, (card) => {
@@ -1017,7 +1052,9 @@
       <div class="checks__item">${icons[icon]}<span>${html}</span></div>`).join('');
     const button = el('#confirm');
     button.disabled = !kept.length;
-    button.textContent = confirmLabel();
+    button.setAttribute('aria-disabled', String(rereading()));
+    if (rereading()) button.innerHTML = '<span class="spinner"></span> Vérification de la ligne…';
+    else button.textContent = confirmLabel();
   }
 
   /* ── Ecoutes de la verification ───────────────────────────────────────── */
@@ -1036,6 +1073,7 @@
     pick: ({ rank }, line) => pick(line, line.choices[rank]),
     fix: (data, line) => openFix(line),
     toggle(data, line) {
+      line.asked = null;
       line.dropped = !line.dropped;
       redraw(line);
     },
@@ -1044,7 +1082,7 @@
       MM.keepFocus(renderSettings);
       renderRecap();
     },
-    confirm: () => send(),
+    confirm() { if (!rereading()) send(); },
   };
 
   el('#stepReview').addEventListener('click', (event) => {
@@ -1127,7 +1165,7 @@
 
   /** Dit ce qui a ete ecrit, d'apres la reponse : apres un nouvel essai, c'est le
    *  premier envoi qui compte, pas ce que l'ecran proposait. */
-  function finish({ already_imported: already, deck, collection, errors }) {
+  function finish({ already_imported: already, deck, collection, skipped, errors }) {
     const written = [];
     if (deck) {
       const leads = MM.commanders(deck.commander);
@@ -1138,8 +1176,10 @@
         : 'Il lui manque un commandant : désignez-le depuis la fiche du deck, les analyses en ont besoin.');
     }
     if (collection) {
+      const unknown = collection.unknown_edition;
       written.push(`<b>${fmt.plural(collection.copies, 'exemplaire ajouté', 'exemplaires ajoutés')}</b>
-        à votre collection.`);
+        à votre collection.${unknown ? ` ${fmt.plural(unknown, 'carte attend son édition',
+          'cartes attendent leur édition')}.` : ''}`);
     }
 
     const deckUrl = deck && `/decks/${encodeURIComponent(deck.deck_id)}`;
@@ -1148,8 +1188,10 @@
                                  'Voir ses améliorations possibles'],
       deck && [deckUrl, 'Ouvrir le deck'],
       collection && ['/collection', 'Voir ma collection'],
+      // Sans nombre : la page montre toutes les cartes sans edition, pas
+      // seulement celles de cet import.
       collection && collection.unknown_edition && ['/collection?edition=unknown',
-        `Préciser ${fmt.plural(collection.unknown_edition, 'édition')}`],
+        'Préciser les éditions'],
     ].filter(Boolean);
 
     el('#stepDone').innerHTML = `
@@ -1167,11 +1209,13 @@
             <a class="btn ${rank ? '' : 'btn--primary'}" href="${esc(href)}">${esc(label)}</a>`).join('')}
           <a class="btn btn--ghost" href="${esc(location.pathname + location.search)}">Importer une autre liste</a>
         </div>
-        ${errors.length ? `
+        ${skipped ? `
           <details class="fold">
-            <summary>À savoir<span class="fold__meta">${fmt.int(errors.length)}</span></summary>
+            <summary>Lignes laissées de côté<span class="fold__meta">${fmt.int(skipped)}</span></summary>
             <div class="fold__body stack-2">
               ${errors.map((text) => `<p class="small muted">${esc(text)}</p>`).join('')}
+              ${skipped > errors.length
+                ? `<p class="small dim">… et ${fmt.plural(skipped - errors.length, 'autre')}.</p>` : ''}
             </div>
           </details>` : ''}
       </div>`;

@@ -1,5 +1,6 @@
 """
-Parseur JSON — accepte tableau ou objet avec propriétés cards/entries/deck/mainboard.
+Parseur JSON — un tableau de cartes, ou un objet qui les range par zone, en une
+seule liste, ou des deux façons à la fois.
 Validation de structure stricte pour éviter l'injection via JSON malformé.
 """
 
@@ -20,10 +21,16 @@ from .csv_parser import parse_finish, parse_quantity
 
 _MAX_JSON_BYTES = 1 * 1024 * 1024  # 1 Mo
 
-# Propriétés de liste reconnues dans un objet JSON
-_LIST_PROPS = ["cards", "entries", "deck", "mainboard", "main", "sideboard", "maybeboard"]
-# Celles qui désignent chacune une zone : {"mainboard": [...], "sideboard": [...]}
-_ZONE_PROPS = ["commander", "mainboard", "main", "sideboard", "side", "maybeboard", "companion"]
+# Propriétés qui désignent chacune une zone : {"commanders": [...], "mainboard": [...]}
+_ZONE_PROPS = {
+    "commander": Zone.COMMANDER, "commanders": Zone.COMMANDER,
+    "companion": Zone.COMPANION, "companions": Zone.COMPANION,
+    "mainboard": Zone.MAINBOARD, "main": Zone.MAINBOARD,
+    "sideboard": Zone.SIDEBOARD, "side": Zone.SIDEBOARD, "maybeboard": Zone.MAYBEBOARD,
+}
+_LEADERS = (Zone.COMMANDER, Zone.COMPANION)
+# Celles qui portent la liste entière, commandant compris ou non
+_LIST_PROPS = ("cards", "entries", "deck")
 
 # Alias de champs dans un objet carte JSON
 _NAME_KEYS = ("name", "card_name", "card", "cardname", "product_name")
@@ -45,6 +52,15 @@ def _get(obj: dict, keys: tuple[str, ...]) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     return clean_line(str(value)).strip() if isinstance(value, (str, int, float)) else ""
+
+
+def _card(item: Any) -> dict:
+    """Une carte du fichier : un objet, ou son nom seul."""
+    return item if isinstance(item, dict) else {"name": item} if isinstance(item, str) else {}
+
+
+def _name(item: Any) -> str:
+    return _get(_card(item), _NAME_KEYS)
 
 
 def _identifier(value: str) -> str | None:
@@ -93,9 +109,8 @@ class JsonParser(BaseParser):
         result.statistics.lines_received = len(cards)
         builder = DeckBuilder(result)
         for number, (item, zone) in enumerate(cards, 1):
-            if not isinstance(item, dict):
-                item = {}
-            name = _get(item, _NAME_KEYS)
+            item = _card(item)
+            name = _name(item)
             cardmarket_id = _get(item, _CM_KEYS)
             builder.add(CanonicalEntry(
                 line_number=number,
@@ -121,11 +136,26 @@ class JsonParser(BaseParser):
             return [(item, None) for item in data]
         if not isinstance(data, dict):
             return None
-        result.deck_name = _get(data, ("name", "deck_name", "deckName")) or None
-        result.format = _get(data, ("format",)).lower() or None
-        zoned = [prop for prop in _ZONE_PROPS if isinstance(data.get(prop), list)]
-        if zoned:
-            return [(item, self.detect_zone_header(prop)) for prop in zoned for item in data[prop]]
-        flat = next((data[prop] for prop in _LIST_PROPS
-                     if isinstance(data.get(prop), list) and data[prop]), None)
-        return None if flat is None else [(item, None) for item in flat]
+        props = {key.lower(): value for key, value in data.items()}
+        result.deck_name = _get(props, ("name", "deck_name", "deckname")) or None
+        result.format = _get(props, ("format",)).lower() or None
+
+        def zoned(*zones: Zone) -> list[tuple[Any, Zone | None]]:
+            return [(item, zone) for prop, zone in _ZONE_PROPS.items() if zone in zones
+                    for item in self._listed(props.get(prop), alone=zone in _LEADERS)]
+
+        leaders, main = zoned(*_LEADERS), zoned(Zone.MAINBOARD)
+        if not main:
+            # La liste entière tient lieu de deck principal. Le commandant y figure
+            # souvent une seconde fois : il ne compte pas double.
+            apart = {_name(item).casefold() for item, _ in leaders} - {""}
+            whole = next(filter(None, (self._listed(props.get(prop)) for prop in _LIST_PROPS)), [])
+            main = [(item, None) for item in whole if _name(item).casefold() not in apart]
+        return [*leaders, *main, *zoned(Zone.SIDEBOARD, Zone.MAYBEBOARD)] or None
+
+    @staticmethod
+    def _listed(value: Any, *, alone: bool = False) -> list:
+        """Les cartes d'une propriété. `alone` : elle peut n'en porter qu'une, sans crochets."""
+        if isinstance(value, list):
+            return value
+        return [value] if alone and _name(value) else []

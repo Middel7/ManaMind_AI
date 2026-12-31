@@ -6,6 +6,7 @@ nulle part.
 """
 from __future__ import annotations
 
+import json
 import time
 import unicodedata
 from pathlib import Path
@@ -131,6 +132,14 @@ def test_les_deux_faces_se_separent_comme_on_veut():
     assert name_keys("Œil du cœur")[0] == "oeil du coeur"
 
 
+@pytest.mark.parametrize("separateur", ["\r\n", "\r", "\u2028", "\u0085", "\x0b", "\x0c"])
+def test_chaque_facon_de_passer_a_la_ligne(separateur):
+    # Un traitement de texte sépare les siennes par U+2028 : la liste collée ne
+    # formait plus qu'une ligne, que personne ne reconnaissait.
+    assert _lignes(f"1 Sol Ring{separateur}30 Mountain") == [
+        (1, "Sol Ring", Zone.MAINBOARD), (30, "Mountain", Zone.MAINBOARD)]
+
+
 # ── Rien ne se perd en silence ────────────────────────────────────────────────
 
 def test_une_ligne_illisible_est_comptee_et_citee():
@@ -224,6 +233,38 @@ def test_l_etat_n_est_traduit_que_s_il_ne_prete_pas_a_discussion(ecrit, etat):
     assert entree.condition == etat
 
 
+_KRENKO, _ANNEAU, _NEGATE = ({"name": nom} for nom in ("Krenko, Mob Boss", "Sol Ring", "Negate"))
+
+
+@pytest.mark.parametrize("fichier", [
+    pytest.param({"commander": [_KRENKO], "mainboard": [_ANNEAU], "sideboard": [_NEGATE]},
+                 id="une propriété par zone"),
+    pytest.param({"Commanders": [_KRENKO], "mainBoard": [_ANNEAU], "Sideboard": [_NEGATE]},
+                 id="au pluriel, avec des capitales"),
+    pytest.param({"commander": [_KRENKO], "cards": [_ANNEAU], "sideboard": [_NEGATE]},
+                 id="le deck principal sous un nom général"),
+    pytest.param({"commander": [_KRENKO], "cards": [_KRENKO, _ANNEAU], "sideboard": [_NEGATE]},
+                 id="le commandant écrit deux fois"),
+    pytest.param({"commander": "Krenko, Mob Boss", "cards": [_KRENKO, _ANNEAU],
+                  "sideboard": [_NEGATE]}, id="le commandant donné par son nom"),
+    pytest.param({"commander": _KRENKO, "mainboard": [_ANNEAU], "cards": [_KRENKO, _ANNEAU],
+                  "sideboard": ["Negate"]}, id="deux fois la même liste"),
+])
+def test_un_fichier_json_garde_toutes_ses_listes(fichier):
+    # Une seule de ces listes suffisait à faire oublier les autres, sans un mot.
+    deck = parse(json.dumps(fichier))
+    assert [(e.raw_name, e.zone) for e in deck.entries] == [
+        ("Krenko, Mob Boss", Zone.COMMANDER), ("Sol Ring", Zone.MAINBOARD),
+        ("Negate", Zone.SIDEBOARD)]
+    assert not deck.unread and not deck.errors
+
+
+def test_le_nom_du_deck_n_est_pas_une_carte():
+    deck = parse('{"deck": "Mes gobelins", "cards": [{"name": "Sol Ring"}]}')
+    assert [e.raw_name for e in deck.entries] == ["Sol Ring"]
+    assert not parse('{"deck": "Mes gobelins"}').entries
+
+
 def test_un_fichier_de_magic_online_se_lit_avec_ses_attributs():
     # Seule la balise nue était reconnue : ses lignes passaient sinon pour des noms.
     liste = ('<?xml version="1.0" encoding="utf-8"?>\n'
@@ -273,8 +314,8 @@ def test_la_ligne_qui_annonce_le_separateur_n_est_pas_celle_des_titres(annonce):
 
 def test_l_identifiant_d_un_autre_site_n_est_pas_celui_de_cardmarket():
     csv = _seule("Quantity,Name,Product ID,Cardmarket ID\n1,Sol Ring,123456,789")
-    json = _seule('[{"name": "Sol Ring", "product_id": 123456}]')
-    assert (csv.cardmarket_product_id, json.cardmarket_product_id) == (789, None)
+    objet = _seule('[{"name": "Sol Ring", "product_id": 123456}]')
+    assert (csv.cardmarket_product_id, objet.cardmarket_product_id) == (789, None)
 
 
 def test_un_fichier_unicode_d_excel_se_lit():

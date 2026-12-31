@@ -273,7 +273,9 @@ class BaseParser(ABC):
     @staticmethod
     def split_lines(raw: str, stats) -> list[str]:
         """Les lignes du fichier, bornées ; celles qui dépassent sont comptées."""
-        lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        # `splitlines`, comme `opening` : un traitement de texte sépare parfois ses
+        # lignes autrement que par un retour, et la liste n'en ferait plus qu'une.
+        lines = raw.splitlines()
         stats.lines_received = len(lines)
         stats.lines_truncated += sum(1 for line in lines[MAX_LINES:] if line.strip())
         return lines[:MAX_LINES]
