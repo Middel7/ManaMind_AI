@@ -190,7 +190,8 @@
     const key = location.hash.slice(1);
     return key === 'poussee' ? 'analyse' : (VIEWS.includes(key) ? key : null);
   };
-  let view = viewOfHash() || (state.own ? 'ajouter' : 'analyse');
+  const viewOfAddress = () => viewOfHash() || (state.own ? 'ajouter' : 'analyse');
+  let view = viewOfAddress();
 
   // Parametres des anciennes adresses : ils designaient un resultat calcule
   // une fois, que la page relit desormais elle-meme.
@@ -289,12 +290,16 @@
       hint: `Cartes jouées dans plus de ${STAPLE_RATE} % des decks de leurs couleurs` },
     lands: { label: 'Terrains', active: 'Sans terrains', hint: '' },
   };
-  // Le serveur ne rend toutes les cartes qu'a partir de 10 % des decks.
+  // Sous 10 % des decks, le serveur ne rend que les mieux placees et celles du
+  // joueur : un seuil plus bas annoncerait un compte incomplet.
   const RATES = ['10', '20', '40'];
   const CAPS = ['1', '5', '10', '20'];
 
   const TESTS = {
-    own: (card) => !OWN[state.own] || OWN[state.own].of.includes(card.status),
+    // Sans collection, ce filtre n'est ni propose ni rappele : une adresse qui le
+    // porte viderait la liste sans dire pourquoi.
+    own: (card) => !analysis.collection_known || !OWN[state.own]
+      || OWN[state.own].of.includes(card.status),
     min: (card) => !state.min || card.inclusion_rate >= Number(state.min),
     // Une carte sans prix connu ne peut pas etre garantie sous le plafond.
     max: (card) => !state.max || (card.unit_price != null && card.unit_price <= Number(state.max)),
@@ -322,7 +327,8 @@
       title: 'Nouveautés',
       intro: 'Les cartes sorties récemment que jouent déjà les decks de ce commandant.',
       filters: ['max'],
-      source: () => news.cards,
+      // Une nouveaute deja dans le deck n'est plus une piste.
+      source: () => news.cards.filter((card) => !card.hadAlready),
     },
   };
   const passes = (card, except) => LISTS[view].filters.every((key) =>
@@ -334,8 +340,10 @@
             ${hint ? `title="${esc(hint)}"` : ''} ${count === 0 && state[group] !== value ? 'disabled' : ''}
       >${esc(label)}${count == null ? '' : ` <span class="chip__count">${fmt.int(count)}</span>`}</button>`;
 
-  /** Redessine les filtres de la vue : pastilles, comptes et choix du role. */
-  function renderFilters() {
+  /** Redessine les filtres de la vue : pastilles, comptes et choix du role.
+   *  `counted` a faux tant que les prix manquent sous un plafond : aucune carte
+   *  ne le passe encore, et chaque pastille annoncait zero. */
+  function renderFilters({ counted = true } = {}) {
     const { filters: used } = LISTS[view];
     els('#filters [data-filter]').forEach((group) => {
       const key = group.dataset.filter;
@@ -344,8 +352,8 @@
     MM.keepFocus(() => {
       const without = view === 'ajouter' ? LISTS[view].source().filter((card) => passes(card, 'own')) : [];
       el('#ownChips').innerHTML = chip('own', '', 'Toutes') + Object.entries(OWN).map(([key, kind]) =>
-        chip('own', key, kind.label, kind.hint,
-          without.filter((card) => kind.of.includes(card.status)).length)).join('');
+        chip('own', key, kind.label, kind.hint, counted
+          ? without.filter((card) => kind.of.includes(card.status)).length : null)).join('');
       el('#minChips').innerHTML = chip('min', '', 'Toutes')
         + RATES.map((rate) => chip('min', rate, `${rate} % et plus`)).join('');
       el('#maxChips').innerHTML = chip('max', '', 'Tous')
@@ -356,15 +364,17 @@
     });
 
     const select = el('#role');
-    const counts = new Map();
-    LISTS[view].source().filter((card) => used.includes('role') && passes(card, 'role'))
-      .forEach((card) => card.roles.forEach((key) => counts.set(key, (counts.get(key) || 0) + 1)));
-    select.innerHTML = '<option value="">Tous les rôles</option>'
-      + Object.entries(analysis.roles)
-        .filter(([key]) => counts.get(key) || key === state.role)
-        .sort((a, b) => a[1].localeCompare(b[1], 'fr'))
-        .map(([key, label]) => `<option value="${esc(key)}">${esc(label)} (${
-          fmt.int(counts.get(key) || 0)})</option>`).join('');
+    if (counted) {
+      const counts = new Map();
+      LISTS[view].source().filter((card) => used.includes('role') && passes(card, 'role'))
+        .forEach((card) => card.roles.forEach((key) => counts.set(key, (counts.get(key) || 0) + 1)));
+      select.innerHTML = '<option value="">Tous les rôles</option>'
+        + Object.entries(analysis.roles)
+          .filter(([key]) => counts.get(key) || key === state.role)
+          .sort((a, b) => a[1].localeCompare(b[1], 'fr'))
+          .map(([key, label]) => `<option value="${esc(key)}">${esc(label)} (${
+            fmt.int(counts.get(key) || 0)})</option>`).join('');
+    }
     select.value = state.role;
     el('#sort').value = state.sort;
     el('#sortField').hidden = view !== 'ajouter';
@@ -427,18 +437,23 @@
 
   /** Illustrations, prix et disponibilite des cartes montrees. L'analyse ne
    *  porte que des noms : les demander toutes d'un coup retarderait la page
-   *  pour des cartes que personne ne regarde. */
+   *  pour des cartes que personne ne regarde.
+   *  @returns {Promise<boolean>} faux si la lecture a echoue */
   async function complete(cards) {
     const waiting = cards.filter((card) => !card.complete);
-    if (!waiting.length) return;
+    if (!waiting.length) return true;
     try {
       const info = await MM.resolveCards(waiting.map((card) => card.card_name),
         { deckId: deck.deck_id });
       waiting.forEach((card) => {
         const name = card.card_name;   // tel que le deck l'ecrit
-        Object.assign(card, info[name], { card_name: name, complete: Boolean(info[name]) });
+        // Un nom que le catalogue ignore l'ignorera encore : il ne se redemande pas.
+        Object.assign(card, info[name], { card_name: name, complete: true });
       });
-    } catch { /* les vignettes s'affichent sans image plutot que pas du tout */ }
+      return true;
+    } catch {
+      return false;   // les vignettes s'affichent sans image plutot que pas du tout
+    }
   }
 
   /** Zero veut dire qu'aucun deck ne la joue ; null, que son nom est inconnu. */
@@ -495,8 +510,9 @@
     }).join('');
   }
 
-  const nothing = () => {
-    if (activeFilters().length) {
+  const nothing = (source) => {
+    // Une liste vide avant tout filtre le reste une fois les filtres leves.
+    if (source.length && activeFilters().length) {
       return MM.empty({ icon: 'filter', title: 'Aucune carte ne correspond',
         text: 'Élargissez les filtres pour retrouver des cartes.',
         action: { label: 'Effacer les filtres', act: 'reset' } });
@@ -504,7 +520,8 @@
     const { reference } = analysis;
     if (view === 'nouveautes') {
       return MM.empty({ icon: 'sparkle', title: 'Aucune nouveauté',
-        text: `Aucune carte sortie depuis ${fmt.int(news.months)} mois n’est jouée par plus de `
+        text: news.cards.length ? 'Votre deck joue déjà les cartes récentes de ce commandant.'
+          : `Aucune carte sortie depuis ${fmt.int(news.months)} mois n’est jouée par plus de `
           + `${fmt.int(news.min_inclusion)} % des decks de ce commandant.` });
     }
     if (!reference.commander) {
@@ -526,19 +543,25 @@
     if (!more) shown = Math.max(PAGE_SIZE, (place.saved && place.saved.count) || 0);
     results = null;
     showTools(true);
-    renderFilters();
-    filters.refresh();
 
     const source = LISTS[view].source();
     source.forEach((card, index) => { card.index = index; });
-    if (state.max || view === 'nouveautes') {
-      if (source.some((card) => !card.complete)) list.innerHTML = skeletons();
-      await complete(source);
+    const unpriced = Boolean(state.max) && source.some((card) => !card.complete);
+    renderFilters({ counted: !unpriced });
+    filters.refresh();
+    if (unpriced) {
+      list.innerHTML = skeletons();
+      const read = await complete(source);
       if (mine !== drawing) return;
+      if (!read) {
+        // Sans prix, aucune carte ne passe le plafond : dire « aucune carte ne
+        // correspond » serait faux.
+        list.innerHTML = MM.failure('Les prix de ces cartes n’ont pas pu être lus.', 'list');
+        return;
+      }
+      renderFilters();
     }
-    let cards = source.filter((card) => passes(card));
-    // Une nouveaute deja dans le deck n'est plus une piste.
-    if (view === 'nouveautes') cards = cards.filter((card) => !card.hadAlready);
+    const cards = source.filter((card) => passes(card));
     if (view === 'ajouter' && state.sort === 'rate') {
       cards.sort((a, b) => b.inclusion_rate - a.inclusion_rate);
     }
@@ -557,13 +580,13 @@
     const note = view === 'retirer' ? '' : MM.availability.emptyNote(page);
     const left = paged ? cards.length - page.length : 0;
     MM.keepFocus(() => {
-      list.innerHTML = !cards.length ? nothing() : `
+      list.innerHTML = !cards.length ? nothing(source) : `
         <div class="stack-6">
           <p class="small muted">${countLine(cards.length)}</p>
           ${note}
           ${view === 'retirer' ? cutsHtml(cards) : grid(page)}
           ${left > 0 ? `<div class="improve-more"><button class="btn" type="button" data-act="more">
-            Afficher ${fmt.int(Math.min(left, PAGE_SIZE))} cartes de plus</button></div>` : ''}
+            Afficher ${fmt.plural(Math.min(left, PAGE_SIZE), 'carte')} de plus</button></div>` : ''}
           ${view === 'nouveautes' ? `<p class="small"><a class="accent"
             href="/collection/buylist?vue=nouveautes">Voir les nouveautés de tous mes decks</a></p>` : ''}
         </div>`;
@@ -590,7 +613,8 @@
   /* ── Nouveautes ───────────────────────────────────────────────────────── */
 
   async function loadNews() {
-    const asked = deck.deck_id;
+    // Un autre deck, ou une analyse relue, rend cette lecture caduque.
+    const mine = ticket;
     list.innerHTML = skeletons();
     try {
       const data = await MM.api.get('/api/commander-new-cards'
@@ -602,16 +626,17 @@
         reason: card.lift >= 1.5
           ? `Jouée ${fmt.dec(card.lift, 1)} fois plus souvent qu’ailleurs.` : '',
       }));
-      if (deck.deck_id !== asked) return;
-      news = { ...data, cards };
       await complete(cards);
+      if (mine !== ticket) return;
       cards.forEach((card) => { card.hadAlready = card.deck_quantity > 0; });
-      if (deck.deck_id === asked && view === 'nouveautes') await renderList();
+      news = { ...data, cards };
     } catch (error) {
-      if (deck.deck_id === asked && view === 'nouveautes') {
+      if (mine === ticket && view === 'nouveautes') {
         list.innerHTML = MM.failure(error.message, 'news');
       }
+      return;
     }
+    if (view === 'nouveautes') await renderList();
   }
 
   /* ── Vues ─────────────────────────────────────────────────────────────── */
@@ -632,7 +657,10 @@
     }
   }
 
-  async function renderView() {
+  /** Le cadre d'une vue : son onglet et son titre, sans rien de la precedente.
+   *  Une lecture lancee par celle-ci n'ecrit plus rien. */
+  function renderFrame() {
+    drawing += 1;
     MM.setSubnav(view);
     const analysing = view === 'analyse';
     el('#diagnosis').hidden = !analysing;
@@ -641,18 +669,22 @@
     const notice = el('#notice');
     notice.hidden = !el('*', notice);
     showTools(false);
+    if (analysing) return;
+    el('#listTitle').textContent = LISTS[view].title;
+    el('#listIntro').textContent = LISTS[view].intro;
+  }
+
+  async function renderView() {
+    renderFrame();
     if (!analysis) return undefined;
 
-    if (analysing) {
+    if (view === 'analyse') {
       if (drawn !== analysis) {
         diagnosis.show(deck, analysis);
         drawn = analysis;
       }
       return undefined;
     }
-    const { title, intro } = LISTS[view];
-    el('#listTitle').textContent = title;
-    el('#listIntro').textContent = intro;
     if (MM.commanderMissing(deck)) {
       list.innerHTML = MM.commanderPrompt(deck);
       return undefined;
@@ -664,9 +696,15 @@
   function setView(next) {
     if (next === view) return;
     view = next;
+    if (!stale) {
+      renderView();
+      return;
+    }
     // Le deck a change depuis l'analyse : la vue suivante part de sa liste
     // actuelle. Celle qu'on quitte gardait ses cartes en place.
-    if (stale) refresh(); else renderView();
+    renderFrame();
+    if (view !== 'analyse') list.innerHTML = skeletons();
+    refresh();
   }
 
   el('#mmSubnav').addEventListener('click', (event) => {
@@ -675,7 +713,23 @@
     event.preventDefault();
     location.hash = item.dataset.sub;
   });
-  window.addEventListener('hashchange', () => setView(viewOfHash() || 'analyse'));
+  // « Precedent » rend une adresse entiere : la vue, mais aussi les filtres et le
+  // deck qu'elle portait. « hashchange » n'y suffisait pas : il se tait des que
+  // le reste de l'adresse change aussi, et la vue restait en place.
+  window.addEventListener('popstate', () => {
+    Object.assign(state, MM.urlState.read(DEFAULTS));
+    const next = viewOfAddress();
+    const asked = new URLSearchParams(location.search).get('deck');
+    if (!deck || !asked || asked === deck.deck_id) {
+      setView(next);
+      return;
+    }
+    // Choisir le deck relit son analyse, qui s'ouvre sur la vue demandee.
+    view = next;
+    MM.pickDeck(el('#deckPicker'), asked);
+    // Ce deck n'existe plus : la vue demandee, pour celui qui reste choisi.
+    if (deck.deck_id !== asked) renderView();
+  });
 
   /* ── Chargement ───────────────────────────────────────────────────────── */
 
@@ -724,8 +778,9 @@
       stale = false;
       MM.keepFocus(renderHead);
     } catch (error) {
-      if (mine === ticket) MM.toast.error(error.message);
-      return;
+      if (mine !== ticket) return;
+      // L'analyse precedente reste la meilleure connue : la vue demandee la montre.
+      MM.toast.error(error.message);
     }
     renderView();
   }
@@ -745,6 +800,7 @@
     if (!button) return;
     const { act, card: name } = button.dataset;
     if (act === 'retry') load();
+    else if (act === 'list') renderList();
     else if (act === 'news') loadNews();
     else if (act === 'reset') {
       LISTS[view].filters.forEach((key) => { state[key] = key === 'hide' ? [] : ''; });
