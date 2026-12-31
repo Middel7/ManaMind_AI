@@ -191,6 +191,7 @@
   const { int, eur, pct, rate, plural } = MM.fmt;
 
   const UPGRADES_SHOWN = 5;
+  const MOST_COUNTED = 99;    // au-dela, le bandeau compte les decks et non les ajouts
 
   /* Trois lectures, de la plus utile a la plus lente. Chacune remplit ses
      sections, echoue et se relance sans toucher aux autres. */
@@ -262,8 +263,7 @@
       const [best] = upgrades.decks;
       const total = upgrades.decks.length;
       return {
-        // Au-dela d'une centaine, le nombre d'ajouts n'aide plus a choisir.
-        title: upgrades.count > 99
+        title: upgrades.count > MOST_COUNTED
           ? `${plural(total, 'deck peut', 'decks peuvent')} s’améliorer sans achat.`
           : `${plural(upgrades.count, 'amélioration possible', 'améliorations possibles')} sans achat.`,
         text: `Des cartes disponibles dans votre collection, présentes dans au moins ${
@@ -424,8 +424,12 @@
         <div class="panel">${MM.failure(error.message, 'retry-actions')}</div></section>`;
       return;
     }
-    const { decks } = value.upgrades;
+    const { decks, count } = value.upgrades;
     if (!decks.length) { host.innerHTML = ''; return; }
+    // La somme des lignes depasse le nombre du bandeau des qu'une carte convient
+    // a deux decks : sans un mot, l'un des deux semblait faux.
+    const shared = count <= MOST_COUNTED
+      && decks.reduce((total, deck) => total + deck.count, 0) > count;
 
     const row = (deck) => `
       <a class="row" href="${esc(deck.href)}">
@@ -442,6 +446,8 @@
     host.innerHTML = `
       <section class="section">
         ${head('ameliorations', 'Améliorations sans achat')}
+        ${shared ? `<p class="muted small">Une même carte convient parfois à plusieurs decks : le
+          total de ${int(count)} compte vos exemplaires libres.</p>` : ''}
         <div class="panel rows">
           ${decks.slice(0, UPGRADES_SHOWN).map(row).join('')}
           ${more > 0 ? `<button class="btn btn--ghost" type="button" data-act="more-upgrades">
