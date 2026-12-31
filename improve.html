@@ -587,7 +587,8 @@
           ${left > 0 ? `<div class="improve-more"><button class="btn" type="button" data-act="more">
             Afficher ${fmt.plural(Math.min(left, PAGE_SIZE), 'carte')} de plus</button></div>` : ''}
           ${view === 'nouveautes' ? `<p class="small"><a class="accent"
-            href="/collection/buylist?vue=nouveautes">Voir les nouveautés de tous mes decks</a></p>` : ''}
+            href="/collection/buylist?vue=nouveautes">Voir les nouveautés les plus jouées, pour tous
+            mes decks</a></p>` : ''}
         </div>`;
     });
     // Les cartes solides ne se dessinent qu'a l'ouverture de leur volet.

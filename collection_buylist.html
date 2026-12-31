@@ -243,11 +243,15 @@
   // effets avant de choisir quoi acheter. Lues la premiere fois qu'on groupe.
   const leads = {};
   async function readLeads() {
-    const names = [...decks.values()].flatMap((deck) => MM.commanders(deck.commander))
-      .filter((name) => !leads[name]);
+    const names = [...decks.values()].flatMap(({ commander }) =>
+      [commander, ...MM.commanders(commander)]).filter((name) => !leads[name]);
     const info = await MM.resolveCards(names);
     names.forEach((name) => { leads[name] = info[name] || {}; });
   }
+
+  /** Les cartes qui menent un deck. Le nom entier d'abord : « Minsc & Boo, Timeless
+   *  Heroes » n'en est qu'une. */
+  const leadCards = (name) => ((leads[name] || {}).type_line ? [name] : MM.commanders(name));
 
   /* ── Filtres ──────────────────────────────────────────────────────────── */
 
@@ -471,7 +475,7 @@
           <span class="fold__meta">${fmt.plural(inside.length, 'carte')}</span>
         </summary>
         <div class="fold__body">${grid([
-          ...MM.commanders(deck.commander).map(leadTile), ...inside.map(tile)])}</div>
+          ...leadCards(deck.commander).map(leadTile), ...inside.map(tile)])}</div>
       </details>`).join('')}</div>`;
   }
 

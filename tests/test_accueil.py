@@ -271,14 +271,25 @@ def test_une_paire_se_reconnait_dans_la_liste_du_deck(compte):
 
 def test_une_nouveaute_n_annonce_que_le_taux_des_decks_compares(compte):
     seule = {"deck_id": "seule", "name": "Tana", "commander": "Tana, the Bloodsower"}
-    compte.deck(seule, "Tymna the Weaver")
+    compte.deck(seule)
     compte.recentes = {"alpha": ("Alpha", set())}
-    compte.taux = {seule["commander"]: [("Alpha", 50.0)],
-                   "Tana, the Bloodsower & Tymna the Weaver": [("Alpha", 8.0)]}
+    compte.taux = {seule["commander"]: [("Alpha", 50.0)]}
     compte.publics = {seule["commander"]: 2}
-    # La page du deck le compare à la paire : « 50 % » y tiendrait à deux decks.
+    # La page du deck ne le compare à rien : « 50 % » y tiendrait à deux decks.
     nouveautes = compte.actions()["news"]
     assert (nouveautes["count"], nouveautes["cards"]) == (1, [])
+
+
+def test_les_nouveautes_d_un_partenaire_seul_sont_celles_de_la_paire(compte):
+    seule = {"deck_id": "seule", "name": "Tana", "commander": "Tana, the Bloodsower"}
+    paire = "Tana, the Bloodsower & Tymna the Weaver"
+    compte.deck(seule, "Tymna the Weaver")
+    compte.recentes = {"alpha": ("Alpha", set())}
+    compte.taux = {seule["commander"]: [("Alpha", 50.0)], paire: [("Alpha", 8.0)]}
+    compte.publics = {seule["commander"]: 2}
+    nouveautes = compte.actions()["news"]
+    assert nouveautes["count"] == 1
+    assert [(c["commander"], c["inclusion_rate"]) for c in nouveautes["cards"]] == [(paire, 8.0)]
 
 
 def test_une_carte_inutilisee_deja_proposee_ne_se_montre_pas_deux_fois(compte):

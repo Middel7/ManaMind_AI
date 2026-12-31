@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 
 from .card_commander_matcher import referentiel
-from .commanders import commander_spellings
+from .commanders import commander_spellings, split_commanders
+from .diagnostic_deck import DECKS_MIN
 from .disponibilite import Inventaire, cle
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,8 +38,9 @@ def _cmd_freq_db(commander_name: str) -> dict[str, dict]:
     """
     Retourne { card_norm: {card_name, inclusion_rate, decks_with_card, total_decks} }
     depuis PostgreSQL pour un commandant.
-    Pour les Partner ("A & B"), essaie le nom complet puis chaque partie,
-    et retourne les données du jeu de decks le plus fourni.
+    Pour les Partner ("A & B"), les decks de la paire dès qu'il y en a assez pour
+    comparer, comme dans « Améliorer » ; sinon le jeu de decks le plus fourni,
+    le sien ou celui d'une moitié.
 
     Une carte dont les statistiques écrivent mal le nom prend celui du catalogue :
     sans cela, ni le deck ni la collection ne la reconnaissent.
@@ -79,6 +81,8 @@ def _cmd_freq_db(commander_name: str) -> dict[str, dict]:
                         "decks_with_card": r.decks_with_card,
                         "total_decks":     r.total_decks,
                     }
+                if total >= DECKS_MIN and len(split_commanders(name)) > 1:
+                    break
 
     return best_data
 

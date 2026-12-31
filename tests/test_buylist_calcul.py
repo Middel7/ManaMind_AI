@@ -16,6 +16,7 @@ from sqlalchemy.pool import StaticPool
 
 from manamind import buylist, collection_advisor
 from manamind.nouveautes import compacte
+from manamind.recommandations import Commandant, parties
 
 MOI = 1
 EZURI = "Ezuri, Renegade Leader"
@@ -31,7 +32,8 @@ class Compte:
         self.taux: dict[str, dict[str, float]] = {}   # {commandant: {carte: % de ses decks}}
         self.terrains: set[str] = set()
         self.lus: list[str] = []                      # commandants dont on a lu les taux
-        self.corrections: dict[str, str] = {}         # {clé mal écrite: nom au catalogue}
+        self.corrections: dict[str, str] = {}         # {nom mal écrit: nom au catalogue}
+        self.connus: dict = {}                        # commandants des decks publics
         self.jour = 0
 
     def ecrire(self, sql: str, **valeurs) -> None:
@@ -112,6 +114,8 @@ def compte(monkeypatch):
     monkeypatch.setattr(buylist, "_cmd_freq_db", essai.frequences)
     monkeypatch.setattr(buylist, "referentiel",
                         lambda: SimpleNamespace(corrections=essai.corrections))
+    monkeypatch.setattr(buylist, "catalogue",
+                        lambda _session: SimpleNamespace(commandants=essai.connus))
     # Une collecte réécrit les taux d'un commandant et leur date : ici, l'une vaut l'autre.
     monkeypatch.setattr(buylist, "_dates", lambda _session, commandants:
                         {c: (str(essai.taux.get(c)),) for c in commandants})
@@ -322,7 +326,7 @@ def test_un_commandant_ne_se_relit_que_si_ses_statistiques_ont_change(compte):
 @pytest.fixture
 def statistiques(monkeypatch):
     """Lit les taux d'un commandant dans une base faite de ces (carte, taux)."""
-    def lire(commandant, *cartes, sous=None, corrections=None):
+    def lire(commandant, *cartes, sous=None, corrections=None, autres=()):
         engine = create_engine("sqlite://", poolclass=StaticPool)
         with engine.begin() as conn:
             conn.execute(text("CREATE TABLE deck_stat_commander (commander TEXT, card_name TEXT,"
@@ -332,6 +336,10 @@ def statistiques(monkeypatch):
                 conn.execute(text("INSERT INTO deck_stat_commander (commander, card_name,"
                                   " inclusion_rate) VALUES (:c, :n, :t)"),
                              {"c": sous or commandant, "n": nom, "t": taux})
+            for ligne in autres:   # (commandant, carte, taux, decks)
+                conn.execute(text("INSERT INTO deck_stat_commander (commander, card_name,"
+                                  " inclusion_rate, total_decks) VALUES (:c, :n, :t, :d)"),
+                             dict(zip("cntd", ligne, strict=True)))
         monkeypatch.setattr("manamind.db.engine.SessionLocal", sessionmaker(bind=engine))
         monkeypatch.setattr(collection_advisor, "referentiel",
                             lambda: SimpleNamespace(corrections=corrections or {}))
@@ -361,12 +369,58 @@ def test_une_seule_carte_prise_pour_une_paire_a_ses_statistiques(statistiques):
     assert lus == {"sol ring": ("Sol Ring", 93.0)}
 
 
+def test_une_paire_se_lit_sous_ses_propres_decks(statistiques):
+    """Comme dans « Améliorer », même quand l'une des deux se joue davantage seule."""
+    lus = statistiques("Fang & Vanille", ("Sol Ring", 93.0),
+                       autres=[("Vanille", "Forest Bear", 80.0, 900)])
+    assert lus == {"sol ring": ("Sol Ring", 93.0)}
+    # Trop peu de decks les réunissent : la moitié la plus jouée prend le relais.
+    lus = statistiques("Fang & Vanille", autres=[("Fang & Vanille", "Sol Ring", 93.0, 4),
+                                                 ("Vanille", "Forest Bear", 80.0, 900)])
+    assert lus == {"forest bear": ("Forest Bear", 80.0)}
+
+
 def test_une_carte_masquee_sous_son_ancien_nom_le_reste(compte):
     compte.corrections = {"knights'charge": "Knights' Charge"}
     compte.taux = {EZURI: {"Knights' Charge": 77.0, "Sol Ring": 60.0}}
     compte.deck("a", EZURI)
     compte.masque("Knights'Charge", "a")
     assert list(compte.cartes()) == ["Sol Ring"]
+
+
+def test_un_deck_a_deja_la_carte_que_les_statistiques_ecrivent_mal(compte):
+    compte.corrections = {"Knights'Charge": "Knights' Charge"}
+    compte.taux = {EZURI: {"Knights' Charge": 77.0, "Sol Ring": 60.0}}
+    compte.deck("a", EZURI, "Knights'Charge")
+    assert list(compte.cartes()) == ["Sol Ring"]
+
+
+def test_une_correction_arrivee_apres_coup_s_applique(compte, monkeypatch):
+    """Le classement gardé en mémoire datait d'avant le référentiel relu."""
+    monkeypatch.setattr(buylist, "_cmd_freq_db", lambda _commandant: {"x": {
+        "card_name": compte.corrections.get("Knights'Charge", "Knights'Charge"),
+        "inclusion_rate": 77.0}})
+    compte.deck("a", EZURI)
+    assert list(compte.cartes()) == ["Knights'Charge"]
+    compte.corrections = {"Knights'Charge": "Knights' Charge"}
+    assert list(compte.cartes()) == ["Knights' Charge"]
+
+
+def test_un_seul_des_deux_commandants_se_compare_a_la_paire(compte):
+    """« Améliorer » le comparait à 530 decks, et « Mes achats » à aucun."""
+    seul, partenaire = "Sakashima of a Thousand Faces", "Krark, the Thumbless"
+    paire = f"{partenaire} & {seul}"
+    compte.connus = {parties(paire): Commandant(paire, 530, paire=True)}
+    compte.taux = {paire: {"Sol Ring": 90.0, "Seluma": 12.0}}
+    compte.deck("a", seul, partenaire)
+    compte.deck("b", seul)   # sans son partenaire dans la liste, on ne devine pas
+    for liste in (compte.liste(), buylist.compute_new_cards(MOI)):
+        assert (liste["decks_analyzed"], liste["decks_unknown"]) == (2, 1)
+    assert [(c["card_name"], [(d["deck_id"], d["commander"]) for d in c["decks"]])
+            for c in compte.liste()["cards"]] == [
+        ("Sol Ring", [("a", paire)]), ("Seluma", [("a", paire)])]
+    assert [(c["card_name"], c["deck_id"], c["commander"]) for c in compte.nouveautes()] == [
+        ("Seluma", "a", paire)]
 
 
 def test_les_decks_que_rien_ne_permet_de_comparer_sont_comptes(compte):

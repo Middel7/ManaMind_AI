@@ -147,13 +147,19 @@ def meilleurs_decks(couples: Iterable[tuple[dict, str, float]], noms: dict[str, 
 def compare_au_repere(ligne: dict, reperes: Mapping[str, Repere]) -> bool:
     """Le taux de cette nouveauté est celui des decks auxquels son deck se compare.
 
-    Il se lit sous le commandant déclaré. Quand la liste contient son
-    partenaire, le deck se compare pourtant à ceux de la paire : « jouée dans
-    50 % des decks » tenait alors à deux decks, et la page du deck disait autre
-    chose.
+    La page des achats le lit aussi pour un commandant que presque personne ne
+    joue : « jouée dans 50 % des decks » tenait alors à deux decks, et la page du
+    deck disait autre chose.
     """
     repere = reperes.get(ligne["deck_id"])
     return repere is not None and parties(repere.commandant) == parties(ligne["commander"])
+
+
+def sous_sa_paire(deck: dict, repere: Repere | None) -> dict:
+    """Le deck, au nom de la paire que sa liste complète, comme pour ses achats."""
+    if repere and parties(deck["commander"]) < parties(repere.commandant):
+        return {**deck, "commander": repere.commandant}
+    return deck
 
 
 def une_par_carte(lignes: Iterable[dict]) -> list[dict]:
@@ -218,7 +224,7 @@ def _charger(session, user_id: int, seuil: float) -> _Compte:
     # toutes ces écritures.
     for deck in decks:
         dans[deck["deck_id"]] |= meneurs(deck["commander"], base.cartes)
-    # Les nouveautés se lisent sous le nom du commandant, comme sur la page des achats.
+    # Les nouveautés d'une paire rare se lisent sous son nom, comme sur la page des achats.
     commandants = {deck["commander"] for deck in decks} | {r.commandant for r in reperes.values()}
     return _Compte(decks, sans_commandant, inventaire, contenu, dans, reperes,
                    taux_par_commandant(session, commandants, seuil), base.cartes)
@@ -273,7 +279,8 @@ def actions(session, user_id: int) -> dict:
 
     ecartes = _excluded(session, user_id)
     nouveautes = nouveautes_des_decks(
-        [deck for deck in compte.decks if deck["deck_id"] not in ecartes],
+        [sous_sa_paire(deck, compte.reperes.get(deck["deck_id"]))
+         for deck in compte.decks if deck["deck_id"] not in ecartes],
         compte.dans, compte.taux, _cartes_recentes(session), SEUIL_NOUVEAUTES)
 
     return {

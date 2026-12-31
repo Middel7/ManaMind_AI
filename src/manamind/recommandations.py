@@ -312,6 +312,14 @@ def choisir_reference(commandant: str | None, cartes: set[str],
     return Reference(suppleant, "paire" if paires else "moitié")
 
 
+def nom_des_statistiques(commandant: str, cartes: set[str],
+                         connus: Mapping[frozenset[str], Commandant]) -> str:
+    """Le nom sous lequel lire les statistiques d'un deck : celui de son commandant,
+    ou de la paire que sa liste complète quand elle seule a des decks."""
+    reference = choisir_reference(commandant, cartes, connus)
+    return reference.commandant.nom if reference.substitut == "paire" else commandant
+
+
 # ── Ce que l'on sait d'un deck ────────────────────────────────────────────────
 
 @dataclass(frozen=True)
