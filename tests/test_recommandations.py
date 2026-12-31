@@ -69,6 +69,8 @@ SOUTIENS = [f"Soutien {i}" for i in range(12)]
 INTRUSE = "Intruse"
 # De quoi porter un deck à cent cartes : en dessous, la liste est en chantier.
 MARAIS = {"Swamp": 90}
+# La fin de toute phrase qui dit deux cartes « liées » : ce que l'on en sait, sans plus.
+LIEN = " : elles se jouent dans le même type de decks."
 
 
 def _carte(nom, *roles, identite="", type_line="Sorcery", cout=2.0, porte=(), recompense=(),
@@ -296,6 +298,14 @@ def test_la_liste_s_arrete_sans_jamais_ecarter_une_carte_frequente():
     assert garder(300, 50) == (300, 300)
 
 
+def test_une_carte_du_joueur_reste_dans_la_liste():
+    propositions = proposer(_deck([], {f"R{i}": 9.0 - i / 100 for i in range(400)}))
+    siennes = {propositions[10].cle, propositions[-1].cle}
+    gardees = retenir(propositions, siennes)
+    # Elle garde sa place dans l'ordre : la posséder ne la fait pas monter.
+    assert gardees == [*propositions[:AJOUTS_MAX], propositions[-1]]
+
+
 def test_les_dernieres_places_vont_d_abord_aux_cartes_que_la_page_sait_filtrer():
     # Liées au deck, les cartes à 2 % passent devant les autres dans l'ordre des notes.
     liees = {f"L{i}": 2.0 for i in range(300)}
@@ -321,8 +331,13 @@ def test_les_ajouts_suivent_leur_note():
     assert ignoree > seule
 
 
-@pytest.mark.parametrize("terrains, precision", [(MARAIS, ""), ({}, "à taille égale, ")])
-def test_un_role_qui_manque_se_dit_en_premier(terrains, precision):
+@pytest.mark.parametrize("terrains, ailleurs", [
+    ({"Swamp": 59}, "les autres decks de ce commandant en comptent 13 environ"),
+    # Trop courte ou trop longue, une liste se compare à proportion.
+    ({}, "à taille égale, les autres decks de ce commandant en comptent 8 environ"),
+    ({"Swamp": 90}, "à taille égale, les autres decks de ce commandant en comptent 8 environ"),
+])
+def test_un_role_qui_manque_se_dit_en_premier(terrains, ailleurs):
     sorts = [f"Sort {i}" for i in range(40)]
     pioches = [f"Pioche {i}" for i in range(10)]
     deck = _deck(dict.fromkeys(sorts, 1) | terrains, dict.fromkeys(sorts + pioches, 90.0),
@@ -331,20 +346,19 @@ def test_un_role_qui_manque_se_dit_en_premier(terrains, precision):
     assert carte["reason"] == "Pioche : votre deck en a moins que les autres."
     assert _codes(carte["reasons"]) == ["need", "popularity"]
     assert carte["reasons"][0]["text"] == (
-        f"Votre deck ne compte aucune carte de pioche ; {precision}les autres decks de ce "
-        "commandant en comptent 8 environ.")
+        f"Votre deck ne compte aucune carte de pioche ; {ailleurs}.")
 
 
 @pytest.mark.parametrize("nombre, texte, court", [
     (1, None, "Jouée par une partie des decks de ce commandant."),
-    (2, "Souvent jouée avec Soutien 0 et Soutien 1, déjà dans votre deck.",
-     "Souvent jouée avec Soutien 0 et une autre de vos cartes."),
-    (3, "Souvent jouée avec Soutien 0, Soutien 1 et Soutien 2, déjà dans votre deck.",
-     "Souvent jouée avec Soutien 0 et 2 autres de vos cartes."),
-    (7, "Souvent jouée avec Soutien 0, Soutien 1 et 5 autres cartes de votre deck.",
-     "Souvent jouée avec Soutien 0 et 6 autres de vos cartes."),
+    (2, "Liée à Soutien 0 et Soutien 1, déjà dans votre deck",
+     "Liée à Soutien 0 et une autre de vos cartes."),
+    (3, "Liée à Soutien 0, Soutien 1 et Soutien 2, déjà dans votre deck",
+     "Liée à Soutien 0 et 2 autres de vos cartes."),
+    (7, "Liée à Soutien 0, Soutien 1 et 5 autres cartes de votre deck",
+     "Liée à Soutien 0 et 6 autres de vos cartes."),
 ])
-def test_les_cartes_jouees_ensemble_se_nomment(nombre, texte, court):
+def test_les_cartes_liees_se_nomment(nombre, texte, court):
     deck = _deck(SOUTIENS, dict.fromkeys(SOUTIENS, 60.0) | {"Ajout": 10.0},
                  voisines=[("Ajout", soutien) for soutien in SOUTIENS[:nombre]])
     carte = _ajouts(deck)["Ajout"]
@@ -352,7 +366,7 @@ def test_les_cartes_jouees_ensemble_se_nomment(nombre, texte, court):
     if texte is None:
         assert _codes(carte["reasons"]) == ["popularity"]
     else:
-        assert carte["reasons"][0]["text"] == texte
+        assert carte["reasons"][0]["text"] == f"{texte}{LIEN}"
         assert carte["reasons"][0]["cards"] == SOUTIENS[:min(nombre, 6)]
 
 
@@ -369,13 +383,13 @@ def test_un_nom_court_ne_designe_qu_une_carte():
     taux = dict.fromkeys([*autres, norn], 40.0) | {"Ajout": 10.0}
     citer = _ajouts(_deck([*autres, norn], taux, voisines=voisines))["Ajout"]
     assert citer["reasons"][0]["text"] == (
-        "Souvent jouée avec Elesh Norn, Jin-Gitaxias et Sheoldred, déjà dans votre deck.")
+        f"Liée à Elesh Norn, Jin-Gitaxias et Sheoldred, déjà dans votre deck{LIEN}")
     # Menée par une autre Norn, la phrase ne doit pas laisser croire qu'elle parle d'elle.
     ambigu = _ajouts(_deck([*autres, norn], taux, voisines=voisines,
                            commandant="Elesh Norn, Mother of Machines"))["Ajout"]
     assert ambigu["reasons"][0]["text"] == (
-        "Souvent jouée avec «\u00a0Elesh Norn, Grand Cenobite\u00a0», Jin-Gitaxias et Sheoldred, "
-        "déjà dans votre deck.")
+        "Liée à «\u00a0Elesh Norn, Grand Cenobite\u00a0», Jin-Gitaxias et Sheoldred, déjà dans "
+        f"votre deck{LIEN}")
 
 
 def test_un_nom_court_ne_designe_pas_la_carte_dont_on_parle():
@@ -384,8 +398,8 @@ def test_un_nom_court_ne_designe_pas_la_carte_dont_on_parle():
     carte = _ajouts(_deck([voisine, *SOUTIENS], taux,
                           voisines=[(ajout, voisine), (ajout, SOUTIENS[0])]))[ajout]
     assert carte["reasons"][0]["text"] == (
-        "Souvent jouée avec «\u00a0Aurelia, the Warleader\u00a0» et Soutien 0, déjà dans votre "
-        "deck.")
+        "Liée à «\u00a0Aurelia, the Warleader\u00a0» et Soutien 0, déjà dans votre "
+        f"deck{LIEN}")
 
 
 def test_un_nom_court_ne_commence_pas_un_autre():
@@ -394,8 +408,8 @@ def test_un_nom_court_ne_commence_pas_un_autre():
     taux = dict.fromkeys(cites, 40.0) | {"Ajout": 10.0}
     carte = _ajouts(_deck(cites, taux, voisines=voisines))["Ajout"]
     assert carte["reasons"][0]["text"] == (
-        "Souvent jouée avec «\u00a0Danitha Capashen, Paragon\u00a0», «\u00a0Danitha, New "
-        "Benalia's Light\u00a0» et Sai, déjà dans votre deck.")
+        "Liée à «\u00a0Danitha Capashen, Paragon\u00a0», «\u00a0Danitha, New Benalia's "
+        f"Light\u00a0» et Sai, déjà dans votre deck{LIEN}")
 
 
 def test_le_theme_se_prouve_par_un_compte():
@@ -436,8 +450,8 @@ def test_une_ligne_de_vignette_reste_courte():
                  voisines=[(a, nom) for a in ("Ajout", INTRUSE) for nom in noms[:5]],
                  combos={compacte(noms[0]): [(noms[1], True)]})
     lignes = [carte["reason"] for carte in [*_ajouts(deck).values(), *retraits(deck)]]
-    assert "Souvent jouée avec 5 cartes de votre deck." in lignes
-    assert "Liée à 5 cartes de votre deck." in lignes
+    # Le nom ne tient pas sur la vignette : l'ajout comme le retrait s'en passent.
+    assert lignes.count("Liée à 5 cartes de votre deck.") == 2
     assert "Forme un combo avec une autre carte de votre deck." in lignes
     assert max(map(len, lignes)) <= LIGNE_MAX
 
@@ -458,7 +472,7 @@ def test_plusieurs_indices_font_une_candidate():
     assert carte["reasons"][0]["text"] == (
         "Présente dans 1 % des decks de ce commandant. Peu jouée ne veut pas dire mauvaise.")
     assert carte["reason"] == (
-        "Peu jouée avec ce commandant, et rarement vue avec vos autres cartes.")
+        "Peu jouée avec ce commandant, et sans lien fort avec le reste du deck.")
     absente = _examiner(taux=dict.fromkeys(SOUTIENS, 60.0))
     assert (absente["in_stats"], absente["inclusion_rate"], absente["decks"]) == (False, 0.0, 0)
     assert absente["reasons"][0]["text"] == (
@@ -506,6 +520,9 @@ def test_on_ne_dit_isolee_que_ce_que_l_on_sait():
     # Dans une liste à peine commencée, rien n'a encore de voisines.
     debut = _examiner(cartes=[*SOUTIENS[:4], INTRUSE])
     assert "isolated" not in _codes(debut["reasons"])
+    # Un combo, même possible, la rattache à une autre carte.
+    combo = _examiner(combos={compacte(INTRUSE): [(SOUTIENS[3], False)]})
+    assert "isolated" not in _codes(combo["reasons"])
 
 
 def test_un_nom_inconnu_se_verifie_avant_de_se_juger():
@@ -555,6 +572,8 @@ def test_un_role_en_surplus_nomme_les_autres_cartes_qui_le_tiennent():
     assert carte["verdict"] == "candidate"
     assert carte["reason"] == "Peu jouée, et votre deck compte déjà 8 destructions de masse."
     surplus = next(raison for raison in carte["reasons"] if raison["code"] == "surplus")
+    # Cent onze cartes : la moyenne des autres est ramenée à cette taille.
+    assert surplus["text"].endswith(" ailleurs à taille égale.")
     # Ce qui resterait sans elle, du plus joué au moins joué : jamais un échange.
     assert surplus["cards"] == masses[1:]
     assert surplus["text"].startswith("Votre deck compte déjà 8 destructions de masse, contre ")

@@ -67,11 +67,21 @@ def _par_cle(constats):
 
 # ── Comparer les rôles ───────────────────────────────────────────────────────
 
-def test_la_moyenne_se_ramene_a_la_taille_du_deck():
-    # Quarante cartes, dont quatre de pioche ; ailleurs, dix pour quatre-vingts.
-    role = comparer_roles(_sorts(4, "pioche") + _sorts(36), _ailleurs(80, pioche=10))["pioche"]
-    assert (role.deck, role.reference) == (4, 5.0)
-    assert not role.notable
+def test_la_moyenne_est_celle_d_un_deck_de_cent_cartes():
+    # Les listes comparées jouent 80 sorts, dont dix de pioche : elles dépassent les
+    # cent cartes. Un deck de cent en joue 64, quel que soit le compte du vôtre.
+    ailleurs = _ailleurs(80, pioche=10) + [(_carte(type_line="Land"), 1.0)] * 20
+    for sorts in (50, 64, 70):
+        role = comparer_roles(_sorts(4, "pioche") + _sorts(sorts - 4), ailleurs)["pioche"]
+        assert (role.deck, role.reference, role.a_proportion) == (4, 8.0, False)
+
+
+@pytest.mark.parametrize("cartes, sorts, moyenne", [(41, 40, 5.0), (94, 64, 8.0), (130, 88, 11.0)])
+def test_une_liste_courte_ou_longue_se_compare_a_proportion(cartes, sorts, moyenne):
+    # Ailleurs, dix cartes de pioche pour quatre-vingts sorts.
+    deck = _sorts(4, "pioche") + _sorts(sorts - 4) + _sorts(5, type_line="Land")
+    role = comparer_roles(deck, _ailleurs(80, pioche=10), cartes)["pioche"]
+    assert (role.reference, role.a_proportion) == (moyenne, True)
 
 
 def test_un_ecart_se_signale_s_il_compte_et_sort_de_l_ordinaire():
@@ -84,7 +94,8 @@ def test_un_ecart_se_signale_s_il_compte_et_sort_de_l_ordinaire():
 
 
 def test_une_carte_inconnue_du_catalogue_ne_tient_aucun_role():
-    comptes = comparer_roles([Fiche("Carte mal écrite")], [(None, 1.0), (_carte("pioche"), 1.0)])
+    comptes = comparer_roles([Fiche("Carte mal écrite")], [(None, 1.0), (_carte("pioche"), 1.0)],
+                             cartes=2)
     assert comptes["pioche"].deck == 0
     # Elle compte dans la taille des autres decks, sans rôle connu.
     assert comptes["pioche"].reference == 0.5
@@ -134,9 +145,15 @@ def test_un_point_d_appui_se_prouve_comme_un_constat():
     assert appuis["pioche"]["reference"] == "une dizaine"
     assert appuis["pioche"]["text"] == (
         "De quoi renouveler votre main, au moins autant que les autres decks de ce commandant.")
+    assert not diagnostic["scaled"]
     # Dix pour 10,3 ailleurs : « au moins autant » serait faux.
     presque = _par_cle(_diagnostic(deck, _ailleurs(62, pioche=10))["strengths"])["pioche"]
     assert "à peu près autant que les autres" in presque["text"]
+    # Cent vingt cartes : la moyenne est à leur mesure, et la phrase le dit.
+    long = _diagnostic(_sorts(12, "pioche") + _sorts(68) + _forets(39), _ailleurs(60, pioche=9))
+    assert long["scaled"]
+    assert _par_cle(long["strengths"])["pioche"]["text"].endswith(
+        "que les autres decks de ce commandant à taille égale.")
     assert "terrains" in appuis and len(diagnostic["strengths"]) <= APPUIS_MAX
     # Vingt decks au moins pour affirmer que tout va bien.
     peu = _diagnostic(deck, _ailleurs(64, pioche=10), cout_reference=3.1, decks=12)
@@ -274,9 +291,11 @@ def test_une_liste_en_chantier_ne_signale_que_ses_manques():
     assert [c["key"] for c in diagnostic["findings"]] == ["pioche"]
     assert diagnostic["strengths"] == []
     assert diagnostic["note"] == (
-        "Liste en cours : seuls les manques sont signalés, à proportion de ses 36 cartes.")
+        "Liste en cours : seuls les manques sont signalés, à proportion de sa taille.")
+    assert diagnostic["scaled"]
     assert diagnostic["lands"]["low"] is None
-    assert diagnostic["lands"]["text"] == "Le nombre de terrains se juge sur un deck complet."
+    assert diagnostic["lands"]["text"] == (
+        "Le nombre de terrains se juge sur un deck d’une centaine de cartes.")
     # Ses contresorts, commencés les premiers, ne cachent pas ce qui lui manque.
     contresorts = _sorts(12, "contresort", "interaction") + _sorts(18)
     reponses = [(_carte("cible", "interaction"), 1.0)] * 8 + _ailleurs(52)

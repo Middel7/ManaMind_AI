@@ -37,7 +37,10 @@ ABSENTES_MAX = 30
 # Sous ce nombre de cartes hors terrains de base, une liste est en chantier.
 CARTES_MIN = 60
 FORMAT = 100
-# Les repères de terrains valent pour un deck complet, à quelques cartes près.
+# Les sorts d'une liste de cent cartes, commandant à part : de 62 à 66 chez huit
+# commandants sur dix.
+SORTS = 64
+# Les repères valent pour un deck de cent cartes, à quelques-unes près.
 TAILLE_COMPARABLE = (95, 110)
 
 # Decks nécessaires pour dire quoi que ce soit, et pour l'affirmer.
@@ -159,6 +162,8 @@ class Role:
     variance: float = 0.0
     # Une liste en chantier n'a rien de trop : elle a commencé par là.
     en_chantier: bool = False
+    # La référence est celle d'un deck de cette taille, et non de cent cartes.
+    a_proportion: bool = False
 
     @property
     def ecart(self) -> float:
@@ -191,32 +196,41 @@ def est_complet(cartes: int, choisies: int) -> bool:
     return cartes >= FORMAT or choisies >= CARTES_MIN
 
 
+def _est_sort(carte: Carte | None) -> bool:
+    """Une carte inconnue du catalogue passe pour un sort : c'est le plus fréquent."""
+    return carte is None or not carte.terrain
+
+
 def comparer_roles(deck: list[Fiche], ailleurs: Iterable[tuple[Carte | None, float]],
                    cartes: int = FORMAT) -> dict[str, Role]:
-    """Le compte de chaque rôle, et ce qu'il serait en moyenne à cette taille.
+    """Le compte de chaque rôle, et ce qu'il est en moyenne ailleurs.
 
     `ailleurs` donne les cartes des decks comparés et la part, de 0 à 1, de ceux
     qui les jouent. Des deux côtés, commandants et terrains de base sont laissés
-    à part. Une liste publique sur cinq dépasse les cent cartes, et un deck peut
-    être en chantier : la moyenne est ramenée au nombre de cartes du deck, sans
-    quoi toute liste courte paraîtrait manquer de tout.
+    à part. Une liste publique sur cinq dépasse les cent cartes : la moyenne est
+    ramenée aux sorts d'un deck de cent, ce qui la place à 3 % près de celle des
+    listes de cette taille, contre 7 % quand elle suivait le nombre de cartes du
+    deck. Un deck en chantier, ou bien plus grand, se compare à proportion de ses
+    sorts, sans quoi toute liste courte paraîtrait manquer de tout.
     `cartes` : la taille du deck, commandants et terrains de base compris.
     """
     sommes = dict.fromkeys(ROLES, 0.0)
     variances = dict.fromkeys(ROLES, 0.0)
     total = 0.0
     for carte, part in ailleurs:
-        total += part
+        total += part * _est_sort(carte)
         for role in carte.roles if carte else ():
             sommes[role] += part
             variances[role] += part * (1 - part)
-    echelle = len(deck) / total if deck and total else None
+    a_proportion = not TAILLE_COMPARABLE[0] <= cartes <= TAILLE_COMPARABLE[1]
+    sorts = sum(_est_sort(fiche.carte) for fiche in deck) if a_proportion else SORTS
+    echelle = sorts / total if deck and total else None
     en_chantier = not est_complet(cartes, len(deck))
     return {
         role: Role(
             deck=sum(fiche.tient(role) for fiche in deck),
             reference=None if echelle is None else sommes[role] * echelle,
-            variance=variances[role], en_chantier=en_chantier)
+            variance=variances[role], en_chantier=en_chantier, a_proportion=a_proportion)
         for role in ROLES
     }
 
@@ -390,10 +404,11 @@ def _appuis(roles: dict[str, Role], decks: int, moyen: float | None,
             role = roles[cle]
             if (role.reference or 0) >= _APPUI_MIN and role.ecart >= -.5 and abs(role.z) < ECART_Z:
                 autant = "au moins autant" if role.ecart >= 0 else "à peu près autant"
+                taille = " à taille égale" if role.a_proportion else ""
                 appuis.append(_constat(
                     cle, "role", ROLES[cle], "ok", _cartes(role.deck),
                     environ(role.reference), _ecart(role.deck - round(role.reference)),
-                    f"{phrase}, {autant} que les autres decks de {designation}."))
+                    f"{phrase}, {autant} que les autres decks de {designation}{taille}."))
     if repere and repere[0] <= terrains <= repere[1]:
         appuis.append(_constat(
             "terrains", "lands", "Terrains", "ok", pluriel(terrains, "terrain"),
@@ -486,8 +501,8 @@ def diagnostiquer(deck: list[Fiche], roles: dict[str, Role], *, absentes: list[F
     if not choisies:
         note = "Ajoutez des cartes à ce deck pour obtenir un diagnostic."
     elif not taille["complete"]:
-        note = (f"Liste en cours : seuls les manques sont signalés, à proportion de ses {cartes} "
-                "cartes." if compare else
+        note = ("Liste en cours : seuls les manques sont signalés, à proportion de sa taille."
+                if compare else
                 "Liste en cours, et aucun deck auquel la comparer pour l’instant.")
     elif not compare:
         note = "Aucun deck auquel le comparer pour l’instant" + (
@@ -505,6 +520,8 @@ def diagnostiquer(deck: list[Fiche], roles: dict[str, Role], *, absentes: list[F
         del constat["_force"]
     return {
         "size": taille,
+        # Les moyennes de rôles sont celles d'un deck de cette taille : la page le dit.
+        "scaled": compare and any(role.a_proportion for role in roles.values()),
         "findings": constats,
         "strengths": appuis,
         "note": note,
@@ -525,6 +542,6 @@ def diagnostiquer(deck: list[Fiche], roles: dict[str, Role], *, absentes: list[F
 
 def _texte_terrains(terrains: int, moyen: float | None, repere: tuple[int, int] | None) -> str:
     if repere is None or moyen is None:
-        return "Le nombre de terrains se juge sur un deck complet."
+        return "Le nombre de terrains se juge sur un deck d’une centaine de cartes."
     return (f"{pluriel(terrains, 'terrain')}, pour un coût moyen de {decimal(moyen)}. À ce coût, "
             f"la plupart des decks Commander en jouent de {repere[0]} à {repere[1]}.")

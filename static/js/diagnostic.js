@@ -36,9 +36,15 @@
     note: { label: 'À noter', icon: 'info' },
   };
 
+  /** « 10,4 en moyenne ailleurs ». Une liste en cours, ou bien plus longue qu'un
+   *  deck, se compare a proportion : la moyenne n'est alors plus celle des autres
+   *  decks, et le dit. */
+  const elsewhere = (other, { digits = 1, scaled = false } = {}) =>
+    `${fmt.dec(other, digits)} ${scaled ? 'ailleurs à taille égale' : 'en moyenne ailleurs'}`;
+
   /** « 4 · 10,4 en moyenne ailleurs » : le resume d'un volet ferme. */
-  const versus = (deck, other, digits = 1) => (other == null ? deck
-    : `${deck} · ${fmt.dec(other, digits)} en moyenne ailleurs`);
+  const versus = (deck, other, options) => (other == null ? deck
+    : `${deck} · ${elsewhere(other, options)}`);
 
   /* ══ La fenetre des cartes ═════════════════════════════════════════════ */
 
@@ -165,13 +171,15 @@
     <button class="btn btn--sm" type="button" data-finding="${index}"
       aria-label="${esc(GO[item.kind])} : ${esc(item.title)}">${esc(GO[item.kind])}</button>` : '');
 
-  function finding(item, index) {
+  function finding(item, index, scaled) {
     const tag = item.marked ? 'watch' : 'note';
+    // Terrains et sources se jugent sur tous les decks Commander qui en
+    // demandent autant, pas sur ceux de ce seul commandant.
+    const others = ['lands', 'colors'].includes(item.kind) ? 'Le plus souvent'
+      : `Autres decks${scaled && item.kind === 'role' ? ', à taille égale' : ''}`;
     const figures = [
       ['Votre deck', item.value],
-      // Terrains et sources se jugent sur tous les decks Commander qui en
-      // demandent autant, pas sur ceux de ce seul commandant.
-      [['lands', 'colors'].includes(item.kind) ? 'Le plus souvent' : 'Autres decks', item.reference],
+      [others, item.reference],
       ['Écart', item.gap],
     ].filter(([, value]) => value);
     return `
@@ -203,9 +211,9 @@
 
   /** Une ligne de comparaison qui ouvre ses cartes. Sans deck comparable,
    *  `other` est null et la barre du deck reste seule. */
-  function compareRow({ attr, label, deck, other, max }) {
+  function compareRow({ attr, label, deck, other, max, scaled }) {
     const spoken = `${label} : ${fmt.plural(deck, 'carte')} dans votre deck${other == null ? ''
-      : `, ${fmt.dec(other, 1)} en moyenne ailleurs`}. Voir les cartes`;
+      : `, ${elsewhere(other, { scaled })}`}. Voir les cartes`;
     return `
       <button class="gap-row deep-row" type="button" ${attr} aria-label="${esc(spoken)}">
         <span class="gap-row__label truncate" title="${esc(label)}">${esc(label)}</span>
@@ -374,10 +382,11 @@
         <div class="stack-2 deep-panel">
           <p class="small muted">Choisissez une ligne pour voir ses cartes, dans votre deck et
             ailleurs.${shown.length > 1 ? ` Une carte peut tenir plusieurs rôles : les lignes ne
-            s’additionnent pas.` : ''}</p>
+            s’additionnent pas.` : ''}${data.scaled ? ` La moyenne des autres decks est ramenée à la
+            taille du vôtre.` : ''}</p>
           <div>${shown.map((entry) => compareRow({
             attr: `data-role="${esc(entry.key)}"`, label: entry.label,
-            deck: entry.deck, other: entry.reference, max,
+            deck: entry.deck, other: entry.reference, max, scaled: data.scaled,
           })).join('')}</div>
         </div>`;
     }
@@ -398,7 +407,8 @@
         <div class="stack deep-panel">
           <p class="small muted">Les ${fmt.int(rows.length)} catégories les plus jouées par
             ${answer.decks > 1 ? `les ${fmt.int(answer.decks)} decks` : 'le deck'} du même commandant.
-            Choisissez une ligne pour voir ses cartes, dans votre deck et ailleurs.</p>
+            Choisissez une ligne pour voir ses cartes, dans votre deck et ailleurs.${data.scaled ? `
+            Les moyennes sont ici celles de decks entiers.` : ''}</p>
           <div>${rows.map((row, index) => compareRow({
             attr: `data-category="${index}"`, label: row.category,
             deck: row.deck, other: row.similar, max })).join('')}</div>
@@ -428,7 +438,7 @@
       const range = lands.low == null ? '' : ` · le plus souvent ${fmt.int(lands.low)} à ${fmt.int(lands.high)}`;
       return [
         cost.deck == null ? '' : fold('curve', 'Courbe de mana',
-          `coût moyen ${versus(fmt.dec(cost.deck), cost.reference, 2)}`, curveBody(),
+          `coût moyen ${versus(fmt.dec(cost.deck), cost.reference, { digits: 2 })}`, curveBody(),
           watched.has('average_cost')),
         colors.length ? fold('colors', 'Répartition des couleurs', shares, colorsBody()) : '',
         colors.length ? fold('sources', 'Sources de mana',
@@ -439,7 +449,7 @@
           const shown = roles.map(role).filter(Boolean);
           if (!shown.length) return '';
           const meta = roles.length === 1 || roles[0] === key
-            ? versus(fmt.int(shown[0].deck), shown[0].reference)
+            ? versus(fmt.int(shown[0].deck), shown[0].reference, { scaled: data.scaled })
             : shown.map((entry) => `${entry.label} ${fmt.int(entry.deck)}`).join(' · ');
           return fold(key, title, meta, rolesBody(roles), roles.some((one) => watched.has(one)));
         }),
@@ -469,7 +479,8 @@
               ${size.text ? `<p class="note">${esc(size.text)}</p>` : ''}
               ${data.note ? `<p class="small">${esc(data.note)}</p>` : ''}
               ${data.findings.length ? `
-                <ul class="findings">${data.findings.map(finding).join('')}</ul>` : ''}
+                <ul class="findings">${data.findings.map((item, index) =>
+                  finding(item, index, data.scaled)).join('')}</ul>` : ''}
               ${data.strengths.length ? `
                 <div class="stack-2">
                   <h3 class="h4">Points d’appui</h3>

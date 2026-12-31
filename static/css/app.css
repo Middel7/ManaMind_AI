@@ -1096,6 +1096,12 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 /* Les noms de categorie sont plus longs que ceux des familles : a 190 px,
    « Terrains et synergies de terrain » se coupait. */
 .deep-panel .gap-row__label { flex-basis: 250px; }
+/* Au telephone, ces 250 px prenaient la ligne entiere et renvoyaient les deux
+   chiffres dessous, detaches de leur nom comme de leur barre. Un nom trop long
+   passe a la ligne : sans survol, rien ne dirait la fin d'un nom coupe. */
+@media (max-width: 680px) {
+  .deep-panel .gap-row__label { flex-basis: 0; white-space: normal; }
+}
 
 /* La moyenne des decks similaires en trait, pas en barre : sous une barre
    doree plus longue, une barre claire disparaissait, et avec elle la

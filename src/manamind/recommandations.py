@@ -46,7 +46,7 @@ from manamind.diagnostic_deck import (
     pluriel,
     repere_terrains,
 )
-from manamind.disponibilite import Inventaire, cle as cle_inventaire
+from manamind.disponibilite import ABSENTE, INCONNUE, Inventaire, cle as cle_inventaire
 from manamind.nouveautes import compacte
 from manamind.roles_deck import ROLES, Carte, decrire, denombrer, is_basic_land, phrase_theme
 
@@ -70,9 +70,13 @@ TAUX_FREQUENT = 20.0
 # Puis à partir de celui-ci, tant qu'il reste des places : la page filtre dessus,
 # et une vingtaine de cartes par deck y manquaient sans que rien ne le dise.
 TAUX_NOTABLE = 10.0
+# Au-delà de ce nombre, ne restent que les cartes fréquentes et celles du joueur.
 AJOUTS_MAX = 250
 
-# À partir de quatre cartes du deck jouées avec elle, une carte y a sa place.
+# À partir de quatre cartes du deck liées à elle, une carte y a sa place. Deux
+# cartes sont liées quand elles se jouent dans le même genre de decks : c'est une
+# ressemblance entre leurs contextes, pas un compte de parties partagées, et les
+# phrases ne disent rien de plus.
 VOISINES_PLEIN = 4
 # Trente-deux fois plus jouée qu'ailleurs : une signature du commandant.
 LIFT_PLEIN = 32
@@ -168,7 +172,7 @@ def adequation(note: float) -> str:
 
 def lier(voisines: Iterable[tuple[str, str, float]],
          presentes: Iterable[str]) -> dict[str, list[str]]:
-    """{carte: cartes présentes jouées avec elle}, de la plus liée à la moins liée.
+    """{carte: cartes présentes qui lui sont liées}, de la plus liée à la moins liée.
 
     Chaque carte n'est décrite que par ses vingt plus proches : un lien vaut
     dans les deux sens, quelle que soit celle qui cite l'autre.
@@ -507,7 +511,11 @@ class Raison:
 
 
 def pourcentage(taux: float) -> str:
-    """« 68 % », « moins de 1 % » : la précision des pages (MM.fmt.rate)."""
+    """« 68 % », « moins de 1 % » : ce que la page affiche à côté (MM.fmt.rate).
+
+    Elle part du taux déjà arrondi : 12,46 y devient 12,5, puis 13.
+    """
+    taux = arrondi(taux)
     return "moins de 1 %" if taux < 1 else f"{math.floor(taux + .5)} %"
 
 
@@ -536,8 +544,12 @@ def _autres(nombre: int) -> str:
     return "une autre" if nombre == 1 else f"{nombre} autres"
 
 
+# Ce que « liée » veut dire, partout où une phrase l'emploie en entier.
+_LIEN = "elles se jouent dans le même type de decks"
+
+
 def _voisines(deck: Deck, cle: str) -> tuple[list[str], int]:
-    """Les cartes du deck jouées avec celle-ci, telles qu'une phrase les cite, et leur nombre."""
+    """Les cartes du deck liées à celle-ci, telles qu'une phrase les cite, et leur nombre."""
     liees = deck.liens.get(cle, [])
     return deck.citer(liees[:3], cle), len(liees)
 
@@ -612,15 +624,20 @@ def proposer(deck: Deck) -> list[Proposition]:
     return sorted(propositions, key=lambda p: (-p.note, -p.stat.taux, p.cle))
 
 
-def retenir(propositions: list[Proposition]) -> list[Proposition]:
-    """Les mieux placées, sans jamais écarter une carte fréquente."""
+def retenir(propositions: list[Proposition],
+            siennes: Container[str] = frozenset()) -> list[Proposition]:
+    """Les mieux placées, sans jamais écarter une carte fréquente ni une des `siennes`.
+
+    `siennes` : les clés des cartes que le joueur possède, ou suppose posséder.
+    La page les filtre à part, et « Disponibles » en taisait deux sur trois.
+    """
     def palier(proposition: Proposition) -> int:
         taux = arrondi(proposition.stat.taux)
         return (taux < TAUX_FREQUENT) + (taux < TAUX_NOTABLE)
 
     places = max(AJOUTS_MAX, sum(not palier(p) for p in propositions))
     gardees = {p.cle for p in sorted(propositions, key=palier)[:places]}
-    return [p for p in propositions if p.cle in gardees]
+    return [p for p in propositions if p.cle in gardees or p.cle in siennes]
 
 
 def raisons_d_ajout(deck: Deck, proposition: Proposition) -> list[Raison]:
@@ -630,22 +647,21 @@ def raisons_d_ajout(deck: Deck, proposition: Proposition) -> list[Raison]:
     if proposition.manques:
         cle_role = proposition.manques[0]
         role = deck.roles[cle_role]
+        autres = f"{'à taille égale, ' if role.a_proportion else ''}les autres decks de {lui}"
         raisons.append(Raison(
             "need",
             f"Votre deck {'compte' if role.deck else 'ne compte'} {denombrer(cle_role, role.deck)}"
-            f" ; {'' if deck.complet else 'à taille égale, '}les autres decks de {lui} en comptent "
-            f"{environ(role.reference)}.",
+            f" ; {autres} en comptent {environ(role.reference)}.",
             f"{ROLES[cle_role]} : votre deck en a moins que les autres."))
 
     citees, nombre = _voisines(deck, cle)
     if nombre >= 2:
-        avec = "Souvent jouée avec"
+        liees = (f"{enumerer(citees)}, déjà dans votre deck" if nombre <= 3 else
+                 f"{citees[0]}, {citees[1]} et {nombre - 2} autres cartes de votre deck")
         raisons.append(Raison(
-            "partners",
-            f"{avec} {enumerer(citees)}, déjà dans votre deck." if nombre <= 3 else
-            f"{avec} {citees[0]}, {citees[1]} et {nombre - 2} autres cartes de votre deck.",
-            _une_ligne(f"{avec} {citees[0]} et {_autres(nombre - 1)} de vos cartes.",
-                       f"{avec} {nombre} cartes de votre deck."),
+            "partners", f"Liée à {liees} : {_LIEN}.",
+            _une_ligne(f"Liée à {citees[0]} et {_autres(nombre - 1)} de vos cartes.",
+                       f"Liée à {nombre} cartes de votre deck."),
             tuple(map(deck.nom, deck.liens[cle][:CARTES_CITEES]))))
 
     theme = _theme(deck, cle, deck.referentiel.cartes[cle])
@@ -669,7 +685,7 @@ def raisons_d_ajout(deck: Deck, proposition: Proposition) -> list[Raison]:
 def ajouts(deck: Deck, propositions: list[Proposition]) -> list[dict]:
     """Les cartes à ajouter, telles que l'API les rend."""
     lignes = []
-    for proposition in retenir(propositions):
+    for proposition in propositions:
         cle, stat = proposition.cle, proposition.stat
         carte = deck.referentiel.cartes[cle]
         recente = cle in deck.referentiel.recentes
@@ -817,9 +833,10 @@ def _raisons_de_retirer(deck: Deck, cle: str, carte: Carte | None,
         autres = sorted((autre for autre in deck.choisies if autre != cle and (
                          fiche := deck.referentiel.cartes.get(autre)) and en_trop in fiche.roles),
                         key=lambda autre: (-(deck.taux(autre) or 0), autre))
+        taille = " à taille égale" if role.a_proportion else ""
         raisons.append(Raison(
             "surplus",
-            f"Votre deck compte déjà {compte}, contre {environ(role.reference)} ailleurs.",
+            f"Votre deck compte déjà {compte}, contre {environ(role.reference)} ailleurs{taille}.",
             f"votre deck compte déjà {compte}", tuple(map(deck.nom, autres))))
     if carte.terrain and "terrains" in exces:
         raisons.append(exces["terrains"])
@@ -827,11 +844,14 @@ def _raisons_de_retirer(deck: Deck, cle: str, carte: Carte | None,
         raisons.append(exces["cout"])
     # Une carte jouée partout a pour voisines d'autres cartes jouées partout :
     # dire qu'elle ne va avec rien serait faux. Celle dont les voisines n'ont
-    # pas été calculées ne se juge pas non plus.
-    if (not carte.terrain and cle not in deck.tous_liens and cle in deck.referentiel.decrites
+    # pas été calculées ne se juge pas non plus, ni celle qu'un combo rattache
+    # à une autre carte du deck.
+    if (not carte.terrain and cle not in deck.tous_liens and cle not in deck.combos
+            and cle in deck.referentiel.decrites
             and len(deck.actives) >= THEME_PORTE and (deck.taux(cle) or 0) < TAUX_FREQUENT):
-        raisons.append(Raison("isolated", "Rarement jouée avec les autres cartes de votre deck.",
-                              "rarement vue avec vos autres cartes"))
+        raisons.append(Raison(
+            "isolated", "Les cartes qui lui sont le plus liées ne sont pas dans votre deck.",
+            "sans lien fort avec le reste du deck"))
     return raisons
 
 
@@ -853,7 +873,7 @@ def _raisons_de_garder(deck: Deck, cle: str, carte: Carte | None) -> list[Raison
         liees = (enumerer(citees) if nombre <= 3
                  else f"{citees[0]}, {citees[1]} et {nombre - 2} autres")
         raisons.append(Raison(
-            "partners", f"Liée à {liees} : à garder si c’est votre plan.",
+            "partners", f"Liée à {liees} : {_LIEN}. À garder si c’est votre plan.",
             _une_ligne(f"liée à {citees[0]} et {_autres(nombre - 1)} de vos cartes",
                        f"liée à {nombre} cartes de votre deck"),
             tuple(map(deck.nom, deck.liens[cle][:CARTES_CITEES]))))
@@ -1091,9 +1111,13 @@ def recommander(session, user_id: int, deck_id: str) -> dict | None:
         return None
     ligne, deck = lu
     propositions = proposer(deck)
+    connues = deck.referentiel.cartes
 
     inventaire = Inventaire.charger(session, user_id)
-    a_ajouter = inventaire.completer(ajouts(deck, propositions), deck_id=deck_id)
+    siennes = {p.cle for p in propositions
+               if inventaire.faits(connues[p.cle].nom).statut not in (ABSENTE, INCONNUE)}
+    a_ajouter = inventaire.completer(
+        ajouts(deck, retenir(propositions, siennes)), deck_id=deck_id)
     for carte in a_ajouter:
         if carte["free"]:
             libres = ("un exemplaire libre" if carte["free"] == 1
@@ -1101,7 +1125,6 @@ def recommander(session, user_id: int, deck_id: str) -> dict | None:
             carte["reasons"].append(
                 {"code": "available", "text": f"Vous en avez {libres}.", "cards": []})
 
-    connues = deck.referentiel.cartes
     diagnostic = diagnostiquer(
         deck.fiches, deck.roles,
         absentes=[Fiche(connues[p.cle].nom, connues[p.cle], taux=arrondi(p.stat.taux))

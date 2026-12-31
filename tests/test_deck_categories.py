@@ -162,11 +162,11 @@ def test_courbe_par_cout_et_cartes_manquantes():
     rows = curve_rows(deck, population, 10, profiles)
 
     assert [row["bucket"] for row in rows] == list(range(8))
-    # Les terrains sont hors de la courbe ; un sort au verso terrain y reste.
+    # Les terrains sont hors de la courbe, un sort au verso terrain aussi : la barre
+    # que dessine la page ne le compte pas, et ouvrirait une carte de plus.
     assert rows[0]["cards"] == [] and rows[0]["missing"] == []
     deux = rows[2]
-    assert [c["card_name"] for c in deux["cards"]] == [
-        "Jwari Disruption // Jwari Ruins", "Mind Stone"]
+    assert [c["card_name"] for c in deux["cards"]] == ["Mind Stone"]
     assert deux["missing"] == [{"card_name": "Arcane Signet", "rate": 90.0}]
     # 7 et plus partagent la dernière barre.
     assert rows[7]["cards"] == [{"card_name": "Craterhoof Behemoth", "rate": 0.0}]

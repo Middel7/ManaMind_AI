@@ -328,14 +328,6 @@ def card_tags(session: Session, names: list[str]) -> dict[str, list[str]]:
 BUCKETS = 8
 
 
-def is_land(type_line: str) -> bool:
-    """Terrain d'emblée : la face avant le dit, comme dans le compte des pages.
-
-    Un sort dont seul le verso est un terrain reste un sort.
-    """
-    return "land" in (type_line or "").split("//")[0].lower()
-
-
 def bucket_of(mana_value: float) -> int:
     """La barre de la courbe où tombe un coût : 7 et plus partagent la dernière."""
     return min(BUCKETS - 1, int(mana_value))
@@ -352,14 +344,16 @@ def curve_rows(
     Même lecture que les catégories : les cartes du deck de la moins jouée
     ailleurs à la plus jouée, puis les sorts de ce coût les plus joués par les
     decks similaires et absents du deck. Les terrains, hors de la courbe, n'y
-    figurent pas ; une carte au coût inconnu non plus.
+    figurent pas ; une carte au coût inconnu non plus. Un sort dont le verso est
+    un terrain en est un, comme pour la barre qui ouvre cette liste
+    (`Carte.sort`) : elle en annonçait 10, et la liste en montrait 11.
 
     Sans deck similaire, la courbe garde ses cartes : leur taux est inconnu, et
     `missing` vaut None plutôt qu'une liste vide, qui se lirait « rien ne manque ».
     """
     def spell_bucket(name: str) -> int | None:
         mana_value, type_line = profiles.get(name, (None, ""))
-        if mana_value is None or is_land(type_line):
+        if mana_value is None or "land" in (type_line or "").lower():
             return None
         return bucket_of(mana_value)
 
