@@ -481,7 +481,7 @@
     [pasted, fileInput].forEach((field) => field.removeAttribute('aria-invalid'));
     try {
       showReading(source.file ? `Lecture de ${source.file.name}…` : 'Lecture de la liste…');
-      const { deck } = source.file ? await upload(source.file)
+      const { deck, fingerprint } = source.file ? await upload(source.file)
         : await MM.api.post('/api/import/parse', { text: source.text });
       if (!deck.entries.length) {
         refuse(source, [...deck.errors, ...deck.unread.slice(0, 1)].join(' '));
@@ -489,6 +489,7 @@
       }
       showReading('Identification des cartes…');
       const checked = await MM.api.post('/api/import/resolve', { deck });
+      state.fingerprint = fingerprint;
       openReview(deck, checked.deck);
     } catch (error) {
       if (error.refused) refuse(source, error.message);
@@ -1144,6 +1145,7 @@
         zones: [...state.zones],
         deck_name: deckName(),
         import_key: state.key,
+        fingerprint: state.fingerprint,
         allow_duplicate: allowDuplicate,
       });
     } catch (error) {
@@ -1183,11 +1185,10 @@
   function finish({ already_imported: already, deck, collection, skipped, errors }) {
     const written = [];
     if (deck) {
-      const leads = MM.commanders(deck.commander);
       written.push(`Deck <b>« ${esc(deck.name)} »</b> créé : ${
         fmt.plural(deck.cards, 'carte différente', 'cartes différentes')}, ${
         fmt.plural(deck.copies, 'exemplaire')}.`);
-      written.push(leads.length ? `Commandant : <b>${esc(leads.join(' et '))}</b>.`
+      written.push(deck.commander ? `Commandant : <b>${esc(deck.commander)}</b>.`
         : 'Il lui manque un commandant : désignez-le depuis la fiche du deck, les analyses en ont besoin.');
     }
     if (collection) {

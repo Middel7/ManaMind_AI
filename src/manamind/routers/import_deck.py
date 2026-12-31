@@ -48,6 +48,7 @@ _EXTENSIONS = (".txt", ".csv", ".tsv", ".dek", ".cod", ".dck", ".xml", ".json")
 _DESTINATIONS = ("deck", "collection")
 _DEFAULT_ZONES = [Zone.COMMANDER.value, Zone.MAINBOARD.value]
 _RE_KEY = re.compile(r"[A-Za-z0-9\-]{16,64}")
+_RE_FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 
 _UNREADABLE = "Cette liste est illisible. Rechargez la page, puis déposez-la de nouveau."
 
@@ -104,6 +105,7 @@ async def api_import_upload(request: Request, file: UploadFile) -> Response:
 
 def _read_list(raw: str | bytes) -> dict:
     detection = detect(raw)
+    deck = parse_deck(raw)
     return {
         "detection": {
             "source": detection.source.value,
@@ -112,7 +114,10 @@ def _read_list(raw: str | bytes) -> dict:
             "alternatives": detection.alternatives,
             "reasons": detection.reasons,
         },
-        "deck": {**parse_deck(raw).to_dict(), "resolved": False},
+        "deck": {**deck.to_dict(), "resolved": False},
+        # Celle de la liste telle qu'elle a été déposée : après une correction,
+        # la même liste redéposée ne se reconnaissait plus et entrait deux fois.
+        "fingerprint": import_store.list_fingerprint(_content(e) for e in deck.entries),
     }
 
 
@@ -155,6 +160,7 @@ async def api_import_confirm(request: Request) -> Response:
     - deck_name : facultatif
     - import_key : tirée par la page pour cette liste. Un second envoi avec la même
       clé n'écrit rien et rend la première réponse, avec `already_imported`.
+    - fingerprint : celle que /parse ou /upload a rendue avec la liste
     - allow_duplicate : écrire même si la même liste vient d'être importée. Sans lui,
       la réponse est `{"ok": false, "duplicate": {…}}`.
     """
@@ -184,6 +190,13 @@ async def api_import_confirm(request: Request) -> Response:
         return _error("Aucune carte reconnue dans cette sélection : il n’y a rien à importer. "
                       "Corrigez une ligne, ou choisissez une autre partie de la liste.")
 
+    fingerprint = body.get("fingerprint")
+    if isinstance(fingerprint, str) and _RE_FINGERPRINT.fullmatch(fingerprint):
+        # La réserve importée après le deck n'est pas la même liste une seconde fois.
+        parts = [(fingerprint, *sorted({entry.zone.value for entry in chosen}))]
+    else:
+        parts = [_content(entry) for entry in kept]
+
     destinations = [d for d in _DESTINATIONS if d in asked]
     # Un deck Commander peut avoir deux commandants (Partner, Background,
     # Doctor's companion) : n'en retenir qu'un ferait analyser le deck sous un
@@ -196,7 +209,7 @@ async def api_import_confirm(request: Request) -> Response:
     try:
         answer = await run_in_threadpool(
             import_store.import_once, user["id"], key,
-            import_store.list_fingerprint(_content(entry) for entry in kept), destinations,
+            import_store.list_fingerprint(parts), destinations,
             lambda session: _write(session, user["id"], kept, lost, destinations,
                                    join_commanders(commanders), name, deck_id),
             allow_duplicate=body.get("allow_duplicate") is True)

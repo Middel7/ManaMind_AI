@@ -154,7 +154,7 @@ class JsonParser(BaseParser):
                 zone=zone or self.detect_zone_header(_get(card, _ZONE_KEYS)) or Zone.MAINBOARD,
                 scryfall_id=_identifier(_get(card, _SCRY_KEYS)),
                 oracle_id=_identifier(_get(card, _OID_KEYS)),
-                cardmarket_product_id=int(cardmarket_id) if cardmarket_id.isdecimal() else None,
+                cardmarket_product_id=int(cardmarket_id) if re.fullmatch(r"\d{1,9}", cardmarket_id) else None,
             ))
         return builder.close()
 
@@ -195,7 +195,7 @@ class JsonParser(BaseParser):
             # « A & B » sont deux commandants si la liste porte l'un et l'autre :
             # un seul nom peut aussi contenir un « & ».
             pair = split_commanders(_name(item))
-            two = len(pair) > 1 and all(_face(name) in rows for name in pair)
+            two = len(pair) == 2 and all(_face(name) in rows for name in pair)
             for one in pair if two else [item]:
                 face = _face(one) or position      # sans nom, une ligne n'en répète aucune
                 rows[face].append(one)

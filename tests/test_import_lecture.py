@@ -125,6 +125,18 @@ def test_une_suite_de_blancs_n_en_vaut_qu_un():
     assert time.perf_counter() - debut < 2
 
 
+@pytest.mark.parametrize("chaine", [
+    pytest.param("|a" * 10_000 + "\nX", id="barres"),
+    pytest.param("a" + "\u2003" * 8_000 + "b", id="cadratins"),
+    pytest.param("1 Sol " + "[Legendary a" * 3_000, id="crochets"),
+])
+def test_une_ligne_sans_fin_n_arrete_pas_le_site(chaine):
+    debut = time.perf_counter()
+    for liste in (chaine, json.dumps([chaine]), json.dumps({"commander": chaine, "cards": ["Sol Ring"]})):
+        parse(liste)
+    assert time.perf_counter() - debut < 1
+
+
 def test_les_deux_faces_se_separent_comme_on_veut():
     faces = "fire // ice"
     assert {name_keys(nom)[1] for nom in ("Fire // Ice", "Fire / Ice", "Fire//Ice")} == {faces}

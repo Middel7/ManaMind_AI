@@ -111,7 +111,7 @@ _RE_COMMANDER_WORD = re.compile(r"\b(?:commander|commandant|cmdr)\b", re.IGNOREC
 _RE_FOIL = re.compile(r"\*[Ff]\*|\[foil\]", re.IGNORECASE)
 _RE_ETCHED = re.compile(r"\*[Ee]\*|\[etched\]", re.IGNORECASE)
 
-_SPACES = re.compile("[\u00a0\u202f\u2007\u2009]")
+_SPACES = re.compile(r"[^\S \t]")
 _BLANKS = re.compile(r"[ \t]{2,}")
 # Caractères sans dessin, et ceux de contrôle que la base de données refuse.
 _INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -300,6 +300,8 @@ class BaseParser(ABC):
         """
         original = line
         line = clean_line(line)
+        if len(line) > 1_000:                 # aucune carte n'est si longue
+            return None
         # SB: préfixe
         is_sb = bool(_RE_SB_PREFIX.match(line))
         if is_sb:

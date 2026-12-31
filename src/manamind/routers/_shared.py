@@ -23,7 +23,8 @@ limiter = Limiter(key_func=get_remote_address)
 def _json_response(data: dict, status_code: int = 200) -> Response:
     """JSONResponse avec support UTF-8 complet (pas d'échappement ASCII)."""
     return Response(
-        content=_json.dumps(data, ensure_ascii=False),
+        # Un titre coupé au milieu d'un emoji ne s'écrit pas en UTF-8.
+        content=_json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"),
         status_code=status_code,
         media_type="application/json; charset=utf-8",
     )

@@ -141,6 +141,31 @@ def test_la_meme_liste_sous_une_autre_cle_demande_confirmation(compte):
     assert compte.compte()["user_collection"] == 6
 
 
+def test_une_liste_corrigee_puis_redeposee_se_reconnait(compte):
+    """La correction changeait l'empreinte : la même liste entrait une seconde fois."""
+    deposee, corps = "0123456789abcdef" * 4, {"destinations": ["collection"]}
+    compte.confirmer(*LISTE, _ligne("Counterspell"), fingerprint=deposee, **corps)
+    seconde = [*LISTE, _ligne("Contresort mal écrit", etat="unresolved"),
+               _ligne("Duress", zone="sideboard")]
+    corps |= {"import_key": AUTRE_CLE, "fingerprint": deposee}
+    assert compte.confirmer(*seconde, **corps).json()["duplicate"]["collection"]["lines"] == 4
+    # Sa réserve, laissée de côté la première fois, n'est pas un doublon.
+    assert compte.confirmer(*seconde, zones=["sideboard"], **corps).json()["ok"] is True
+
+
+def test_une_liste_lue_porte_son_empreinte_quel_que_soit_l_ordre(compte):
+    def lue(texte):
+        return compte.client.post("/api/import/parse", json={"text": texte}).json()["fingerprint"]
+    assert lue("1 Sol Ring\n2 Duress") == lue("2 Duress\n1 Sol Ring") != lue("1 Sol Ring")
+
+
+@pytest.mark.parametrize("abimee", ["", "trop court", 12, ["a"], "g" * 64])
+def test_une_empreinte_abimee_se_recalcule(compte, abimee):
+    compte.confirmer(*LISTE)
+    reponse = compte.confirmer(*LISTE, import_key=AUTRE_CLE, fingerprint=abimee).json()
+    assert reponse["ok"] is False and reponse["duplicate"]["deck"]
+
+
 def test_la_meme_liste_en_deck_puis_en_collection_n_est_pas_un_doublon(compte):
     compte.confirmer(*LISTE, destinations=["deck"])
     assert compte.confirmer(*LISTE, destinations=["collection"], import_key=AUTRE_CLE).json()["ok"]
