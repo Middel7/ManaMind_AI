@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import re
@@ -69,6 +70,7 @@ from manamind.auth import require_admin
 from manamind.routers._shared import _json_response
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 _JOBS: dict[str, dict] = {}
 _STOP_FLAGS: dict[str, threading.Event] = {}
@@ -97,8 +99,8 @@ def _require_offline_tools() -> None:
         raise HTTPException(
             status_code=503,
             detail=(
-                "Outil indisponible sur ce serveur : le scraping et le "
-                "réentraînement s'exécutent sur le poste de travail, pas en "
+                "Outil indisponible sur ce serveur : la collecte et le "
+                "réentraînement s’exécutent sur le poste de travail, pas en "
                 "production. Lancez la tâche en local, puis publiez les "
                 "statistiques obtenues."
             ),
@@ -125,6 +127,18 @@ def _append_log(job: dict, msg: str) -> None:
     job["log_total"] += 1
     if len(logs) > 1000:
         del logs[:200]
+
+
+def _fail(job_id: str, message: str, exc: Exception) -> None:
+    """Arrête un job sur une panne.
+
+    La page montre `message` ; l'exception, en anglais et souvent longue, va au
+    journal technique du job et à celui du serveur.
+    """
+    logger.error(message, exc_info=exc)
+    job = _JOBS[job_id]
+    _append_log(job, f"{type(exc).__name__} : {exc}")
+    job.update(status="error", error=message)
 
 
 def _make_log_fn(job_id: str):
@@ -231,7 +245,10 @@ def _enforce_deck_limit(engine, log_fn=None) -> int:
     return deleted
 
 
-# ── Scrape décks récents ─────────────────────────────────────────────────────
+# ── Scrape decks récents ─────────────────────────────────────────────────────
+
+_SCRAPE_FAILED = "La collecte s’est arrêtée sur une erreur : le journal technique en dit la cause."
+
 
 def _run_scrape(job_id: str, limit: int, headless: bool) -> None:
     try:
@@ -250,8 +267,8 @@ def _run_scrape(job_id: str, limit: int, headless: bool) -> None:
         if stats.fetched > 0 and not stopped:
             _update_scrape_timing("recent", elapsed, stats.fetched)
         if stats.fetched > 0:
-            # Date affichee par l'ecran d'administration. Notee a part de la
-            # moyenne de duree : un scrape interrompu a quand meme ramene des
+            # Date affichée par l'écran d'administration. Notée à part de la
+            # moyenne de durée : un scrape interrompu a quand même ramené des
             # decks, il compte comme passage.
             meta = _read_scrape_metadata()
             meta.setdefault("recent", {})["last_run_at"] = datetime.now(timezone.utc).isoformat()
@@ -273,7 +290,7 @@ def _run_scrape(job_id: str, limit: int, headless: bool) -> None:
         )
         threading.Thread(target=_refresh_stats_cache, daemon=True).start()
     except Exception as exc:
-        _JOBS[job_id].update(status="error", error=str(exc))
+        _fail(job_id, _SCRAPE_FAILED, exc)
     finally:
         _STOP_FLAGS.pop(job_id, None)
 
@@ -333,9 +350,9 @@ def _project_commander_stats(commander: str, log_fn) -> None:
     """Projette deck_cards vers deck_stat_commander pour ce commandant.
 
     Le scrape ne remplit que la couche brute : sans cette projection, les
-    decks sont bien en base mais l'analyse par popularite n'a aucune
-    statistique a lire et ne propose rien. La ligne de commande du scraper le
-    faisait deja apres chaque commandant ; l'ecran d'administration l'oubliait.
+    decks sont bien en base mais l'analyse par popularité n'a aucune
+    statistique à lire et ne propose rien. La ligne de commande du scraper le
+    faisait déjà après chaque commandant ; l'écran d'administration l'oubliait.
     """
     import subprocess
     import sys as _sys
@@ -348,20 +365,20 @@ def _project_commander_stats(commander: str, log_fn) -> None:
             timeout=600,
         )
         if result.returncode != 0:
-            log_fn(f"  statistiques non calculees (code {result.returncode})")
+            log_fn(f"  statistiques non calculées (code {result.returncode})")
         else:
-            log_fn("  statistiques a jour")
+            log_fn("  statistiques à jour")
     except Exception as exc:
-        log_fn(f"  statistiques non calculees : {exc}")
+        log_fn(f"  statistiques non calculées : {exc}")
 
 
 def _run_scrape_stale(job_id: str, count: int, limit_per: int, headless: bool,
                       mode: str = "stale", targets: list[str] | None = None) -> None:
-    """Scrape une serie de commandants.
+    """Scrape une série de commandants.
 
-    Sans `targets`, ils sont choisis par la requete du mode demande. Avec, ce
-    sont exactement ceux-la : un commandant nomme depuis l'ecran d'administration
-    passe par le meme chemin que les selections automatiques.
+    Sans `targets`, ils sont choisis par la requête du mode demandé. Avec, ce
+    sont exactement ceux-là : un commandant nommé depuis l'écran d'administration
+    passe par le même chemin que les sélections automatiques.
     """
     try:
         flag = _STOP_FLAGS.get(job_id, threading.Event())
@@ -391,7 +408,7 @@ def _run_scrape_stale(job_id: str, count: int, limit_per: int, headless: bool,
 
         for i, name in enumerate(targets, 1):
             if flag.is_set():
-                log_fn("Arrêt demandé — scraping interrompu.")
+                log_fn("Arrêt demandé — collecte interrompue.")
                 break
 
             log_fn(f"[{i}/{len(targets)}] {name}")
@@ -433,8 +450,8 @@ def _run_scrape_stale(job_id: str, count: int, limit_per: int, headless: bool,
             total["updated"]    += s.updated
             mark_commander_scraped(engine, name, s.saved)
             log_fn(f"  ✓ {s.saved} decks enregistrés pour {name}")
-            # Les decks ne servent a rien tant qu'ils ne sont pas projetes en
-            # statistiques : c'est la que l'analyse par popularite lit.
+            # Les decks ne servent à rien tant qu'ils ne sont pas projetés en
+            # statistiques : c'est là que l'analyse par popularité lit.
             _project_commander_stats(name, log_fn)
             commanders_done += 1
 
@@ -455,16 +472,16 @@ def _run_scrape_stale(job_id: str, count: int, limit_per: int, headless: bool,
         )
         threading.Thread(target=_refresh_stats_cache, daemon=True).start()
     except Exception as exc:
-        _JOBS[job_id].update(status="error", error=str(exc))
+        _fail(job_id, _SCRAPE_FAILED, exc)
     finally:
         _STOP_FLAGS.pop(job_id, None)
 
 
 @router.post("/api/admin/scrape/stale")
 def start_scrape_stale(
-    # Le referentiel compte pres de deux mille commandants : plafonner a cent
-    # empechait d'en traiter le fond en une passe. Un lancement long reste
-    # arretable, et l'ecran en annonce la duree avant de le lancer.
+    # Le référentiel compte près de deux mille commandants : plafonner à cent
+    # empêchait d'en traiter le fond en une passe. Un lancement long reste
+    # arrêtable, et l'écran en annonce la durée avant de le lancer.
     count: int = Query(default=1, ge=1, le=2000),
     limit_per: int = Query(default=200, ge=10, le=1000),
     headless: bool = Query(default=True),
@@ -489,16 +506,16 @@ def start_scrape_commander(
     headless: bool = Query(default=True),
     _user: dict = Depends(require_admin),
 ):
-    """Scrape un commandant designe par son nom.
+    """Scrape un commandant désigné par son nom.
 
-    Un nom absent de la table `commanders` est accepte : c'est ainsi qu'on
-    rattrape un commandant qui vient de paraitre, et le scrape l'y inscrit.
-    Les paires de partenaires s'ecrivent « A & B », leur forme canonique.
+    Un nom absent de la table `commanders` est accepté : c'est ainsi qu'on
+    rattrape un commandant qui vient de paraître, et le scrape l'y inscrit.
+    Les paires de partenaires s'écrivent « A & B », leur forme canonique.
     """
     _require_offline_tools()
     commander = name.strip()
     if not commander:
-        return _json_response({"error": "Nom de commandant requis"}, status_code=400)
+        return _json_response({"error": "Indiquez le nom du commandant."}, status_code=400)
 
     job_id = str(uuid.uuid4())
     _JOBS[job_id] = _new_job()
@@ -514,12 +531,18 @@ def start_scrape_commander(
 
 # ── Statut d'un job ──────────────────────────────────────────────────────────
 
-@router.get("/api/admin/scrape/status/{job_id}")
-def get_scrape_status(job_id: str, _user: dict = Depends(require_admin)):
+def _job(job_id: str) -> dict:
+    """Le job demandé. Ils ne vivent qu'en mémoire : un redémarrage les efface."""
     job = _JOBS.get(job_id)
     if job is None:
-        raise HTTPException(status_code=404, detail="Job inconnu")
-    return _json_response(job)
+        raise HTTPException(status_code=404,
+                            detail="Cette tâche n’est plus suivie : le serveur a redémarré.")
+    return job
+
+
+@router.get("/api/admin/scrape/status/{job_id}")
+def get_scrape_status(job_id: str, _user: dict = Depends(require_admin)):
+    return _json_response(_job(job_id))
 
 
 @router.post("/api/admin/scrape/stop/{job_id}")
@@ -531,11 +554,9 @@ def stop_scrape(job_id: str, _user: dict = Depends(require_admin)):
     Pour le scrape par commandant : le commandant en cours se termine, puis la
     boucle s'arrête avant le suivant.
     """
-    job = _JOBS.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job inconnu")
+    job = _job(job_id)
     if job["status"] != "running":
-        raise HTTPException(status_code=400, detail=f"Job non actif (statut : {job['status']})")
+        raise HTTPException(status_code=400, detail="Cette tâche est déjà terminée.")
     flag = _STOP_FLAGS.get(job_id)
     if flag:
         flag.set()
@@ -545,7 +566,7 @@ def stop_scrape(job_id: str, _user: dict = Depends(require_admin)):
 
 # ── Stats dashboard ──────────────────────────────────────────────────────────
 
-# Un commandant n'est « couvert » qu'a partir de ce nombre de decks en base :
+# Un commandant n'est « couvert » qu'à partir de ce nombre de decks en base :
 # en dessous, ses taux d'inclusion reposent sur trop peu d'exemples pour que
 # les recommandations soient fiables.
 COVERAGE_MIN_DECKS = 100
@@ -560,7 +581,7 @@ def _compute_stats(engine) -> dict:
         "commanders_covered": 0, "coverage_min_decks": COVERAGE_MIN_DECKS,
         "pending_commanders": 0, "scraped_recent": 0,
         # last_run_at n'existe que depuis qu'on le note ; avant, la moyenne de
-        # duree datait deja chaque scrape recent abouti.
+        # durée datait déjà chaque scrape récent abouti.
         "recent_last_run_at": recent.get("last_run_at") or recent.get("last_updated"),
         "ml_commanders": 0, "ml_cards_global": 0, "ml_stat_entries": 0,
         "ml_last_trained_at": meta.get("last_trained_at"),
@@ -601,79 +622,77 @@ def _compute_stats(engine) -> dict:
     return s
 
 
-def _refresh_stats_cache() -> dict:
-    """Recalcule toutes les stats et met à jour _STATS_CACHE."""
+def _refresh_stats_cache() -> bool:
+    """Recalcule toutes les stats. Faux si le calcul échoue : les dernières restent."""
     global _STATS_CACHE
     try:
-        engine = _make_engine()
-        _STATS_CACHE = _compute_stats(engine)
+        _STATS_CACHE = _compute_stats(_make_engine())
     except Exception:
-        pass
-    return _STATS_CACHE
+        logger.exception("Statistiques d'administration non calculées")
+        return False
+    return True
+
+
+def _stats_unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=500,
+        detail="Les statistiques n’ont pas pu être calculées. Réessayez dans un instant.")
 
 
 @router.get("/api/admin/stats")
 def get_admin_stats(_user: dict = Depends(require_admin)):
-    if not _STATS_CACHE:
-        _refresh_stats_cache()
+    if not _STATS_CACHE and not _refresh_stats_cache():
+        raise _stats_unavailable()
     return _json_response(_STATS_CACHE)
 
 
 @router.post("/api/admin/stats/refresh")
 def refresh_admin_stats(_user: dict = Depends(require_admin)):
     """Force le recalcul complet depuis la DB et met à jour le cache."""
-    s = _refresh_stats_cache()
-    return _json_response(s)
+    if not _refresh_stats_cache():
+        raise _stats_unavailable()
+    return _json_response(_STATS_CACHE)
 
 
 # ── Liste des commandants ────────────────────────────────────────────────────
 
 @router.get("/api/admin/commanders")
 def list_commanders(_user: dict = Depends(require_admin)):
-    try:
-        engine = _make_engine()
-        with engine.connect() as conn:
-            rows = conn.execute(text("""
-                SELECT c.name, c.rank, c.color_identity, c.decks_extracted,
-                       c.last_scraped_at, COALESCE(d.cnt, 0) AS decks_in_db
-                FROM commanders c
-                LEFT JOIN (
-                    SELECT commander, COUNT(DISTINCT deck_id) AS cnt
-                    FROM deck_cards WHERE commander IS NOT NULL GROUP BY commander
-                ) d ON d.commander = c.name
-                ORDER BY last_scraped_at ASC NULLS FIRST, rank ASC NULLS LAST
-            """)).fetchall()
-        commanders_list = [
-            {
-                "name":            r.name,
-                "rank":            r.rank,
-                "color_identity":  r.color_identity or "",
-                "decks_extracted": r.decks_extracted,
-                "last_scraped_at": r.last_scraped_at.isoformat() if r.last_scraped_at else None,
-                "decks_in_db":     r.decks_in_db,
-            }
-            for r in rows
-        ]
-    except Exception:
-        commanders_list = []
-    return _json_response({"commanders": commanders_list})
+    with _make_engine().connect() as conn:
+        rows = conn.execute(text("""
+            SELECT c.name, c.rank, c.color_identity, c.decks_extracted,
+                   c.last_scraped_at, COALESCE(d.cnt, 0) AS decks_in_db
+            FROM commanders c
+            LEFT JOIN (
+                SELECT commander, COUNT(DISTINCT deck_id) AS cnt
+                FROM deck_cards WHERE commander IS NOT NULL GROUP BY commander
+            ) d ON d.commander = c.name
+            ORDER BY last_scraped_at ASC NULLS FIRST, rank ASC NULLS LAST
+        """)).fetchall()
+    return _json_response({"commanders": [
+        {
+            "name":            r.name,
+            "rank":            r.rank,
+            "color_identity":  r.color_identity or "",
+            "decks_extracted": r.decks_extracted,
+            "last_scraped_at": r.last_scraped_at.isoformat() if r.last_scraped_at else None,
+            "decks_in_db":     r.decks_in_db,
+        }
+        for r in rows
+    ]})
 
 
 @router.post("/api/admin/commanders/sync")
 def sync_commanders(_user: dict = Depends(require_admin)):
-    try:
-        engine = _make_engine()
-        with engine.begin() as conn:
-            result = conn.execute(text("""
-                INSERT INTO commanders (name)
-                SELECT DISTINCT commander FROM deck_cards
-                WHERE commander IS NOT NULL
-                ON CONFLICT (name) DO NOTHING
-            """))
-            added = result.rowcount
-        return _json_response({"added": added})
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    """Inscrit dans `commanders` ceux que les decks collectés ont fait découvrir."""
+    with _make_engine().begin() as conn:
+        added = conn.execute(text("""
+            INSERT INTO commanders (name)
+            SELECT DISTINCT commander FROM deck_cards
+            WHERE commander IS NOT NULL
+            ON CONFLICT (name) DO NOTHING
+        """)).rowcount
+    return _json_response({"added": added})
 
 
 # ── ML — réentraînement ───────────────────────────────────────────────────────
@@ -760,11 +779,13 @@ def _run_ml_retrain(job_id: str, steps: list) -> None:
                 if proc.returncode != 0:
                     _JOBS[job_id].update(
                         status="error",
-                        error=f"{script_name} a échoué (code retour : {proc.returncode})",
+                        error=f"L’étape « {label} » a échoué (code retour : {proc.returncode}) : "
+                              "le journal technique en dit la cause.",
                     )
                     return
             except Exception as exc:
-                _JOBS[job_id].update(status="error", error=str(exc))
+                _fail(job_id, f"L’étape « {label} » n’a pas pu se lancer : "
+                              "le journal technique en dit la cause.", exc)
                 return
             log_fn(f"✓ Étape {done} terminée.")
 
@@ -794,9 +815,8 @@ def _run_ml_retrain(job_id: str, steps: list) -> None:
                         log_fn(line)
                 proc.wait()
             except Exception as exc:
-                _JOBS[job_id].update(
-                    status="error",
-                    error=f"Entraînement terminé, mais la publication a échoué : {exc}")
+                _fail(job_id, "Entraînement terminé, mais la publication a échoué : "
+                              "le journal technique en dit la cause.", exc)
                 return
             if proc.returncode != 0:
                 _JOBS[job_id].update(
@@ -841,7 +861,7 @@ def reset_scrape_timing(
     _user: dict = Depends(require_admin),
 ):
     if mode not in ("recent", "stale"):
-        raise HTTPException(status_code=400, detail="mode doit être 'recent' ou 'stale'")
+        raise HTTPException(status_code=400, detail="Ce mode de collecte n’existe pas.")
     meta = _read_scrape_metadata()
     meta.pop(mode, None)
     _write_scrape_metadata(meta)

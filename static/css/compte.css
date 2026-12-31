@@ -1,0 +1,292 @@
+/* ManaMind — les pages d'avant la connexion : se connecter, creer un compte,
+   retrouver son mot de passe.
+
+   Elles n'ont ni barre laterale ni onglets : l'illustration y tient toute la
+   surface, et le contenu flotte au centre. Tout est prefixe par .auth ; aucun
+   composant partage n'est redefini. */
+
+/* Un ecran, pas une grille en deux colonnes : la colonne opaque de droite
+   coupait l'illustration en deux et poussait le formulaire contre le bord. */
+.auth {
+  position: relative;
+  isolation: isolate;
+  /* 100dvh plutot que 100vh : sur telephone, la barre d'adresse du navigateur
+     est comptee dans 100vh, et le bas de la carte passait dessous. La ligne
+     100vh reste pour les navigateurs sans dvh. */
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-8) var(--sp-6);
+}
+
+/* `fixed` et non `absolute` : le decor reste en place quand la page defile sur
+   un ecran etroit, et n'entre dans aucun calcul de defilement. Aucun flou :
+   l'illustration se donne telle quelle. La saturation legere suffit a la
+   rattacher aux ors de l'interface. */
+.auth::before {
+  content: "";
+  position: fixed; inset: 0; z-index: -2;
+  background-image: url('/assets/anges-bg.webp');
+  background-size: cover;
+  /* 20 % et non 50 % : sur un ecran large, l'illustration deborde en hauteur,
+     et montrer davantage de son haut fait descendre le personnage dans le
+     cadre — sa lance cessait d'etre coupee par le bord inferieur. */
+  background-position: center 20%;
+  filter: saturate(1.05);
+}
+
+/* Deux voiles superposes : un degrade vertical qui ancre le bas de l'ecran, et
+   un halo radial qui eclaire le centre — c'est lui qui donne son relief a
+   l'ensemble, sans ombre portee sur le texte. */
+.auth::after {
+  content: "";
+  position: fixed; inset: 0; z-index: -1;
+  /* Le voile s'arrete a mi-course en bas : pousse jusqu'au noir, il coupait
+     l'illustration par un bandeau sombre sous le pied du personnage. En haut,
+     il porte le nom du site, pose sur des nuages clairs. */
+  background:
+    radial-gradient(130% 100% at 50% 38%,
+                    rgba(8, 8, 12, 0.10) 0%,
+                    rgba(8, 8, 12, 0.46) 62%,
+                    rgba(8, 8, 12, 0.70) 100%),
+    linear-gradient(to bottom, rgba(8, 8, 12, 0.42) 0%, rgba(8, 8, 12, 0.08) 45%,
+                    rgba(8, 8, 12, 0.42) 100%);
+}
+
+.auth__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  align-items: center;
+  gap: var(--sp-16);
+  width: 100%;
+  max-width: 1080px;
+}
+
+/* La carte seule, sans discours a cote : le voile se densifie, l'illustration
+   n'a plus de titre a porter. */
+.auth--seule { padding-top: calc(var(--sp-20) + var(--sp-4)); }
+.auth--seule::after { background: var(--overlay); }
+.auth--seule .auth__inner { grid-template-columns: minmax(0, 1fr); max-width: 420px; }
+
+/* ── La marque ──────────────────────────────────────────────────────────── */
+
+/* Dans l'angle de l'ecran plutot qu'au-dessus du titre : la marque signe la
+   page sans entrer dans la composition centrale, qui n'a plus alors qu'une
+   seule tete de lecture. */
+.auth__brand {
+  position: absolute;
+  top: var(--sp-8);
+  left: var(--sp-10);
+  z-index: 1;
+  display: flex; align-items: center; gap: var(--sp-3);
+}
+.auth__brand .brand__name { font-size: 1.35rem; }
+
+/* ── Le discours ────────────────────────────────────────────────────────── */
+
+.auth__pitch {
+  position: relative;
+  isolation: isolate;
+  display: flex; flex-direction: column; gap: var(--sp-6);
+}
+/* Le texte traverse des nuages clairs, ou l'or tombait a 2 pour 1. Une ombre
+   fondue sous lui seul garde 4,5 pour 1 partout, et laisse au reste de
+   l'illustration sa lumiere. Le flou est propre a ce cas. */
+.auth__pitch::before {
+  content: "";
+  position: absolute; inset: calc(var(--sp-4) * -1); z-index: -1;
+  background: rgba(8, 8, 12, 0.52);
+  filter: blur(20px);
+}
+
+.auth__title {
+  font-family: var(--font-display);
+  /* Entre 2,1 et 3 rem selon la largeur : le titre porte la page, et un
+     --text-3xl fixe le laissait maigre sur un grand ecran. */
+  font-size: clamp(2.1rem, 3vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  max-width: 17ch;
+}
+.auth__title em, .auth__lead em { font-style: normal; color: var(--accent); }
+
+/* Detache les lettres de l'image. Valeur nue, propre a ce cas — aucun jeton ne
+   decrit une ombre de texte. */
+.auth__title, .auth__lead, .auth__point p, .auth__brand .brand__name {
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+}
+
+/* Sur l'illustration, la couleur pleine et non les gris : ils se lisaient mal
+   des que le texte traversait un nuage clair. La taille suffit a les
+   distinguer du titre. */
+.auth__lead, .auth__point p { color: var(--text); }
+
+/* Un cran au-dessus du corps de texte, pour qu'on la lise avant les arguments. */
+.auth__lead {
+  font-size: var(--text-lg);
+  line-height: var(--leading-normal);
+  max-width: 34ch;
+  /* Sans quoi la derniere ligne se reduisait a un mot. */
+  text-wrap: balance;
+}
+
+.auth__points { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+.auth__point {
+  display: flex;
+  gap: var(--sp-4);
+  align-items: flex-start;
+  max-width: 44ch;
+}
+/* La pastille aligne les arguments sur une meme colonne, quelle que soit la
+   longueur du texte. */
+.auth__point > span {
+  display: grid; place-items: center;
+  width: 32px; height: 32px;
+  flex-shrink: 0;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-accent);
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+.auth__point svg { width: 16px; height: 16px; }
+
+/* ── La carte ───────────────────────────────────────────────────────────── */
+
+/* Verre depoli plutot que fond plein : l'illustration reste perceptible
+   derriere le formulaire, et la carte se pose sur l'image au lieu de la
+   masquer. */
+.auth__card {
+  /* Le verre laisse passer les zones claires de l'image : le gris discret y
+     tombait sous le seuil de lecture. Un cran plus clair, dans la carte
+     seulement. */
+  --text-3: var(--text-2);
+
+  position: relative;
+  display: flex; flex-direction: column;
+  gap: var(--sp-6);
+  padding: var(--sp-8);
+  border-radius: var(--r-xl);
+  border: 1px solid var(--line-strong);
+  background: rgba(14, 14, 21, 0.72);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  /* Deux ombres : la portee habituelle, et une lueur doree tres diffuse qui
+     decolle la carte de l'illustration. Sans elle, le verre depoli se fond
+     dans les zones sombres de l'image et la carte perd ses contours. */
+  box-shadow: var(--shadow-lg), 0 0 80px rgba(224, 169, 74, 0.07);
+  /* Le filet dore suit l'arrondi : depassant des angles, il restait invisible. */
+  overflow: hidden;
+}
+/* Un filet dore en haut de la carte, large d'un pixel : il la rattache a
+   l'interface sans ajouter de couleur ailleurs. */
+.auth__card::before {
+  content: "";
+  /* `flex: 0 0 1px` et non `height` seule : dans une colonne flex, le filet se
+     laissait comprimer a zero et ne s'affichait jamais. */
+  flex: 0 0 1px;
+  margin: calc(var(--sp-8) * -1) calc(var(--sp-8) * -1) 0;
+  background: linear-gradient(90deg, transparent,
+              var(--line-accent) 30%, var(--line-accent) 70%, transparent);
+}
+
+.auth__foot { padding-top: var(--sp-4); border-top: 1px solid var(--line); }
+
+/* Hors d'une phrase, un lien se vise seul : au doigt, sa zone sensible depasse
+   le texte sans rien decaler autour. */
+.auth__link { position: relative; display: inline-block; }
+@media (pointer: coarse) {
+  .auth__link::after { content: ""; position: absolute; inset: -14px 0; }
+}
+
+/* ── Les champs ─────────────────────────────────────────────────────────── */
+
+/* Le message sous le champ dit ce qui ne va pas ; le contour ne fait que
+   conduire l'oeil jusqu'a lui. */
+.auth__error { color: var(--danger); }
+.auth .input[aria-invalid="true"] { border-color: var(--danger); }
+
+/* L'oeil se pose DANS le champ : un bouton a cote decalerait l'alignement des
+   champs. L'enveloppe ne contient que ces deux elements ; avec la jauge dedans,
+   il tombait vingt pixels trop bas. */
+.auth__secret { position: relative; }
+.auth__secret .input { padding-right: 42px; }
+
+.auth__eye {
+  position: absolute; inset-block: 0; right: var(--sp-1);
+  display: grid; place-items: center;
+  width: 30px; height: 30px;
+  margin-block: auto;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  transition: color var(--dur-fast) var(--ease),
+              background var(--dur-fast) var(--ease);
+}
+.auth__eye:hover { color: var(--text); background: var(--surface-2); }
+.auth__eye svg { width: 17px; height: 17px; }
+/* Mot de passe visible : l'oeil prend l'or, comme tout ce qui est actif. */
+.auth__eye[aria-pressed="true"] { color: var(--accent); }
+
+/* Au doigt, l'oeil occupe la hauteur entiere du champ : a 30 px il fallait
+   viser, et une saisie manquee dans un mot de passe ne se voit pas. */
+@media (pointer: coarse) {
+  .auth__secret .input { padding-right: calc(var(--tap) + var(--sp-2)); }
+  .auth__eye { width: var(--tap); height: var(--tap); }
+}
+
+.auth__strength { display: flex; gap: var(--sp-1); }
+.auth__strength span {
+  /* 3px : l'epaisseur d'un trait de jauge, propre a ce composant. */
+  height: 3px; flex: 1;
+  border-radius: var(--r-full);
+  background: var(--surface-3);
+  transition: background var(--dur) var(--ease);
+}
+.auth__strength[data-level="1"] span:nth-child(1) { background: var(--danger); }
+.auth__strength[data-level="2"] span:nth-child(-n+2) { background: var(--accent); }
+.auth__strength[data-level="3"] span { background: var(--ok); }
+
+/* Champ piege, hors ecran plutot que display:none : certains robots sautent les
+   champs masques, aucun ne calcule la position. Valeurs nues, celles de
+   .sr-only, que l'on ne peut reprendre sans exposer le champ aux lecteurs
+   d'ecran — aria-hidden les en ecarte deja. */
+.auth__trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+/* ── Apparition ─────────────────────────────────────────────────────────── */
+
+/* Une montee de quelques pixels, une seule fois, a l'ouverture. La carte suit
+   le discours d'un souffle : l'oeil lit le titre, puis trouve le formulaire. */
+@keyframes auth-monte {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+.auth__pitch, .auth__card { animation: auth-monte var(--dur-slow) var(--ease-out) both; }
+.auth__card { animation-delay: 0.08s; }
+
+/* ── Ecrans etroits ─────────────────────────────────────────────────────── */
+
+@media (max-width: 1080px) {
+  .auth__inner { gap: var(--sp-10); grid-template-columns: minmax(0, 1fr) 370px; }
+}
+
+/* Les deux blocs passent l'un sous l'autre, discours en tete. */
+@media (max-width: 860px) {
+  /* La marque flotte au-dessus du contenu : sans cette reserve, le titre lui
+     passait dessous des le premier ecran. */
+  .auth { place-items: start center; padding-top: calc(var(--sp-20) + var(--sp-4)); }
+  .auth__brand { top: var(--sp-6); left: var(--sp-6); }
+  .auth__inner { grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); max-width: 440px; }
+  .auth__title { font-size: clamp(1.9rem, 7vw, 2.4rem); max-width: none; }
+  .auth__point { max-width: none; }
+}
+
+@media (max-width: 420px) {
+  /* Les trois cotes separement, jamais le raccourci `padding` : il reecrivait
+     la reserve laissee a la marque par la regle de 860 px, et le titre
+     repassait sous le logo. */
+  .auth { padding-right: var(--sp-4); padding-bottom: var(--sp-6); padding-left: var(--sp-4); }
+  .auth__brand { left: var(--sp-4); }
+  .auth__card { padding: var(--sp-6); }
+  .auth__card::before { margin: calc(var(--sp-6) * -1) calc(var(--sp-6) * -1) 0; }
+}

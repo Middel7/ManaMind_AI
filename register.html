@@ -24,320 +24,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
-<style>
-  /* La page de connexion est la seule a n'avoir ni barre laterale ni onglets :
-     l'illustration y tient toute la surface, et le contenu flotte au centre.
-     Ces regles sont prefixees par .auth et ne touchent a aucun composant
-     partage. */
-
-  /* Un ecran, pas une grille en deux colonnes : la colonne opaque de droite
-     coupait l'illustration en deux et poussait le formulaire contre le bord. */
-  .auth {
-    position: relative;
-    isolation: isolate;
-    /* 100dvh plutot que 100vh : sur telephone, la barre d'adresse du navigateur
-       est comptee dans 100vh, et le bas de la carte d'inscription passait
-       dessous. La ligne 100vh reste pour les navigateurs sans dvh. */
-    min-height: 100vh;
-    min-height: 100dvh;
-    display: grid;
-    place-items: center;
-    padding: var(--sp-8) var(--sp-6);
-  }
-
-  /* L'illustration couvre tout, derriere le contenu. Le flou est leger : il
-     calme les details sans effacer l'image, et fait remonter le texte au
-     premier plan sans qu'un voile opaque soit necessaire. */
-  /* `fixed` et non `absolute` : agrandi de 4 %, un fond en flux normal
-     debordait de la page et y ajoutait une barre de defilement horizontale. Un
-     element fixe n'entre dans aucun calcul de defilement, et le decor reste en
-     place quand la page defile sur un ecran etroit. */
-  .auth::before {
-    content: "";
-    position: fixed; inset: 0; z-index: -2;
-    background-image: url('/assets/anges-bg.webp');
-    background-size: cover;
-    /* 20 % et non 50 % : sur un ecran large, l'illustration deborde en hauteur,
-       et montrer davantage de son haut fait descendre le personnage dans le
-       cadre — sa lance cessait d'etre coupee par le bord inferieur. */
-    background-position: center 20%;
-    /* Aucun flou : l'illustration se donne telle quelle. La saturation legere
-       suffit a la rattacher aux ors de l'interface. Sans flou, plus besoin
-       d'agrandir pour masquer un liistere sur les bords. */
-    filter: saturate(1.05);
-  }
-
-  /* Deux voiles superposes : un degrade vertical qui ancre le bas de l'ecran,
-     et un halo radial qui eclaire le centre — c'est lui qui donne son relief a
-     l'ensemble, sans ombre portee sur le texte. */
-  .auth::after {
-    content: "";
-    position: fixed; inset: 0; z-index: -1;
-    /* Le voile s'arrete a mi-course en bas : pousse jusqu'au noir, il coupait
-       l'illustration par un bandeau sombre sous le pied du personnage. */
-    background:
-      radial-gradient(130% 100% at 50% 38%,
-                      rgba(8, 8, 12, 0.10) 0%,
-                      rgba(8, 8, 12, 0.46) 62%,
-                      rgba(8, 8, 12, 0.70) 100%),
-      linear-gradient(to bottom, rgba(8, 8, 12, 0.28) 0%, rgba(8, 8, 12, 0.08) 45%,
-                      rgba(8, 8, 12, 0.42) 100%);
-  }
-
-  .auth__inner {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 400px;
-    align-items: center;
-    gap: var(--sp-16);
-    width: 100%;
-    max-width: 1080px;
-  }
-
-
-  /* ── La marque ──────────────────────────────────────────────────────────── */
-
-  /* Dans l'angle de l'ecran plutot qu'au-dessus du titre : la marque signe la
-     page sans entrer dans la composition centrale, qui n'a plus alors qu'une
-     seule tete de lecture. */
-  .auth__brand {
-    position: absolute;
-    top: var(--sp-8);
-    left: var(--sp-10);
-    z-index: 1;
-    display: flex; align-items: center; gap: var(--sp-3);
-  }
-
-  @media (max-width: 860px) {
-    .auth__brand { top: var(--sp-6); left: var(--sp-6); }
-  }
-
-  @media (max-width: 420px) {
-    .auth__brand { left: var(--sp-4); }
-  }
-
-  /* ── Le discours ────────────────────────────────────────────────────────── */
-
-  .auth__pitch { display: flex; flex-direction: column; gap: var(--sp-6); }
-
-  .auth__title {
-    font-family: var(--font-display);
-    /* Entre 2,25 rem et 3,5 rem selon la largeur : le titre porte la page, et
-       un --text-3xl fixe le laissait maigre sur un grand ecran. */
-    /* Plafond abaisse et largeur elargie : le titre compte desormais deux
-       fois plus de signes, et la borne precedente lui imposait cinq lignes. */
-    font-size: clamp(2.1rem, 3vw, 3rem);
-    line-height: 1.1;
-    letter-spacing: -0.01em;
-    max-width: 17ch;
-  }
-  /* Le dernier mot reprend l'or de l'interface : un seul point d'accent, la ou
-     l'oeil arrive en fin de phrase. */
-  .auth__title em {
-    font-style: normal;
-    color: var(--accent);
-  }
-
-  /* Le voile s'est allege pour laisser respirer l'illustration : ces deux
-     ombres portees tiennent la lisibilite quand le texte passe sur une zone
-     claire de l'image. Valeurs nues, propres a ce cas — aucun jeton ne decrit
-     une ombre de texte. */
-  .auth__title, .auth__lead, .auth__point p {
-    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
-  }
-
-
-  /* L'accroche prolonge le titre : elle porte la phrase que celui-ci ne dit
-     plus depuis qu'il se contente de nommer l'outil. Un cran au-dessus du
-     corps de texte, pour qu'on la lise avant les trois arguments. */
-  .auth__lead {
-    margin: 0;
-    font-size: var(--text-lg);
-    line-height: var(--leading-normal);
-    /* La couleur pleine, et non le gris du texte secondaire : depuis que le
-       voile s'est leve, l'accroche traverse un ciel clair ou ce gris se lisait
-       mal. Sa taille et sa graisse la distinguent deja du titre. */
-    color: var(--text);
-    /* 34 signes : l'accroche raccourcie tenait sur deux lignes tres inegales,
-       la seconde reduite aux deux derniers mots. */
-    max-width: 34ch;
-  }
-  .auth__lead em { font-style: normal; color: var(--accent); }
-
-  .auth__points { display: flex; flex-direction: column; gap: var(--sp-4); }
-
-  .auth__point {
-    display: flex;
-    gap: var(--sp-4);
-    align-items: flex-start;
-    max-width: 44ch;
-  }
-  /* La pastille remplace l'icone nue : elle aligne les trois arguments sur une
-     meme colonne, quelle que soit la longueur du texte. */
-  .auth__point > span {
-    display: grid; place-items: center;
-    width: 32px; height: 32px;
-    flex-shrink: 0;
-    border-radius: var(--r-md);
-    border: 1px solid var(--line-accent);
-    background: var(--accent-wash);
-    color: var(--accent);
-  }
-  .auth__point svg { width: 16px; height: 16px; }
-  .auth__point p { margin: 0; }
-
-  /* ── La carte de connexion ──────────────────────────────────────────────── */
-
-  /* Verre depoli plutot que fond plein : l'illustration reste perceptible
-     derriere le formulaire, et la carte se pose sur l'image au lieu de la
-     masquer. */
-  .auth__card {
-    position: relative;
-    display: flex; flex-direction: column;
-    gap: var(--sp-6);
-    padding: var(--sp-8);
-    border-radius: var(--r-xl);
-    border: 1px solid var(--line-strong);
-    background: rgba(14, 14, 21, 0.72);
-    backdrop-filter: blur(18px) saturate(1.2);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
-    /* Deux ombres : la portee habituelle, et une lueur doree tres diffuse qui
-       decolle la carte de l'illustration. Sans elle, le verre depoli se fond
-       dans les zones sombres de l'image et la carte perd ses contours. */
-    box-shadow: var(--shadow-lg), 0 0 80px rgba(224, 169, 74, 0.07);
-    /* Le filet dore suit l'arrondi : depassant des angles, il restait invisible. */
-    overflow: hidden;
-  }
-  /* Un filet dore en haut de la carte, large d'un pixel : il la rattache a
-     l'interface sans ajouter de couleur ailleurs. */
-  .auth__card::before {
-    content: "";
-    display: block;
-    /* `flex: 0 0 1px` et non `height` seule : dans une colonne flex, le filet
-       se laissait comprimer a zero et ne s'affichait jamais. */
-    flex: 0 0 1px;
-    height: 1px;
-    margin: calc(var(--sp-8) * -1) calc(var(--sp-8) * -1) 0;
-    background: linear-gradient(90deg, transparent,
-                var(--line-accent) 30%, var(--line-accent) 70%, transparent);
-  }
-
-  .auth__foot {
-    margin: 0;
-    padding-top: var(--sp-4);
-    border-top: 1px solid var(--line);
-  }
-
-  /* ── Apparition ─────────────────────────────────────────────────────────── */
-
-  /* Une montee de quelques pixels, une seule fois, a l'ouverture. La carte suit
-     le discours d'un souffle : l'oeil lit le titre, puis trouve le formulaire. */
-  @keyframes auth-monte {
-    from { opacity: 0; transform: translateY(12px); }
-    to   { opacity: 1; transform: none; }
-  }
-  .auth__pitch, .auth__card {
-    animation: auth-monte var(--dur-slow) var(--ease-out) both;
-  }
-  .auth__card { animation-delay: 0.08s; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .auth__pitch, .auth__card { animation: none; }
-  }
-
-  /* ── Adaptation aux ecrans etroits ──────────────────────────────────────── */
-
-  @media (max-width: 1080px) {
-    .auth__inner { gap: var(--sp-10); grid-template-columns: minmax(0, 1fr) 370px; }
-  }
-
-  /* 860 px : le point de rupture du reste du site, la ou la barre laterale
-     cede la place. Les deux blocs passent l'un sous l'autre, discours en tete. */
-  @media (max-width: 860px) {
-    /* La marque flotte au-dessus du contenu : sans cette reserve, le titre
-       lui passait dessous, les deux se chevauchant des le premier ecran. */
-    .auth { place-items: start center; padding-top: calc(var(--sp-20) + var(--sp-4)); }
-    .auth__inner {
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--sp-8);
-      max-width: 440px;
-    }
-    .auth__title { font-size: clamp(1.9rem, 7vw, 2.4rem); max-width: none; }
-    .auth__point { max-width: none; }
-  }
-
-  @media (max-width: 420px) {
-    /* Les trois cotes separement, jamais le raccourci `padding` : il
-       reecrivait la reserve laissee a la marque par la regle de 860 px, et le
-       titre repassait sous le logo. */
-    .auth { padding-right: var(--sp-4); padding-bottom: var(--sp-6); padding-left: var(--sp-4); }
-    .auth__card { padding: var(--sp-6); }
-    .auth__card::before { margin: calc(var(--sp-6) * -1) calc(var(--sp-6) * -1) 0; }
-  }
-
-  /* ── Force du mot de passe ──────────────────────────────────────────────── */
-
-  .strength { display: flex; gap: var(--sp-1); margin-top: var(--sp-2); }
-  .strength span {
-    /* 3px : l'epaisseur d'un trait de jauge, propre a ce composant. */
-    height: 3px; flex: 1;
-    border-radius: var(--r-full);
-    background: var(--surface-2);
-    transition: background var(--dur) var(--ease);
-  }
-  .strength[data-level="1"] span:nth-child(-n+1) { background: var(--danger); }
-  .strength[data-level="2"] span:nth-child(-n+2) { background: var(--accent); }
-  .strength[data-level="3"] span:nth-child(-n+3) { background: var(--ok); }
-
-  /* ── Champ piege ────────────────────────────────────────────────────────── */
-
-  /* Hors ecran plutot que display:none : certains robots sautent les champs
-     masques, aucun ne calcule la position. Les valeurs nues sont celles de
-     .sr-only, que l'on ne peut reprendre ici sans exposer le champ aux
-     lecteurs d'ecran — aria-hidden les en ecarte deja. */
-  .auth__trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-
-  /* ── Montrer le mot de passe ────────────────────────────────────────────── */
-
-  /* Le bouton se pose DANS le champ : un bouton a cote decalerait l'alignement
-     des deux champs, et l'oeil doit designer sans ambiguite le mot de passe. */
-  .auth__secret { position: relative; }
-  .auth__secret .input { padding-right: 42px; }
-
-  .auth__eye {
-    position: absolute;
-    /* Cale sur la moitie du champ, sous son etiquette : le champ mesure 38 px
-       de haut et l'etiquette occupe le dessus du bloc. */
-    right: 6px; bottom: 5px;
-    display: grid; place-items: center;
-    width: 30px; height: 30px;
-    border: 0; border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--text-3);
-    cursor: pointer;
-    transition: color var(--dur-fast) var(--ease),
-                background var(--dur-fast) var(--ease);
-  }
-  .auth__eye:hover { color: var(--text-2); background: var(--surface-2); }
-  .auth__eye:focus-visible { outline: 2px solid var(--line-accent); outline-offset: 1px; }
-  .auth__eye svg { width: 17px; height: 17px; }
-  /* Mot de passe visible : l'oeil prend l'or, comme tout ce qui est actif. */
-  .auth__eye[aria-pressed="true"] { color: var(--accent); }
-
-  /* Au doigt, l'oeil occupe la hauteur entiere du champ : a 30 px il fallait
-     viser, et une saisie manquee dans un mot de passe ne se voit pas. Le champ
-     lui laisse d'autant plus de place a droite. */
-  @media (pointer: coarse) {
-    .auth__secret .input { padding-right: 52px; }
-    .auth__eye { right: 2px; bottom: 1px; width: 46px; height: 46px; }
-  }
-</style>
+<link rel="stylesheet" href="/static/css/compte.css">
 </head>
 <body>
 
-<div class="auth">
+<main class="auth">
   <div class="auth__brand">
     <img class="brand__mark" src="/static/img/logo-emblem.webp" alt="" width="62" height="62">
-    <span class="brand__name" style="font-size:1.35rem">ManaMind</span>
+    <span class="brand__name">ManaMind</span>
   </div>
 
   <div class="auth__inner">
@@ -345,198 +39,154 @@
     <div class="auth__pitch">
       <h1 class="auth__title">Bienvenue <em>parmi nous</em>.</h1>
 
-      <p class="muted" style="max-width:44ch">
-        Créez votre compte, importez votre collection, et découvrez ce que vos cartes
-        peuvent construire.
+      <p class="auth__lead">
+        Créer votre compte est la seule étape obligatoire. Vous partirez ensuite de vos
+        decks, de votre collection ou d’une simple idée.
       </p>
     </div>
 
     <div class="auth__card">
-    <!-- Formulaire -->
-    <div id="formWrap">
-      <div class="stack-2" style="margin-bottom:var(--sp-5)">
-        <h2 class="h2">Créer mon compte</h2>
-        <p class="muted small" id="formLead">Gratuit, sans engagement.</p>
+      <div class="stack-6" id="signup" hidden>
+        <div class="stack-2">
+          <h2 class="h2">Créer mon compte</h2>
+          <p class="muted small" id="lead">Gratuit, sans engagement.</p>
+        </div>
+
+        <form class="stack" id="form" novalidate>
+          <!-- Champ piege : invisible et hors tabulation, seul un robot le remplit. -->
+          <div class="auth__trap" aria-hidden="true">
+            <label for="website">Site web</label>
+            <input id="website" type="text" tabindex="-1" autocomplete="off">
+          </div>
+          <div class="field">
+            <label class="label" for="displayName">Pseudo (facultatif)</label>
+            <input class="input" id="displayName" type="text" maxlength="40"
+                   autocomplete="nickname" placeholder="Comment doit-on vous appeler&nbsp;?"
+                   aria-describedby="displayNameHint">
+            <p class="xs dim" id="displayNameHint">À défaut, le début de votre adresse e-mail.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="email">Adresse e-mail</label>
+            <input class="input" id="email" type="email" required autocomplete="email"
+                   placeholder="vous@exemple.com" aria-describedby="emailError">
+            <p class="small auth__error" id="emailError" hidden></p>
+          </div>
+          <div class="field">
+            <label class="label" for="password">Mot de passe</label>
+            <div class="auth__secret">
+              <input class="input" id="password" type="password" required minlength="8"
+                     autocomplete="new-password" aria-describedby="passwordHint passwordError">
+            </div>
+            <div class="auth__strength" id="strength" data-level="0">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="between xs dim">
+              <span id="passwordHint">8 caractères au minimum.</span>
+              <span role="status" id="strengthText"></span>
+            </div>
+            <p class="small auth__error" id="passwordError" hidden></p>
+          </div>
+          <div class="field">
+            <label class="label" for="password2">Confirmez le mot de passe</label>
+            <div class="auth__secret">
+              <input class="input" id="password2" type="password" required
+                     autocomplete="new-password" data-secret="la confirmation"
+                     aria-describedby="password2Error">
+            </div>
+            <p class="small auth__error" id="password2Error" hidden></p>
+          </div>
+
+          <p class="small auth__error" role="alert" hidden></p>
+
+          <button class="btn btn--primary btn--lg btn--block" type="submit">Créer mon compte</button>
+
+          <p class="xs dim">
+            En créant un compte, vous acceptez la
+            <a class="accent" href="/mentions-legales#confidentialite">politique de
+            confidentialité</a>.
+          </p>
+        </form>
+
+        <p class="xs dim auth__foot">
+          Déjà inscrit&nbsp;? <a class="accent auth__link" href="/login">Se connecter</a>
+        </p>
       </div>
 
-      <form class="stack" id="form" novalidate>
-        <!-- Champ piege : invisible et hors tabulation, seul un robot le remplit. -->
-        <div class="auth__trap" aria-hidden="true">
-          <label for="website">Site web</label>
-          <input id="website" type="text" tabindex="-1" autocomplete="off">
-        </div>
-        <div class="field">
-          <label class="label" for="displayName">Pseudo</label>
-          <input class="input" id="displayName" type="text" maxlength="40"
-                 placeholder="Comment doit-on vous appeler ?" autofocus>
-        </div>
-        <div class="field">
-          <label class="label" for="email">Adresse e-mail</label>
-          <input class="input" id="email" type="email" required autocomplete="email"
-                 placeholder="vous@exemple.com">
-        </div>
-        <div class="field">
-          <label class="label" for="password">Mot de passe</label>
-          <input class="input" id="password" type="password" required minlength="8"
-                 autocomplete="new-password" placeholder="8 caractères minimum">
-          <div class="strength" id="strength" data-level="0">
-            <span></span><span></span><span></span>
-          </div>
-        </div>
-        <div class="field">
-          <label class="label" for="password2">Confirmation</label>
-          <input class="input" id="password2" type="password" required
-                 autocomplete="new-password" placeholder="Répétez le mot de passe">
-        </div>
-
-        <p class="small" id="error" style="color:var(--danger)" hidden></p>
-
-        <button class="btn btn--primary btn--lg btn--block" type="submit" id="submit">
-          Créer mon compte
-        </button>
-
-        <p class="xs dim">
-          En créant un compte, vous acceptez la
-          <a href="/mentions-legales#confidentialite" style="color:var(--accent)">politique
-          de confidentialité</a>.
-        </p>
-      </form>
-
-      <p class="xs dim" style="margin-top:var(--sp-4)">
-        Déjà inscrit ? <a href="/login" style="color:var(--accent)">Se connecter</a>
-      </p>
-    </div>
-
-    <!-- Invitation absente ou invalide -->
-    <div id="noInvite" hidden>
-      <div class="empty" style="padding:var(--sp-8) 0">
-        <span class="empty__mark" id="noInviteIcon"></span>
+      <!-- Ni invitation, ni inscription libre. -->
+      <div class="empty" id="closed" hidden style="padding:var(--sp-4) 0">
+        <span class="empty__mark" data-icon="shield"></span>
         <div class="stack-2" style="align-items:center">
-          <p class="empty__title">Invitation requise</p>
-          <p class="empty__text" id="noInviteText">
-            L'inscription se fait uniquement par lien d'invitation. Demandez-en un
-            à l'administrateur de votre groupe.
+          <h2 class="empty__title">Invitation requise</h2>
+          <p class="empty__text">
+            L’inscription se fait uniquement par lien d’invitation. Demandez-en un à
+            l’administrateur de votre groupe.
           </p>
         </div>
         <a class="btn" href="/login">Retour à la connexion</a>
       </div>
     </div>
+
   </div>
-  </div>
-</div>
+</main>
 
 <script src="/static/js/mm.js"></script>
+<script src="/static/js/compte.js"></script>
 <script>
 (async () => {
-  MM.el('#noInviteIcon').innerHTML = MM.icons.shield;
+  const { el, icons } = MM;
+  const { enter, options, bind, checks } = MMAccount;
 
-  // Chaque champ de mot de passe recoit un oeil : on tape sans voir, et une
-  // faute de frappe ne se decouvre qu'au refus de la connexion. Le bouton
-  // bascule le type du champ et porte son etat dans aria-pressed, pour que les
-  // lecteurs d'ecran l'annoncent aussi.
-  MM.els('input[type="password"]').forEach((champ) => {
-    champ.parentElement.classList.add('auth__secret');
-    const oeil = document.createElement('button');
-    oeil.type = 'button';
-    oeil.className = 'auth__eye';
-    oeil.setAttribute('aria-pressed', 'false');
-    oeil.setAttribute('aria-label', 'Afficher le mot de passe');
-    oeil.title = 'Afficher le mot de passe';
-    oeil.innerHTML = MM.icons.eye;
-    oeil.addEventListener('click', () => {
-      const visible = champ.type === 'text';
-      champ.type = visible ? 'password' : 'text';
-      oeil.setAttribute('aria-pressed', String(!visible));
-      const texte = visible ? 'Afficher le mot de passe' : 'Masquer le mot de passe';
-      oeil.setAttribute('aria-label', texte);
-      oeil.title = texte;
-      // Le curseur revient dans le champ, a la fin de la saisie : on continue
-      // de taper sans rattraper la souris.
-      champ.focus();
-      champ.setSelectionRange(champ.value.length, champ.value.length);
-    });
-    champ.insertAdjacentElement('afterend', oeil);
-  });
+  el('[data-icon]').innerHTML = icons.shield;
 
+  // Avec une invitation, le formulaire s'ouvre aussitot. Sans elle, il faut que
+  // les inscriptions soient libres ; faute de reponse il s'ouvre quand meme, et
+  // c'est l'envoi qui dira ce qui manque.
   const token = new URLSearchParams(location.search).get('token') || '';
-
-  // Sans invitation, le formulaire ne s'ouvre que si le serveur accepte les
-  // inscriptions libres. Faute de reponse, on suppose qu'il ne les accepte
-  // pas : le serveur refuserait de toute facon.
-  let options = {};
-  try {
-    const response = await fetch('/auth/options');
-    options = await response.json();
-  } catch { /* options vides : inscription sur invitation seulement */ }
-
-  if (!token && !options.registrations_open) {
-    MM.el('#formWrap').hidden = true;
-    MM.el('#noInvite').hidden = false;
+  const settings = token ? null : await options();
+  if (settings && !settings.registrations_open) {
+    el('#closed').hidden = false;
     return;
   }
-  if (token) MM.el('#formLead').textContent = 'Votre invitation est prête à servir.';
+  if (token) el('#lead').textContent = 'Votre invitation est prête à servir.';
+  el('#signup').hidden = false;
 
-  const password = MM.el('#password');
-  const strength = MM.el('#strength');
+  const email = el('#email');
+  const password = el('#password');
 
+  const LEVELS = ['', 'Mot de passe faible', 'Mot de passe correct', 'Mot de passe solide'];
   password.addEventListener('input', () => {
     const value = password.value;
     let level = 0;
     if (value.length >= 8) level = 1;
     if (value.length >= 10 && /[^a-zA-Z]/.test(value)) level = 2;
     if (value.length >= 12 && /[^a-zA-Z0-9]/.test(value) && /[A-Z]/.test(value)) level = 3;
-    strength.dataset.level = level;
+    el('#strength').dataset.level = level;
+    // Reecrit a chaque frappe, le meme texte serait relu a chaque frappe.
+    const text = el('#strengthText');
+    if (text.textContent !== LEVELS[level]) text.textContent = LEVELS[level];
   });
 
-  const error = MM.el('#error');
-
-  MM.el('#form').addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const payload = {
+  bind(el('#form'), {
+    url: '/auth/register',
+    busy: 'Création du compte…',
+    checks: [
+      [email, checks.email],
+      [password, checks.newPassword],
+      [el('#password2'), checks.repeats(password)],
+    ],
+    payload: () => ({
       token,
-      website: MM.el('#website').value,
-      display_name: MM.el('#displayName').value.trim(),
-      email: MM.el('#email').value.trim(),
+      website: el('#website').value,
+      display_name: el('#displayName').value.trim(),
+      email: email.value.trim(),
       password: password.value,
-    };
-
-    const fail = (message) => {
-      error.hidden = false;
-      error.textContent = message;
-    };
-
-    if (!payload.email || !payload.email.includes('@')) return fail('Adresse e-mail invalide.');
-    if (payload.password.length < 8) return fail('Le mot de passe doit faire 8 caractères minimum.');
-    if (payload.password !== MM.el('#password2').value) {
-      return fail('Les deux mots de passe ne correspondent pas.');
-    }
-
-    const button = MM.el('#submit');
-    button.disabled = true;
-    button.innerHTML = '<span class="spinner"></span> Création…';
-    error.hidden = true;
-
-    try {
-      const response = await fetch('/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.ok) {
-        throw new Error(data.error || data.detail || 'Création impossible.');
-      }
-      sessionStorage.removeItem('_mm_user');
-      // L'accueil, et non l'import : il porte deja le parcours d'installation
-      // en trois etapes, dont l'import est la premiere. Y conduire directement
-      // sautait la vue d'ensemble, et un nouveau venu se retrouvait devant un
-      // formulaire de televersement sans avoir vu ce que l'application fait.
-      location.href = '/';
-    } catch (err) {
-      fail(err.message);
-      button.disabled = false;
-      button.textContent = 'Créer mon compte';
-    }
+    }),
+    // 409 : un compte porte deja cette adresse.
+    blames: (status) => status === 409 && email,
+    // L'accueil, et non l'import : il propose de partir de ses decks, de sa
+    // collection ou d'une idee. Conduire droit a l'import faisait croire le
+    // televersement obligatoire.
+    done: () => enter('/'),
   });
 })();
 </script>
