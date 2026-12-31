@@ -38,10 +38,11 @@ class Compte:
             return [tuple(ligne) for ligne in conn.execute(text(sql))]
 
     def deck(self, deck_id: str, nom: str, proprietaire: int = MOI, **cartes: int) -> None:
-        self.ecrire("INSERT INTO user_moxfield_decks VALUES (:u, :d, '', 'Talrand', :n)",
-                    u=proprietaire, d=deck_id, n=nom)
+        self.ecrire("INSERT INTO user_moxfield_decks (user_id, deck_id, commander, name)"
+                    " VALUES (:u, :d, 'Talrand', :n)", u=proprietaire, d=deck_id, n=nom)
         for carte, quantite in cartes.items():
-            self.ecrire("INSERT INTO user_deck_cards VALUES (:u, :d, 'Talrand', :c, :q)",
+            self.ecrire("INSERT INTO user_deck_cards (user_id, deck_id, commander, card_name,"
+                        " quantity) VALUES (:u, :d, 'Talrand', :c, :q)",
                         u=proprietaire, d=deck_id, c=carte, q=quantite)
 
     def creer(self, **corps):
@@ -60,14 +61,17 @@ def compte(client, monkeypatch):
     @event.listens_for(engine, "connect")
     def _fonctions(connexion, _):
         connexion.create_function("mm_normalize_name", 1, normalize_card_name)
+        connexion.create_function(
+            "split_part", 3, lambda valeur, sep, n: (valeur.split(sep) + [""] * n)[n - 1])
 
     with engine.begin() as conn:
         for table in (
             "user_moxfield_decks (user_id INT, deck_id TEXT, moxfield_url TEXT, commander TEXT,"
-            " name TEXT, UNIQUE (user_id, deck_id))",
-            "user_deck_cards (user_id INT, deck_id TEXT, commander TEXT, card_name TEXT,"
-            " quantity INT, UNIQUE (user_id, deck_id, card_name))",
-            "user_collection (user_id INT, card_name TEXT, quantity INT)",
+            " name TEXT, locally_modified INT, UNIQUE (user_id, deck_id))",
+            "user_deck_cards (id INTEGER PRIMARY KEY, user_id INT, deck_id TEXT, commander TEXT,"
+            " card_name TEXT, quantity INT, UNIQUE (user_id, deck_id, card_name))",
+            "user_collection (user_id INT, card_name TEXT, quantity INT, printing_id INT)",
+            "user_opened_sets (user_id INT, set_code TEXT)",
             "scryfall_cards (id INT, name TEXT, normalized_name TEXT, color_identity TEXT,"
             " type_line TEXT)",
             "card_min_price (card_id INT, price REAL)",
@@ -166,7 +170,7 @@ def test_un_nom_refuse_dit_pourquoi_et_ne_change_rien(compte, nom, message):
 def test_supprimer_un_deck_ne_touche_pas_a_la_collection(compte):
     compte.deck("drakes", "Drakes", Opt=1)
     compte.deck("elfes", "Elfes", Forest=30)
-    compte.ecrire("INSERT INTO user_collection VALUES (1, 'Opt', 2)")
+    compte.ecrire("INSERT INTO user_collection VALUES (1, 'Opt', 2, NULL)")
     assert compte.client.delete("/api/moxfield-decks/drakes").json() == {"ok": True}
     assert compte.lire("SELECT deck_id FROM user_moxfield_decks") == [("elfes",)]
     assert compte.lire("SELECT card_name FROM user_deck_cards") == [("Forest",)]
@@ -199,10 +203,13 @@ def test_le_deck_d_un_autre_compte_n_existe_pas(compte):
     lambda c: c.creer(commander="Talrand, Sky Summoner"),
     lambda c: c.client.post("/api/deck-rename/drakes", json={"name": "Autre nom"}),
     lambda c: c.client.delete("/api/moxfield-decks/drakes"),
-], ids=["creer", "renommer", "supprimer"])
+    lambda c: c.client.post("/api/deck-card/add", json={"deck_id": "drakes", "card_name": "Opt"}),
+    lambda c: c.client.post("/api/deck-card/remove",
+                            json={"deck_id": "drakes", "card_name": "Forest"}),
+], ids=["creer", "renommer", "supprimer", "ajouter", "retirer"])
 def test_le_tableau_de_bord_recompte_apres_chaque_geste(compte, geste):
     """Gardées une minute, ses statistiques comptaient encore le deck supprimé."""
-    compte.deck("drakes", "Drakes")
+    compte.deck("drakes", "Drakes", Forest=1)
     assert geste(compte).status_code == 200
     assert list(collection_store._STATS_CACHE) == [VOISIN]
 

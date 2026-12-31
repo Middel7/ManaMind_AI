@@ -184,10 +184,13 @@ def _apres_reglage(user_id: int, commander: str, card: str, deck_id: str | None)
     Le statut a pu changer — le dernier exemplaire libre vient d'être engagé :
     la vignette le reprend d'ici plutôt que de le recalculer de son côté.
     """
+    from manamind.collection_store import invalidate_stats
     from manamind.db.engine import SessionLocal
     from manamind.disponibilite import Inventaire
     from manamind.user_decks import deck_card_quantity
 
+    # L'accueil comptait encore cette carte parmi les inutilisées, ou l'oubliait.
+    invalidate_stats(user_id)
     with SessionLocal() as sess:
         champs = Inventaire.charger(sess, user_id).champs(card)
     return {"ok": True, "card_name": card,

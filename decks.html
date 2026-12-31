@@ -363,7 +363,8 @@
       }
       input.remove();
       title.hidden = false;
-      if (refocus) button(deck).focus();
+      // Renomme, le deck a pu sortir de la recherche en cours.
+      if (refocus) (button(deck) || el('#search')).focus();
     }
     input.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== 'Escape') return;
