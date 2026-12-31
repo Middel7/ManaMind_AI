@@ -28,6 +28,14 @@ class ResolutionStatus(str, Enum):
     INVALID_LINE = "invalid_line"
 
 
+# Ces lignes n'entrent nulle part : on ne sait pas quelle carte écrire.
+REJECTED = frozenset({
+    ResolutionStatus.UNRESOLVED,
+    ResolutionStatus.INVALID_LINE,
+    ResolutionStatus.UNSUPPORTED_DIGITAL_CARD,
+})
+
+
 class ImportSource(str, Enum):
     MOXFIELD = "moxfield"
     ARCHIDEKT = "archidekt"
@@ -65,6 +73,30 @@ class CanonicalEntry:
     resolution_status: ResolutionStatus = ResolutionStatus.UNRESOLVED
     confidence: int = 0
     warnings: list[str] = field(default_factory=list)
+    # Autres cartes que cette ligne peut désigner, dans l'ordre où les proposer
+    alternatives: list[dict] = field(default_factory=list)
+    # Édition citée par le fichier mais absente du catalogue, ou sans papier
+    edition_rejected: bool = False
+
+    @property
+    def review_state(self) -> str:
+        """« identified », « ambiguous » (importée, à confirmer) ou « unrecognized »."""
+        if self.resolution_status in REJECTED:
+            return "unrecognized"
+        if self.resolution_status in (ResolutionStatus.PROBABLE_MATCH, ResolutionStatus.AMBIGUOUS):
+            return "ambiguous"
+        return "identified"
+
+    @property
+    def edition_state(self) -> str:
+        """« known », « unknown_code » (édition citée, introuvable) ou « unspecified ».
+
+        Tout ce qui n'est pas « known » entre dans la collection sans impression,
+        et s'y retrouve par le filtre « Édition à préciser ».
+        """
+        if self.scryfall_id:
+            return "known"
+        return "unknown_code" if self.edition_rejected else "unspecified"
 
     def to_dict(self) -> dict:
         return {
@@ -87,6 +119,9 @@ class CanonicalEntry:
             "resolution_status": self.resolution_status.value,
             "confidence": self.confidence,
             "warnings": self.warnings,
+            "alternatives": self.alternatives,
+            "review_state": self.review_state,
+            "edition_state": self.edition_state,
         }
 
 
@@ -99,6 +134,8 @@ class ImportStatistics:
     ambiguous_matches: int = 0
     unresolved_entries: int = 0
     ignored_entries: int = 0
+    # Lignes laissées dehors par les limites de taille
+    lines_truncated: int = 0
 
     def to_dict(self) -> dict:
         return {
@@ -109,6 +146,7 @@ class ImportStatistics:
             "ambiguous_matches": self.ambiguous_matches,
             "unresolved_entries": self.unresolved_entries,
             "ignored_entries": self.ignored_entries,
+            "lines_truncated": self.lines_truncated,
         }
 
 
@@ -119,11 +157,16 @@ class CanonicalDeckImport:
     deck_name: str | None = None
     format: str | None = None  # commander | standard | modern | legacy | unknown
     entries: list[CanonicalEntry] = field(default_factory=list)
+    # Remarques sur la liste entière ; ce qui l'a empêchée d'entrer va dans `errors`
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    # Lignes qui portaient quelque chose, mais pas une carte
+    unread: list[str] = field(default_factory=list)
     statistics: ImportStatistics = field(default_factory=ImportStatistics)
     # Zones détectées dans le fichier source
     detected_zones: list[str] = field(default_factory=list)
+    # Bilan de la vérification, posé par le résolveur
+    review: dict | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -134,8 +177,10 @@ class CanonicalDeckImport:
             "entries": [e.to_dict() for e in self.entries],
             "warnings": self.warnings,
             "errors": self.errors,
+            "unread": self.unread,
             "statistics": self.statistics.to_dict(),
             "detected_zones": self.detected_zones,
+            "review": self.review,
         }
 
 

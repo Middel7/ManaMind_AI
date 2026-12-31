@@ -580,17 +580,8 @@ def recent_items(user_id: int, limit: int = 12) -> list[dict]:
 
 
 def dormant_items(user_id: int, limit: int = 24) -> list[dict]:
-    """Cartes possedees qu'aucun deck n'utilise, les plus cheres d'abord."""
-    # Les noms utilises en deck sont normalises et dedupliques une seule fois :
-    # en NOT EXISTS correle, la comparaison enveloppait mm_normalize_name() des
-    # deux cotes, ce qui interdisait le hash join et forcait un produit
-    # collection x cartes de decks (~2,7 M comparaisons, 2,3 s).
+    """Rares et mythiques possédées qu'aucun deck ne cite, les plus chères d'abord."""
     query = f"""
-        WITH used AS (
-            SELECT DISTINCT split_part(mm_normalize_name(dc.card_name), ' // ', 1) AS key
-            FROM user_deck_cards dc
-            WHERE dc.user_id = :uid
-        )
         SELECT uc.id, uc.card_name, uc.quantity, uc.finish, uc.language,
                uc.condition, uc.location, uc.note, uc.added_at, uc.updated_at,
                (uc.printing_id IS NULL)                           AS printing_unknown,
@@ -609,18 +600,19 @@ def dormant_items(user_id: int, limit: int = 24) -> list[dict]:
                COALESCE(sc.game_changer, false) AS game_changer,
                {_UNIT_PRICE_SQL} AS unit_price
         FROM user_collection uc
+        JOIN unnest(CAST(:cles AS text[])) AS dormante(cle)
+          ON dormante.cle = {cle_sql("uc.card_name")}
         {_ENRICH_SQL}
-        LEFT JOIN used ON used.key = split_part(COALESCE(sc.normalized_name,
-                              mm_normalize_name(uc.card_name)), ' // ', 1)
         WHERE uc.user_id = :uid
           AND COALESCE(pd.rarity, pf.rarity) IN ('rare', 'mythic')
-          AND used.key IS NULL
         ORDER BY {_UNIT_PRICE_SQL} DESC NULLS LAST
         LIMIT :limit
     """
     with SessionLocal() as session:
-        rows = session.execute(text(query), {"uid": user_id, "limit": limit}).fetchall()
         inventaire = Inventaire.charger(session, user_id)
+        rows = session.execute(text(query), {
+            "uid": user_id, "limit": limit,
+            "cles": inventaire.cles_en_deck(False)}).fetchall()
     return inventaire.completer([_row_to_item(r) for r in rows])
 
 
@@ -642,7 +634,7 @@ def _resolve_printing(session: Any, name: str, set_code: str | None,
             SELECT p.id, p.card_id, p.scryfall_id, p.set_code, p.collector_number
             FROM scryfall_card_printings p
             JOIN scryfall_cards c ON c.id = p.card_id
-            WHERE UPPER(p.set_code) = UPPER(:set) AND p.collector_number = :num
+            WHERE p.set_code = LOWER(:set) AND p.collector_number = :num
               AND p.lang = 'en'
               -- Cartes d'art (« Card // Card ») : hors du projet. Une ligne
               -- « Minas Tirith (ALTR) 12 » retombe sur la vraie carte par son nom.
@@ -681,7 +673,7 @@ def _resolve_printing(session: Any, name: str, set_code: str | None,
                OR split_part(c.normalized_name, ' // ', 1) = mm_normalize_name(:name))
           AND c.type_line NOT LIKE 'Card%'
           AND p.lang = 'en'
-          AND (:set IS NULL OR UPPER(p.set_code) = UPPER(:set))
+          AND (:set IS NULL OR p.set_code = LOWER(:set))
         ORDER BY (c.normalized_name = mm_normalize_name(:name)) DESC,
                  (p.set_code NOT ILIKE 'sl%' AND LOWER(p.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
                  (p.digital IS NOT TRUE) DESC,
@@ -719,6 +711,29 @@ def _resolve_card_id(session: Any, name: str) -> int | None:
                  (sc.type_line NOT ILIKE '%Token%') DESC, sc.id
         LIMIT 1
     """), {"name": name}).scalar()
+
+
+_UPSERT_SQL = """
+    INSERT INTO user_collection (
+        user_id, card_name, quantity, set_code, collector_number,
+        finish, language, condition, location, note, scryfall_id,
+        card_id, printing_id, raw_line, added_at, updated_at
+    ) VALUES (
+        :uid, :name, :qty, :set, :num, :finish, :lang, :cond, :loc, :note, :sid,
+        :card_id, :printing_id, :raw, NOW(), NOW()
+    )
+    ON CONFLICT (user_id, LOWER(TRIM(card_name)), COALESCE(set_code, ''),
+                 COALESCE(collector_number, ''), finish, language,
+                 COALESCE(condition, ''))
+    DO UPDATE SET quantity   = user_collection.quantity + EXCLUDED.quantity,
+                  updated_at = NOW(),
+                  scryfall_id = COALESCE(user_collection.scryfall_id,
+                                         EXCLUDED.scryfall_id),
+                  card_id     = COALESCE(user_collection.card_id,
+                                         EXCLUDED.card_id),
+                  printing_id = COALESCE(user_collection.printing_id,
+                                         EXCLUDED.printing_id)
+"""
 
 
 def add_item(
@@ -763,28 +778,7 @@ def add_item(
                     printing_id = localized.id
                     scryfall_id = localized.scryfall_id
 
-        row = session.execute(text("""
-            INSERT INTO user_collection (
-                user_id, card_name, quantity, set_code, collector_number,
-                finish, language, condition, location, note, scryfall_id,
-                card_id, printing_id, raw_line, added_at, updated_at
-            ) VALUES (
-                :uid, :name, :qty, :set, :num, :finish, :lang, :cond, :loc, :note, :sid,
-                :card_id, :printing_id, :raw, NOW(), NOW()
-            )
-            ON CONFLICT (user_id, LOWER(TRIM(card_name)), COALESCE(set_code, ''),
-                         COALESCE(collector_number, ''), finish, language,
-                         COALESCE(condition, ''))
-            DO UPDATE SET quantity   = user_collection.quantity + EXCLUDED.quantity,
-                          updated_at = NOW(),
-                          scryfall_id = COALESCE(user_collection.scryfall_id,
-                                                 EXCLUDED.scryfall_id),
-                          card_id     = COALESCE(user_collection.card_id,
-                                                 EXCLUDED.card_id),
-                          printing_id = COALESCE(user_collection.printing_id,
-                                                 EXCLUDED.printing_id)
-            RETURNING id, quantity
-        """), {
+        row = session.execute(text(_UPSERT_SQL + " RETURNING id, quantity"), {
             "uid": user_id, "name": card_name, "qty": quantity,
             "set": set_code, "num": collector_number, "finish": finish,
             "lang": language, "cond": condition, "loc": location, "note": note,
@@ -1106,40 +1100,113 @@ def clear_collection(user_id: int) -> int:
     return count or 0
 
 
-def bulk_add(user_id: int, entries: list[dict]) -> dict:
-    """Ajout en masse (import). Chaque entree : name, quantity, set_code, ..."""
-    added = 0
-    copies = 0
+def bulk_add(user_id: int, entries: list[dict], *, session: Any = None) -> dict:
+    """Ajoute une liste d'un bloc. Chaque entrée : name, quantity, set_code…
+
+    `scryfall_id` désigne l'impression ; sans lui, l'édition et le numéro la
+    retrouvent. Avec `session`, la liste s'écrit dans la transaction de
+    l'appelant : c'est lui qui la valide, puis appelle `invalidate_stats`.
+
+    Renvoie aussi, sous `unknown`, les cartes entrées sans édition.
+    """
+    if session is None:
+        with SessionLocal() as own, own.begin():
+            result = bulk_add(user_id, entries, session=own)
+        invalidate_stats(user_id)
+        return result
+
+    lines: list[dict] = []
     errors: list[str] = []
     for entry in entries:
         name = (entry.get("name") or entry.get("card_name") or "").strip()
         if not name:
             continue
         try:
-            add_item(
-                user_id, name,
-                quantity=entry.get("quantity", 1),
-                set_code=entry.get("set_code"),
-                collector_number=entry.get("collector_number"),
-                finish=entry.get("finish") or "nonfoil",
-                language=entry.get("language") or DEFAULT_LANGUAGE,
-                condition=entry.get("condition"),
-            )
-            added += 1
-            copies += max(1, int(entry.get("quantity", 1)))
-        except Exception as exc:  # noqa: BLE001 — on continue l'import
-            errors.append(f"{name}: {exc}")
-    return {"added": added, "copies": copies, "errors": errors}
+            quantity = max(1, int(entry.get("quantity", 1)))
+        except (TypeError, ValueError):
+            errors.append(f"{name} : quantité illisible.")
+            continue
+        lines.append({**entry, "name": name, "quantity": quantity})
+
+    printings = _printings_by_scryfall(
+        session, {ln["scryfall_id"] for ln in lines if ln.get("scryfall_id")})
+    cards = _card_ids_by_name(session, {
+        ln["name"] for ln in lines
+        if not ln.get("set_code") and ln.get("scryfall_id") not in printings})
+    rows = [_bulk_row(session, user_id, line, printings, cards) for line in lines]
+    if rows:
+        session.execute(text(_UPSERT_SQL), rows)
+    return {
+        "added": len(rows), "copies": sum(row["qty"] for row in rows), "errors": errors,
+        "unknown": sorted({row["name"] for row in rows if row["printing_id"] is None}),
+    }
 
 
-# ── Agregation par nom (pour les analyses) ────────────────────────────────────
+def _bulk_row(session: Any, user_id: int, line: dict, printings: dict, cards: dict) -> dict:
+    """Les valeurs d'une ligne de liste, impression résolue comme par `add_item`."""
+    printing = printings.get(line.get("scryfall_id"))
+    if printing:
+        found = {**printing._mapping, "printing_id": printing.id}
+    elif line.get("set_code"):
+        found = {**_resolve_printing(session, line["name"], line["set_code"],
+                                     line.get("collector_number"), guess=False),
+                 "lang": DEFAULT_LANGUAGE}
+    else:
+        found = {"printing_id": None, "scryfall_id": None, "card_id": cards.get(line["name"]),
+                 "set_code": None, "collector_number": line.get("collector_number"),
+                 "lang": DEFAULT_LANGUAGE}
 
-def load_counts(user_id: int) -> dict[str, int]:
-    """{ nom normalise: nombre total d'exemplaires } — vue attendue par les analyses."""
-    with SessionLocal() as session:
-        rows = session.execute(text("""
-            SELECT LOWER(TRIM(card_name)) AS name, SUM(quantity) AS qty
-            FROM user_collection WHERE user_id = :uid
-            GROUP BY 1
-        """), {"uid": user_id}).fetchall()
-    return {r.name: int(r.qty) for r in rows}
+    # Sans langue écrite, celle de l'impression désignée : une promotion qui
+    # n'existe qu'en japonais n'est pas un exemplaire anglais.
+    language = (line.get("language") or found["lang"]).strip().lower()[:8]
+    if found["printing_id"] and language != found["lang"]:
+        localized = _localized_printing(session, found["printing_id"], language)
+        if localized is not None:
+            found["printing_id"], found["scryfall_id"] = localized.id, localized.scryfall_id
+    return {
+        "uid": user_id, "name": line["name"], "qty": line["quantity"],
+        "set": found["set_code"], "num": found["collector_number"],
+        "finish": _clean_finish(line.get("finish")), "lang": language,
+        "cond": line.get("condition"), "loc": None, "note": None,
+        "sid": found["scryfall_id"], "card_id": found["card_id"],
+        "printing_id": found["printing_id"],
+        "raw": f"{line['quantity']} {line['name']}"
+               + (f" ({found['set_code']})" if found["set_code"] else ""),
+    }
+
+
+def _printings_by_scryfall(session: Any, scryfall_ids: set[str]) -> dict[str, Any]:
+    """Les impressions que ces identifiants désignent, lues en une fois."""
+    if not scryfall_ids:
+        return {}
+    rows = session.execute(text("""
+        SELECT p.id, p.card_id, p.scryfall_id, UPPER(p.set_code) AS set_code,
+               p.collector_number, p.lang
+        FROM unnest(CAST(:ids AS text[])) AS w(id)
+        JOIN scryfall_card_printings p ON p.scryfall_id = w.id
+        JOIN scryfall_cards c ON c.id = p.card_id
+        -- Cartes d'art (« Card // Card ») : hors du projet.
+        WHERE c.type_line NOT LIKE 'Card%'
+    """), {"ids": sorted(scryfall_ids)}).fetchall()
+    return {row.scryfall_id: row for row in rows}
+
+
+def _card_ids_by_name(session: Any, names: set[str]) -> dict[str, int | None]:
+    """`_resolve_card_id` pour toute une liste, en une lecture.
+
+    Ce qui n'y répond pas est cité par sa seule face avant : ces noms-là, rares,
+    se cherchent un par un.
+    """
+    if not names:
+        return {}
+    rows = session.execute(text("""
+        SELECT DISTINCT ON (w.name) w.name, sc.id
+        FROM unnest(CAST(:names AS text[])) AS w(name)
+        JOIN scryfall_cards sc ON sc.normalized_name = mm_normalize_name(w.name)
+        WHERE sc.type_line NOT LIKE 'Card%'
+        ORDER BY w.name,
+                 (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = sc.id AND q.digital IS NOT TRUE)) DESC,
+                 (sc.type_line NOT ILIKE '%Token%') DESC, sc.id
+    """), {"names": sorted(names)}).fetchall()
+    found = {row.name: row.id for row in rows}
+    return found | {name: _resolve_card_id(session, name) for name in names - found.keys()}

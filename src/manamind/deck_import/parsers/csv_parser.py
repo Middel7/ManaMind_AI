@@ -7,85 +7,90 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 
 from ..models import (
     CanonicalDeckImport,
     CanonicalEntry,
     ImportSource,
-    ImportStatistics,
     Zone,
 )
-from .base import MAX_ENTRIES, MAX_LINES, BaseParser
+from .base import BaseParser, DeckBuilder, clean_condition, clean_language, clean_line
 
-# ── Alias de colonnes ─────────────────────────────────────────────────────────
+# ── Colonnes reconnues ────────────────────────────────────────────────────────
 
-_ALIAS_QTY = {"quantity", "qty", "count", "amount", "copies"}
-_ALIAS_NAME = {"name", "card name", "card", "product name"}
-_ALIAS_SET = {"set", "set code", "edition", "expansion"}
-_ALIAS_NUM = {"collector number", "card number", "number", "cn", "collector_number"}
-_ALIAS_LANG = {"language", "lang"}
-_ALIAS_COND = {"condition", "card condition", "quality"}
-_ALIAS_FOIL = {"foil", "is foil", "finish", "printing", "etched"}
-_ALIAS_ZONE = {"board", "zone", "section", "deck section"}
-_ALIAS_SCRYFALL = {"scryfall id", "scryfall_id"}
-_ALIAS_ORACLE = {"oracle id", "oracle_id"}
-_ALIAS_CM = {"cardmarket id", "cardmarket_id", "product id", "uuid"}
-
-# Mapping alias → champ canonique
-_COLUMN_MAP: list[tuple[set[str], str]] = [
-    (_ALIAS_QTY, "quantity"),
-    (_ALIAS_NAME, "name"),
-    (_ALIAS_SET, "set_code"),
-    (_ALIAS_NUM, "collector_number"),
-    (_ALIAS_LANG, "language"),
-    (_ALIAS_COND, "condition"),
-    (_ALIAS_FOIL, "foil"),
-    (_ALIAS_ZONE, "zone"),
-    (_ALIAS_SCRYFALL, "scryfall_id"),
-    (_ALIAS_ORACLE, "oracle_id"),
-    (_ALIAS_CM, "cardmarket_id"),
-]
-
-# Zones connues dans les CSV
-_ZONE_MAP: dict[str, Zone] = {
-    "commander": Zone.COMMANDER,
-    "mainboard": Zone.MAINBOARD,
-    "main": Zone.MAINBOARD,
-    "sideboard": Zone.SIDEBOARD,
-    "side": Zone.SIDEBOARD,
-    "maybeboard": Zone.MAYBEBOARD,
-    "maybe": Zone.MAYBEBOARD,
-    "companion": Zone.COMPANION,
-    "token": Zone.TOKEN,
+# Noms de colonnes en minuscules, sans accents, tirets et soulignés rendus en
+# espaces. Selon le site, « Edition » porte un code ou un nom : elle ne sert que
+# si aucune autre colonne ne se dit code.
+_COLUMNS: dict[str, tuple[str, ...]] = {
+    "quantity": ("quantity", "qty", "count", "amount", "copies",
+                 "quantite", "qte", "nombre", "nb", "exemplaires", "nombre d'exemplaires"),
+    "name": ("name", "card name", "card", "product name",
+             "nom", "nom de la carte", "carte"),
+    "set_code": ("set code", "edition code", "expansion code",
+                 "code edition", "code de l'edition", "code extension", "code de l'extension"),
+    "set": ("set", "edition", "expansion", "extension"),
+    "set_name": ("set name", "edition name", "nom de l'edition", "nom de l'extension"),
+    "collector_number": ("collector number", "collector's number", "card number", "number", "cn",
+                         "numero", "numero de collection", "n°", "no"),
+    "language": ("language", "lang", "langue"),
+    "condition": ("condition", "card condition", "quality", "etat", "qualite"),
+    "foil": ("foil", "is foil", "finish", "printing", "etched", "finition", "brillante"),
+    "zone": ("board", "zone", "section", "deck section"),
+    "scryfall_id": ("scryfall id", "id scryfall"),
+    "oracle_id": ("oracle id", "scryfall oracle id", "id oracle"),
+    "cardmarket_id": ("cardmarket id", "id cardmarket"),
 }
+_COLUMN_OF = {alias: field for field, aliases in _COLUMNS.items() for alias in aliases}
+
+# Une première ligne « sep=, » annonce le séparateur au tableur ; les titres suivent.
+_RE_SEPARATOR_HINT = re.compile(r'"?sep=.?"?[;,\t]*\s*$', re.IGNORECASE)
+
+_FOIL = {"true", "yes", "1", "foil", "oui", "vrai", "brillante", "premium"}
+_NONFOIL = {"false", "no", "0", "nonfoil", "non-foil", "normal", "non", "faux", "normale"}
+_ETCHED = {"etched", "foil etched", "gravee"}
 
 
-def _map_header(header: str) -> str | None:
-    key = header.strip().lower()
-    for aliases, field_name in _COLUMN_MAP:
-        if key in aliases:
-            return field_name
-    return None
+def map_header(header: str) -> str | None:
+    """Le champ que désigne un titre de colonne, ou None."""
+    key = BaseParser.normalize_name(clean_line(header)).strip(" \"'").lower().replace("’", "'")
+    return _COLUMN_OF.get(re.sub(r"[\s_\-]+", " ", key))
 
 
-def _detect_separator(sample: str) -> str:
-    counts = {
-        "\t": sample.count("\t"),
-        ";": sample.count(";"),
-        ",": sample.count(","),
-    }
-    return max(counts, key=lambda k: counts[k])
+def looks_like_csv(fields: set[str]) -> bool:
+    """Deux colonnes comprises, ou celle du nom seule : aucune carte ne s'appelle « Nom »."""
+    return len(fields) >= 2 or "name" in fields
 
 
-def _parse_finish(val: str) -> str | None:
-    v = val.strip().lower()
-    if v in {"true", "yes", "1", "foil"}:
-        return "foil"
-    if v in {"etched"}:
+def detect_separator(header: str) -> str:
+    """Le séparateur du fichier, lu dans la ligne de titres.
+
+    Les lignes suivantes trompent : « Krenko, Mob Boss » porte une virgule.
+    """
+    return max("\t;,", key=header.count)
+
+
+def read_header(raw: str) -> tuple[list[str], str]:
+    """Les titres de colonnes, sans leurs guillemets, et le séparateur."""
+    first = next((line for line in raw.splitlines()
+                  if line.strip() and not _RE_SEPARATOR_HINT.match(line)), "")[:10_000]
+    sep = detect_separator(first)
+    return next(csv.reader([first], delimiter=sep), []), sep
+
+
+def parse_quantity(value: str) -> int:
+    """Une case vide vaut un exemplaire ; « 0 » dit au contraire qu'il n'y en a pas."""
+    found = re.match(r"\s*(-?\d{1,9})", value)
+    return int(found.group(1)) if found else 1
+
+
+def parse_finish(value: str) -> str | None:
+    key = BaseParser.normalize_name(value).lower()
+    if key in _ETCHED:
         return "etched"
-    if v in {"false", "no", "0", "nonfoil", "non-foil"}:
-        return "nonfoil"
-    return None
+    if key in _FOIL:
+        return "foil"
+    return "nonfoil" if key in _NONFOIL else None
 
 
 class CsvParser(BaseParser):
@@ -96,129 +101,82 @@ class CsvParser(BaseParser):
     def can_parse(self, raw: str | bytes) -> int:
         if isinstance(raw, bytes):
             raw = self.decode_bytes(raw)
-        sample = "\n".join(raw.splitlines()[:3])
-        sep = _detect_separator(sample)
-        parts = sample.split("\n")[0].split(sep) if sample else []
-        if len(parts) < 2:
+        headers, _ = read_header(raw)
+        if len(headers) < 2:
             return 0
-        mapped = sum(1 for p in parts if _map_header(p) is not None)
-        if mapped >= 2:
+        mapped = {map_header(h) for h in headers} - {None}
+        if looks_like_csv(mapped):
             return 90
-        if mapped == 1:
-            return 40
-        return 0
+        return 40 if mapped else 0
 
     def parse(self, raw: str | bytes) -> CanonicalDeckImport:
         if isinstance(raw, bytes):
             raw = self.decode_bytes(raw)
 
-        result = CanonicalDeckImport(
-            source=ImportSource.CSV,
-            source_format="CSV",
-        )
-        stats = ImportStatistics()
+        result = CanonicalDeckImport(source=ImportSource.CSV)
+        lines = self.split_lines(raw.strip("\n\r "), result.statistics)
+        builder = DeckBuilder(result)
 
-        lines = raw.splitlines()
-        if len(lines) > MAX_LINES:
-            result.errors.append(f"Too many lines: {len(lines)} (max {MAX_LINES})")
-            lines = lines[:MAX_LINES]
+        headers, sep = read_header(raw)
+        result.source_format = {",": "CSV", ";": "CSV (semicolon)", "\t": "TSV"}[sep]
 
-        stats.lines_received = len(lines)
+        field_index: dict[str, int] = {}
+        unread: list[str] = []
+        for index, header in enumerate(headers):
+            field = map_header(header)
+            if field is None:
+                if header.strip():
+                    unread.append(header.strip())
+            else:
+                field_index.setdefault(field, index)
+        field_index.setdefault("set_code", field_index.get("set", field_index.get("set_name", -1)))
 
-        if not lines:
-            result.errors.append("Empty file")
+        if "name" not in field_index:
+            result.errors.append(
+                "Aucune colonne de nom de carte dans ce fichier. Nommez-la « Nom » ou « Name », "
+                f"puis redéposez-le. Colonnes lues : {', '.join(h.strip() for h in headers)[:200]}.")
             return result
-
-        sample = "\n".join(lines[:5])
-        sep = _detect_separator(sample)
-        result.source_format = {"," : "CSV", ";" : "CSV (semicolon)", "\t": "TSV"}.get(sep, "CSV")
+        if "quantity" not in field_index:
+            result.warnings.append(
+                "Aucune colonne de quantité reconnue : chaque ligne compte pour un exemplaire."
+                + (f" Colonnes laissées de côté : {', '.join(unread)}." if unread else ""))
 
         reader = csv.reader(io.StringIO("\n".join(lines)), delimiter=sep)
+        try:
+            if _RE_SEPARATOR_HINT.match(lines[0]):
+                next(reader, None)
+            next(reader, None)
+            for row in reader:
+                self._add_row(builder, row, reader.line_num, field_index, sep)
+        except csv.Error:
+            builder.skip(f"Fichier illisible à partir de la ligne {reader.line_num + 1} : "
+                         "un guillemet n’y est sans doute pas refermé.")
 
-        headers_raw: list[str] = []
-        field_index: dict[str, int] = {}
-        detected_zones: set[str] = set()
-        unrecognized_headers: list[str] = []
+        return builder.close()
 
-        for rownum, row in enumerate(reader, 1):
-            if rownum == 1:
-                headers_raw = row
-                for i, h in enumerate(headers_raw):
-                    mapped = _map_header(h)
-                    if mapped and mapped not in field_index:
-                        field_index[mapped] = i
-                    elif not mapped and h.strip():
-                        unrecognized_headers.append(h.strip())
+    def _add_row(self, builder: DeckBuilder, row: list[str], line_number: int,
+                 field_index: dict[str, int], sep: str) -> None:
+        def get(field: str) -> str:
+            index = field_index.get(field, -1)
+            return clean_line(row[index]).strip() if 0 <= index < len(row) else ""
 
-                if "name" not in field_index:
-                    result.errors.append(
-                        "No 'name' column found. Unrecognized headers: "
-                        + ", ".join(unrecognized_headers)
-                    )
-                    return result
-
-                if unrecognized_headers:
-                    result.warnings.append(
-                        "Unrecognized columns (ignored): " + ", ".join(unrecognized_headers)
-                    )
-                continue
-
-            if len(result.entries) >= MAX_ENTRIES:
-                result.errors.append("Too many entries, truncating")
-                break
-
-            def get(field: str, default: str = "", _row: list = row) -> str:
-                idx = field_index.get(field)
-                return _row[idx].strip() if idx is not None and idx < len(_row) else default
-
-            name = get("name")
-            if not name:
-                continue
-
-            try:
-                qty = int(get("quantity", "1") or "1")
-            except ValueError:
-                qty = 1
-
-            # Zone
-            zone_raw = get("zone").lower()
-            zone = _ZONE_MAP.get(zone_raw, Zone.MAINBOARD)
-
-            # Foil/finish
-            finish = _parse_finish(get("foil")) if "foil" in field_index else None
-
-            detected_zones.add(zone.value)
-
-            entry = CanonicalEntry(
-                line_number=rownum,
-                raw_line=sep.join(row),
-                quantity=qty,
-                raw_name=name,
-                canonical_name=name,
-                set_code=get("set_code").upper() or None,
-                collector_number=get("collector_number") or None,
-                language=get("language") or None,
-                condition=get("condition") or None,
-                finish=finish,
-                zone=zone,
-                scryfall_id=get("scryfall_id") or None,
-                oracle_id=get("oracle_id") or None,
-            )
-
-            cm_id = get("cardmarket_id")
-            if cm_id:
-                try:
-                    entry.cardmarket_product_id = int(cm_id)
-                except ValueError:
-                    pass
-
-            result.entries.append(entry)
-            stats.cards_detected += 1
-            stats.copies_detected += qty
-
-        if Zone.COMMANDER.value in detected_zones:
-            result.format = "commander"
-
-        result.detected_zones = sorted(detected_zones)
-        result.statistics = stats
-        return result
+        if not any(cell.strip() for cell in row):
+            return
+        name = get("name")
+        cardmarket_id = get("cardmarket_id")
+        builder.add(CanonicalEntry(
+            line_number=line_number,
+            raw_line=sep.join(row),
+            quantity=parse_quantity(get("quantity")),
+            raw_name=name,
+            canonical_name=name,
+            set_code=get("set_code").upper() or None,
+            collector_number=get("collector_number") or None,
+            language=clean_language(get("language")),
+            condition=clean_condition(get("condition")),
+            finish=parse_finish(get("foil")),
+            zone=self.detect_zone_header(get("zone")) or Zone.MAINBOARD,
+            scryfall_id=get("scryfall_id").lower() or None,
+            oracle_id=get("oracle_id").lower() or None,
+            cardmarket_product_id=int(cardmarket_id) if cardmarket_id.isdecimal() else None,
+        ))

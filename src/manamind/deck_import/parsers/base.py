@@ -6,7 +6,7 @@ import re
 import unicodedata
 from abc import ABC, abstractmethod
 
-from ..models import CanonicalDeckImport, Zone
+from ..models import CanonicalDeckImport, CanonicalEntry, Zone
 
 # ── Constantes globales ──────────────────────────────────────────────────────
 
@@ -14,70 +14,78 @@ MAX_FILE_BYTES = 5 * 1024 * 1024   # 5 Mo
 MAX_LINES = 5_000
 MAX_QUANTITY = 1_000
 MAX_ENTRIES = 2_000
+MAX_NAME = 255                     # la longueur que le catalogue donne à un nom
 
-# Marqueurs de commandant reconnus
-_CMDR_MARKERS = frozenset({
-    "*cmdr*", "cmdr", "*commander*", "commander", "*commandant*", "commandant",
-    "*cmpn*", "cmpn", "*companion*", "companion", "*partner*", "partner",
-    "*background*", "background",
-})
+# ── Titres de section ────────────────────────────────────────────────────────
 
-# Marqueurs companion distincts
-_COMPANION_MARKERS = frozenset({"*cmpn*", "cmpn", "*companion*", "companion"})
-
-# Regex de lignes zone-header
-_ZONE_HEADERS: list[tuple[re.Pattern, Zone]] = [
-    (re.compile(
-        r"^(?:/{2}\s*|#\s*|\[\s*)?(?:commander|commanders?|command\s+zone|commandant)\s*:?\s*\]?\s*$",
-        re.IGNORECASE
-    ), Zone.COMMANDER),
-    (re.compile(
-        r"^(?:/{2}\s*|#\s*|\[\s*)?(?:deck|main(?:board)?|main\s*deck|maindeck)\s*:?\s*\]?\s*$",
-        re.IGNORECASE
-    ), Zone.MAINBOARD),
-    (re.compile(
-        r"^(?:/{2}\s*|#\s*|\[\s*)?(?:sideboard|side\s*board|side|sb|r[eé]serve)\s*:?\s*\]?\s*$",
-        re.IGNORECASE
-    ), Zone.SIDEBOARD),
-    (re.compile(
-        r"^(?:/{2}\s*|#\s*|\[\s*)?(?:maybeboard|maybe|considering|ideas)\s*:?\s*\]?\s*$",
-        re.IGNORECASE
-    ), Zone.MAYBEBOARD),
-    (re.compile(
-        r"^(?:/{2}\s*|#\s*|\[\s*)?(?:companion)\s*:?\s*\]?\s*$",
-        re.IGNORECASE
-    ), Zone.COMPANION),
-    (re.compile(
-        r"^(?:/{2}\s*|#\s*|\[\s*)?(?:tokens?|emblems?|attractions?|stickers?|lessons?)\s*:?\s*\]?\s*$",
-        re.IGNORECASE
-    ), Zone.TOKEN),
+_SECTIONS: list[tuple[Zone, str]] = [
+    (Zone.COMMANDER, r"commanders?|command\s+zone|commandants?|zone\s+de\s+commandement"),
+    # « Nom » : le titre d'une colonne de tableur, collée seule.
+    (Zone.MAINBOARD, r"deck|main(?:\s*(?:board|deck))?|deck\s+principal|cartes?|cards?|nom|name"),
+    (Zone.SIDEBOARD, r"side(?:\s*board)?|sb|r[eé]serve"),
+    (Zone.MAYBEBOARD, r"maybe(?:\s*board)?|considering|ideas|peut-?[eê]tre|[aà]\s+envisager|id[eé]es"),
+    (Zone.COMPANION, r"companion|compagnon"),
+    (Zone.TOKEN, r"tokens?|emblems?|attractions?|stickers?|lessons?|jetons?|embl[eè]mes?"),
+    # Un rangement par type de carte ouvre le deck principal : ignoré, il
+    # laissait toute la suite dans la section précédente, souvent celle du
+    # commandant.
+    (Zone.MAINBOARD,
+     r"cr[eé]atures?|[eé]ph[eé]m[eè]res?|rituels?|artefacts?|enchantements?|planeswalkers?|batailles?|sorts?"
+     r"|terrains?(?:\s+(?:de\s+base|non[\s-]base))?"
+     r"|instants?|sorcer(?:y|ies)|artifacts?|enchantments?|battles?|spells?|(?:(?:non)?basic\s+)?lands?"),
 ]
 
-# Regex principale de ligne carte (texte générique)
-# Captures: qty_pre, name_raw, set_code, col_num, qty_suf, cmdr_marker
+
+def _header(words: str) -> re.Pattern:
+    """Un titre de section : « Commandant », « // Créatures (28) », « [Réserve] : »…
+
+    Le compte se place avant ou après. Aucune carte du catalogue ne porte un de
+    ces mots pour nom entier.
+    """
+    count = r"\s*[:(\-–]?\s*\d{1,4}(?:\s*(?:cartes?|cards?))?\s*\)?"
+    return re.compile(
+        rf"^[\s/#*=_\-–—\[•]*(?:\d{{1,4}}\s+(?:{words})|(?:{words})(?:{count})?)[\s*=_\-–—\]:]*$",
+        re.IGNORECASE,
+    )
+
+
+_ZONE_HEADERS: list[tuple[re.Pattern, Zone]] = [(_header(words), zone) for zone, words in _SECTIONS]
+
+# ── Lignes de carte ──────────────────────────────────────────────────────────
+
 _RE_CARD = re.compile(
     r"""
     ^\s*
-    # quantité optionnelle avant le nom
-    (?:(?P<qty_pre>\d{1,4})[xX]?\s+)?
-    # nom de la carte (capture greedy jusqu'à la fin ou début d'annotation)
-    (?P<name>[^\[\]()\r\n]+?)
-    # édition optionnelle entre () ou []
-    (?:
-        \s*[\(\[]\s*(?P<set>[A-Za-z0-9]{2,8})\s*[:\-]?\s*(?P<num1>[A-Za-z0-9★\-]+)?\s*[\)\]]
-        |
-        \s*[\(\[]\s*(?P<set2>[A-Za-z0-9]{2,8})\s*[\)\]]
+    (?:[-–•·*]\s+)?                                   # puce d'une liste
+    (?:                                               # quantité : 4, 4x, 4 x, 4×, x4, 4*
+        (?P<qty>\d{1,4})(?:[xX×]\s*|\s+(?:[xX×]\s+)?)
+      | [xX×]\s?(?P<qty_x>\d{1,4})\s+
+      | (?P<qty_star>\d{1,4})\*\s*
     )?
-    # numéro de collection hors parenthèses : chiffre/★ en tête, ou format alphanum-digits (ex: AFR-6, M21-22)
-    (?:\s+(?P<num2>[\d★][A-Za-z0-9★\-]*|[A-Za-z][A-Za-z0-9]{1,4}-\d+[a-z]?))?
-    # marqueurs commander/companion
-    (?:\s+(?P<marker>\*?(?:CMDR|COMMANDER|COMMANDANT|CMPN|COMPANION|PARTNER|BACKGROUND)\*?))?
-    # quantité après le nom (format "Sol Ring x4" ou "Sol Ring (4)")
-    (?:\s+[xX](?P<qty_suf>\d{1,4}))?
+    (?P<name>[^\[\]()\r\n]+?)
+    # Édition entre () ou [], puis son numéro, dedans ou derrière. Sans édition,
+    # un nombre final appartient au nom : « Pip-Boy 3000 ».
+    (?:
+        \s*[(\[]\s*(?P<set>[A-Za-z0-9]{2,8})\s*[:\-]?\s*(?P<num_in>[^\s()\[\]]+)?\s*[)\]]
+        (?:\s+(?![xX×]\d+\s*$)(?P<num_out>\S{0,8}[\d★]\S{0,8}))?
+    )?
+    # Marqueur de commandant : en toutes lettres il lui faut ses astérisques,
+    # sans quoi « Siege-Gang Commander » perdrait la fin de son nom.
+    (?:\s+(?P<marker>\*(?:CMDR|COMMANDER|COMMANDANT|CMPN|COMPANION|COMPAGNON|PARTNER|BACKGROUND)\*|CMDR|CMPN))?
+    # quantité derrière le nom : « Forêt x10 », ou colonne d'un tableur
+    (?:(?:\s+[xX×]\s?|\t\s*)(?P<qty_after>\d{1,4}))?
     \s*$
     """,
     re.VERBOSE | re.IGNORECASE,
 )
+
+# « Forêt (10) » : aucune édition n'a un code fait de seuls chiffres.
+_RE_QTY_PAREN = re.compile(r"^(?P<name>[^\[\]()\r\n]*[^\[\]()\r\n\s])\s*\(\s*(?P<qty>\d{1,4})\s*\)$")
+_RE_STARTS_WITH_QTY = re.compile(r"^(?:[-–•·*]\s+)?(?:\d{1,4}\s*[xX×*]?\s|[xX×]\s?\d)")
+
+# Un numéro de collection porte un chiffre, mais pas toujours en tête : The List
+# écrit « C18-222 », les decks de championnat « bh4 », certaines variantes « 82† ».
+_RE_COLLECTOR = re.compile(r"^\S{0,8}[\d★]\S{0,8}$")
 
 # SB: préfixe (MTGO / XMage)
 _RE_SB_PREFIX = re.compile(r"^SB:\s+", re.IGNORECASE)
@@ -89,13 +97,141 @@ _RE_TYPE_ANNOTATION = re.compile(
     r"|Commander(?:\{[^}]*\})?|Commandant(?:\{[^}]*\})?)\s*\]\s*$",
     re.IGNORECASE,
 )
+# Archidekt range chaque carte derrière son édition : « (cmm) 396 [Ramp] », et
+# y ajoute ses étiquettes : « ^Have,#37d67a^ ».
+_RE_CATEGORY = re.compile(r"(?<=[\w★)])\s+\[(?P<category>[^\[\]]+)\]\s*$")
+_RE_LABEL = re.compile(r"\s*\^[^^]*\^\s*$")
 
 # Annotations pipe-séparées en fin de ligne : |Commander|top|, |foil|, |top|", etc.
 _RE_PIPE_ANNOTATION = re.compile(r'\s*\|[A-Za-z][^\r\n]*$')
 
+_RE_COMMANDER_WORD = re.compile(r"\b(?:commander|commandant|cmdr)\b", re.IGNORECASE)
+
 # Foil annotation *F* ou [FOIL] etc.
 _RE_FOIL = re.compile(r"\*[Ff]\*|\[foil\]", re.IGNORECASE)
 _RE_ETCHED = re.compile(r"\*[Ee]\*|\[etched\]", re.IGNORECASE)
+
+_SPACES = re.compile("[\u00a0\u202f\u2007\u2009]")
+_BLANKS = re.compile(r"[ \t]{2,}")
+# Caractères sans dessin, et ceux de contrôle que la base de données refuse.
+_INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def clean_line(line: str) -> str:
+    """La ligne telle qu'on la lit à l'écran.
+
+    Un fichier passé par macOS écrit « é » en deux caractères, et le français
+    imprimé porte des espaces insécables : aucun nom de carte ne se retrouve
+    sous ces formes. Une suite de blancs n'en vaut qu'un : dix mille espaces
+    arrêtaient l'analyse sept secondes, et le site entier avec elle.
+    """
+    line = _INVISIBLE.sub("", _SPACES.sub(" ", unicodedata.normalize("NFC", line)))
+    return _BLANKS.sub(lambda run: "\t" if "\t" in run.group() else " ", line)
+
+
+def opening(text: str) -> str:
+    """Le début du texte, en lignes courtes : assez pour en reconnaître le format.
+
+    Les signatures se cherchaient dans tout le fichier, une fois par format.
+    """
+    return "\n".join(line[:2_000] for line in text.splitlines()[:MAX_LINES])
+
+
+# ── Langue et état ───────────────────────────────────────────────────────────
+
+_LANGUAGES = {
+    "en": ("english", "anglais"), "fr": ("french", "francais"),
+    "de": ("german", "deutsch", "allemand"), "es": ("spanish", "espanol", "espagnol", "sp"),
+    "it": ("italian", "italiano", "italien"), "pt": ("portuguese", "portugais"),
+    "ja": ("japanese", "japonais", "jp"), "ko": ("korean", "coreen", "kr"),
+    "ru": ("russian", "russe"), "ph": ("phyrexian", "phyrexien"),
+    "zhs": ("zh", "zh-cn", "zh-hans", "cs", "chinese", "chinois", "chinese (s)", "s-chinese",
+            "chinese simplified", "simplified chinese", "chinois simplifie"),
+    "zht": ("zh-tw", "zh-hant", "ct", "chinese (t)", "t-chinese",
+            "chinese traditional", "traditional chinese", "chinois traditionnel"),
+}
+_LANGUAGE_CODES = {alias: code for code, aliases in _LANGUAGES.items() for alias in (code, *aliases)}
+
+
+def clean_language(value: str | None) -> str | None:
+    """Le code de langue du catalogue : « French », « Français » et « fr_FR » → « fr »."""
+    key = BaseParser.normalize_name(value or "").lower().replace("_", "-")
+    if not key:
+        return None
+    return _LANGUAGE_CODES.get(key) or _LANGUAGE_CODES.get(re.split(r"[- (]", key)[0], key[:8])
+
+
+def clean_condition(value: str | None) -> str | None:
+    """L'état tel qu'écrit, sauf Near Mint et Mint, que toutes les échelles notent NM.
+
+    Les autres degrés ne se recouvrent pas d'une échelle à l'autre : les
+    traduire changerait l'état d'un exemplaire que personne n'a regardé.
+    """
+    text = (value or "").strip()
+    key = re.sub(r"[\s_\-]+", " ", text).lower()
+    return "NM" if key in {"near mint", "nearmint", "mint", "nm"} else text[:40] or None
+
+
+# ── Assemblage ───────────────────────────────────────────────────────────────
+
+def _spaced(number: int) -> str:
+    return f"{number:,}".replace(",", "\u202f")      # « 2 000 », comme partout à l'écran
+
+
+class DeckBuilder:
+    """Assemble la liste d'un parseur : bornes, comptes et zones au même endroit.
+
+    Chaque format appliquait les siennes, et une ligne perdue n'était comptée
+    nulle part.
+    """
+
+    def __init__(self, deck: CanonicalDeckImport) -> None:
+        self.deck = deck
+        self.zones: set[str] = set()
+
+    def add(self, entry: CanonicalEntry) -> bool:
+        """Ajoute une ligne. False si elle est écartée ou au-delà de la limite."""
+        stats = self.deck.statistics
+        if not entry.raw_name or len(entry.raw_name) > MAX_NAME:
+            self.skip(f"Ligne {entry.line_number} écartée : pas de nom de carte.")
+            return False
+        if entry.quantity < 1:
+            self.skip(f"Ligne {entry.line_number} écartée : aucun exemplaire ({entry.raw_name}).")
+            return False
+        if len(self.deck.entries) >= MAX_ENTRIES:
+            stats.lines_truncated += 1
+            return False
+        if entry.quantity > MAX_QUANTITY:
+            entry.quantity = MAX_QUANTITY
+            entry.warnings.append(f"Quantité ramenée à {_spaced(MAX_QUANTITY)}, le maximum par ligne.")
+        self.deck.entries.append(entry)
+        self.zones.add(entry.zone.value)
+        stats.cards_detected += 1
+        stats.copies_detected += entry.quantity
+        return True
+
+    def skip(self, message: str) -> None:
+        """Compte une ligne qui portait quelque chose, mais pas une carte."""
+        self.deck.unread.append(message)
+        self.deck.statistics.ignored_entries += 1
+
+    def skip_line(self, number: int, line: str) -> None:
+        self.skip(f"Ligne {number} non lue : « {line[:80]} »")
+
+    def close(self) -> CanonicalDeckImport:
+        """Termine la liste : zones, format, et ce que la limite a laissé dehors."""
+        lost = self.deck.statistics.lines_truncated
+        if lost:
+            self.deck.errors.append(
+                f"Liste trop longue : seules les {_spaced(MAX_ENTRIES)} premières lignes sont lues "
+                f"({_spaced(lost)} de trop). Importez la suite dans une seconde liste.")
+        elif not self.deck.entries and not self.deck.errors:
+            self.deck.errors.append(
+                "Aucune carte dans cette liste. Écrivez une carte par ligne : « 1 Anneau solaire ».")
+        if Zone.COMMANDER.value in self.zones:
+            self.deck.format = self.deck.format or "commander"
+        self.deck.detected_zones = sorted(self.zones)
+        return self.deck
 
 
 class BaseParser(ABC):
@@ -127,14 +263,24 @@ class BaseParser(ABC):
     def decode_bytes(raw: bytes) -> str:
         if raw.startswith(b"\xef\xbb\xbf"):
             return raw[3:].decode("utf-8", errors="replace")
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):      # « Texte Unicode » d'Excel
+            return raw.decode("utf-16", errors="replace")
         try:
             return raw.decode("utf-8")
         except UnicodeDecodeError:
             return raw.decode("cp1252", errors="replace")
 
     @staticmethod
+    def split_lines(raw: str, stats) -> list[str]:
+        """Les lignes du fichier, bornées ; celles qui dépassent sont comptées."""
+        lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        stats.lines_received = len(lines)
+        stats.lines_truncated += sum(1 for line in lines[MAX_LINES:] if line.strip())
+        return lines[:MAX_LINES]
+
+    @staticmethod
     def detect_zone_header(line: str) -> Zone | None:
-        stripped = line.strip()
+        stripped = clean_line(line).strip()
         for pattern, zone in _ZONE_HEADERS:
             if pattern.match(stripped):
                 return zone
@@ -151,6 +297,7 @@ class BaseParser(ABC):
         Retourne un dict avec les champs extraits, ou None si la ligne n'est pas une carte.
         """
         original = line
+        line = clean_line(line)
         # SB: préfixe
         is_sb = bool(_RE_SB_PREFIX.match(line))
         if is_sb:
@@ -165,62 +312,53 @@ class BaseParser(ABC):
             finish = "foil"
         line = _RE_FOIL.sub("", _RE_ETCHED.sub("", line)).strip()
 
-        # Supprime les annotations de type MTG en fin de ligne : [Sorcery], [Creature], [Commander{top}], etc.
-        # Extrait le marqueur commander si présent avant suppression
-        type_match = _RE_TYPE_ANNOTATION.search(line)
-        type_is_cmdr = bool(type_match and re.search(
-            r"\bcommander\b|\bcommandant\b", type_match.group(), re.IGNORECASE
-        ))
-        line = _RE_TYPE_ANNOTATION.sub("", line).strip()
-        # Supprime les annotations pipe : |Commander|top|", |foil|, etc.
-        # Extrait le marqueur commander si présent avant suppression
-        pipe_match = _RE_PIPE_ANNOTATION.search(line)
-        pipe_is_cmdr = bool(pipe_match and re.search(
-            r"\b(?:commander|commandant|cmdr)\b", pipe_match.group(), re.IGNORECASE
-        ))
-        line = _RE_PIPE_ANNOTATION.sub("", line).strip()
+        # Annotations de fin de ligne. Le rangement d'Archidekt peut nommer une
+        # zone, et celles entre crochets ou barres désigner le commandant.
+        zone = default_zone
+        line = _RE_LABEL.sub("", line)
+        category = _RE_CATEGORY.search(line)
+        if category and re.search(r"\([A-Za-z0-9]{2,8}\)", line):
+            named = BaseParser.detect_zone_header(re.split(r"[{,]", category.group("category"))[0])
+            zone = named or zone
+            line = line[:category.start()].strip()
+        for pattern in (_RE_TYPE_ANNOTATION, _RE_PIPE_ANNOTATION):
+            annotation = pattern.search(line)
+            if annotation and _RE_COMMANDER_WORD.search(annotation.group()):
+                zone = Zone.COMMANDER
+            line = pattern.sub("", line).strip()
 
-        m = _RE_CARD.match(line.strip())
+        in_parens = _RE_QTY_PAREN.match(line)
+        if in_parens and not _RE_STARTS_WITH_QTY.match(line):
+            line = f"{in_parens.group('qty')} {in_parens.group('name')}"
+
+        m = _RE_CARD.match(line)
         if not m:
             return None
 
-        qty_pre = m.group("qty_pre")
-        qty_suf = m.group("qty_suf")
-        quantity = int(qty_pre or qty_suf or 1)
-        if quantity > MAX_QUANTITY:
-            quantity = MAX_QUANTITY
-
-        raw_name = m.group("name").strip()
-        # Retire les annotations résiduelles en fin de nom (ex: " *CMDR*")
-        raw_name = re.sub(r"\s+\*?\w+\*?\s*$", lambda mm: "" if mm.group().strip().lower().strip("*") in {
-            "cmdr", "commander", "commandant", "cmpn", "companion", "partner", "background", "f", "e"
-        } else mm.group(), raw_name).strip()
-        # Retire les tirets trailing (format "Nom - SET - num")
-        raw_name = raw_name.rstrip(" -").strip()
-
+        written = m.group("qty") or m.group("qty_x") or m.group("qty_star") or m.group("qty_after")
+        # Retire les tirets de queue (format « Nom - SET - num »)
+        raw_name = m.group("name").strip().rstrip(" -").strip()
         if not raw_name:
             return None
 
-        set_code = (m.group("set") or m.group("set2") or "").upper() or None
-        col_num = (m.group("num1") or m.group("num2") or "").strip() or None
-        # Refuse un col_num qui n'est pas plausible (ex: un second mot du nom)
-        # The List numérote « C18-222 » : édition d'origine, tiret, numéro.
-        if col_num and not re.match(
-            r"^(?:[0-9★][A-Za-z0-9★\-]*|[A-Za-z][A-Za-z0-9]{1,4}-\d+[a-z]?)$", col_num
-        ):
+        set_code = (m.group("set") or "").upper() or None
+        col_num = (m.group("num_in") or m.group("num_out") or "").strip() or None
+        if set_code and set_code.isdigit():
+            set_code = col_num = None
+        # Refuse un numéro qui n'est pas plausible (ex. : un second mot du nom)
+        if col_num and not _RE_COLLECTOR.match(col_num):
             col_num = None
 
-        marker_raw = (m.group("marker") or "").lower().strip("*")
-        zone = default_zone
-        if marker_raw in _COMPANION_MARKERS:
+        marker = (m.group("marker") or "").lower().strip("*")
+        if marker in {"cmpn", "companion", "compagnon"}:
             zone = Zone.COMPANION
-        elif marker_raw in _CMDR_MARKERS or pipe_is_cmdr or type_is_cmdr:
+        elif marker:
             zone = Zone.COMMANDER
 
         return {
             "line_number": line_number,
             "raw_line": original.rstrip(),
-            "quantity": quantity,
+            "quantity": int(written) if written else 1,
             "raw_name": raw_name,
             "set_code": set_code,
             "collector_number": col_num,

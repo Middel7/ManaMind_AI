@@ -17,711 +17,1172 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  .dropzone {
+  /* Les trois temps restent en vue d'un bout a l'autre : on sait ainsi qu'a la
+     verification, rien n'est encore enregistre. */
+  .import-steps { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+  .import-steps__item {
+    display: flex; align-items: center; gap: var(--sp-2);
+    font-size: var(--text-sm); color: var(--text-3);
+  }
+  .import-steps__item + .import-steps__item::before {
+    content: ""; width: 16px; height: 1px; background: var(--line-strong);   /* un trait, pas un signe a lire */
+  }
+  .import-steps__item[aria-current] { color: var(--accent); font-weight: 600; }
+  .import-steps__item[data-done] { color: var(--text-2); }
+  .import-steps__num {
+    width: 22px; height: 22px; display: grid; place-items: center;   /* la ronde tient la hauteur du texte */
+    border: 1px solid currentColor; border-radius: var(--r-full);
+    font-size: var(--text-xs);
+  }
+  .import-steps__num svg { width: 12px; height: 12px; }
+
+  /* Fichier et texte se valent : cote a cote, aucun des deux ne passe pour la
+     solution de repli de l'autre. */
+  .import-sources {
+    display: grid; gap: var(--sp-4);
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  }
+  .import-source { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+  .import-drop {
+    flex: 1;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: var(--sp-4);
-    min-height: 260px;
-    padding: var(--sp-10) var(--sp-6);
+    gap: var(--sp-3);
+    min-height: 220px;
+    padding: var(--sp-6);
     text-align: center;
-    border-radius: var(--r-xl);
-    border: 1.5px dashed var(--line-strong);
+    border: 1.5px dashed var(--line-control);
+    border-radius: var(--r-lg);
     background: var(--surface);
     transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
     cursor: pointer;
   }
-  .dropzone:hover { border-color: var(--line-accent); background: var(--accent-wash); }
-  .dropzone.is-over {
-    border-color: var(--accent);
-    background: var(--accent-wash);
-    box-shadow: var(--shadow-accent);
+  .import-drop:hover, .is-over .import-drop { border-color: var(--accent); background: var(--accent-wash); }
+  /* Le champ du navigateur est masque : c'est le cadre qui montre son focus. */
+  .import-file:focus-visible + .import-drop { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .import-drop__mark {
+    width: 52px; height: 52px; display: grid; place-items: center;
+    border: 1px solid var(--line); border-radius: var(--r-full);
+    background: var(--bg-raised); color: var(--accent);
   }
-  .dropzone__mark {
-    width: 56px; height: 56px;
-    display: grid; place-items: center;
-    border-radius: var(--r-full);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-    color: var(--accent);
+  .import-drop__mark svg { width: 24px; height: 24px; }
+  .import-formats { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); }
+
+  .import-error {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3);
+    font-size: var(--text-sm); color: var(--danger);
   }
-  .dropzone__mark svg { width: 24px; height: 24px; }
+  .import-error > svg { width: 18px; height: 18px; flex: none; }
+  .import-error > span { flex: 1; min-width: 0; }
 
-  .formats { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; }
-
-  .dest-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-                 gap: var(--sp-3); }
-  .dest-card {
-    display: flex; align-items: flex-start; gap: var(--sp-3);
-    padding: var(--sp-4);
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
+  /* Un choix exclusif : une destination, ou la carte que designe une ligne. */
+  .import-dest { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .import-dest legend { padding: 0; margin-bottom: var(--sp-3); }
+  .import-choices {
+    display: grid; gap: var(--sp-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  }
+  .import-choice {
+    display: flex; align-items: center; gap: var(--sp-3);
+    min-height: var(--tap);
+    padding: var(--sp-3) var(--sp-4);
+    border: 1px solid var(--line-control); border-radius: var(--r-md);
     background: var(--surface);
     text-align: left;
-    transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+    cursor: pointer;
   }
-  .dest-card:hover { border-color: var(--line-accent); background: var(--surface-2); }
-  .dest-card[aria-pressed="true"] {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  .import-choice:hover { background: var(--surface-2); }
+  .import-choice:is([aria-pressed="true"], :has(:checked)) {
+    border-color: var(--accent); background: var(--accent-wash);
   }
-  .dest-card__mark {
-    flex-shrink: 0;
-    width: 34px; height: 34px;
-    display: grid; place-items: center;
-    border-radius: var(--r-full);
-    border: 1px solid var(--line);
-    color: var(--text-2);
-  }
-  .dest-card__mark svg { width: 17px; height: 17px; }
-  .dest-card[aria-pressed="true"] .dest-card__mark { border-color: var(--accent); color: var(--accent); }
+  .import-choice:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .import-choice input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); }
+  .import-choice input:focus-visible { outline: none; }
+  .import-choice > svg { width: 18px; height: 18px; flex: none; color: var(--text-3); }
+  .import-choice:is([aria-pressed="true"], :has(:checked)) > svg { color: var(--accent); }
+  .import-choice__name { display: block; font-size: var(--text-sm); font-weight: 600; }
+  .import-choice__text { display: block; font-size: var(--text-xs); color: var(--text-2); }
 
-  .steps-bar { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
-  .steps-bar__item {
-    display: flex; align-items: center; gap: var(--sp-2);
-    font-size: var(--text-sm); color: var(--text-3);
-  }
-  .steps-bar__item[data-state="current"] { color: var(--accent); font-weight: 600; }
-  .steps-bar__item[data-state="done"] { color: var(--text-2); }
-  .steps-bar__num {
-    width: 22px; height: 22px; display: grid; place-items: center;
-    border-radius: var(--r-full); border: 1px solid currentColor;
-    font-size: var(--text-xs);
-  }
+  /* Les chiffres du bilan sont aussi les filtres : les repeter dans une rangee
+     de pastilles dirait deux fois la meme chose. */
+  .import-tile { text-align: left; }
+  .import-tile:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-2); }
+  .import-tile[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-wash); }
+  .import-tile:disabled { cursor: default; }
+  .import-tile:disabled .stat__value { color: var(--text-3); }
 
-  .entry-table { font-size: var(--text-sm); }
-  .entry-table th {
-    text-align: left; padding: var(--sp-2) var(--sp-3);
-    font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em;
-    color: var(--text-3); font-weight: 600;
-    border-bottom: 1px solid var(--line);
-    position: sticky; top: 0; background: var(--bg-raised);
+  /* Les lignes a gauche, la decision a droite : sur une longue liste, ce qui va
+     etre ecrit et son bouton restent en vue. */
+  .import-columns {
+    display: grid; gap: var(--sp-5);
+    grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr);
   }
-  .entry-table td { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); }
-  .entry-table tr:hover td { background: var(--surface); }
-  .table-scroll { max-height: 460px; overflow-y: auto; }
+  /* Trois lignes n'ont pas a s'etirer sur toute la hauteur de la decision. */
+  .import-columns > .panel { align-self: start; }
+  .import-side { display: flex; flex-direction: column; gap: var(--sp-5); min-width: 0; }
+  .import-recap { position: sticky; top: var(--sp-5); }
+  .import-recap .spinner { border-color: currentColor; border-top-color: transparent; }
 
-  /* Cinq colonnes dont quatre a largeur imposee : sur telephone, il ne restait
-     rien pour le nom de la carte, qui se cassait lettre par lettre. Le tableau
-     garde ses colonnes et c'est le bloc qui defile lateralement — un cadre
-     visible, jamais la page. Les quantites et les etats restent tous la :
-     c'est la seule relecture avant d'ecrire dans la collection. */
-  @media (max-width: 720px) {
-    .table-scroll {
-      overflow: auto;
-      overscroll-behavior: contain;
-      -webkit-overflow-scrolling: touch;
-      border: 1px solid var(--line);
-      border-radius: var(--r-md);
-    }
-    .entry-table { min-width: 560px; }
-    /* L'entete colle en haut ne doit pas trainer la bordure du cadre avec lui. */
-    .entry-table th { top: -1px; }
+  .import-line { flex-wrap: wrap; align-items: flex-start; }
+  .import-line[data-dropped] .row__thumb { opacity: 0.5; }
+  .import-line[data-dropped] .row__title { color: var(--text-3); text-decoration: line-through; }
+  .import-line .row__aside { min-height: 34px; }   /* la hauteur du crayon : les lignes sans lui restent alignees */
+  .import-line .row__sub { color: var(--text-2); }
+  .import-line__more { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1 0 100%; }
+
+  .import-commander { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-8); }
+  .import-commander > div { display: flex; align-items: center; gap: var(--sp-3); }
+
+  .import-done .empty__mark { color: var(--ok); border-color: currentColor; }
+  .import-done .cluster { justify-content: center; }   /* la fin est centree, ses boutons aussi */
+  .import-done .fold { width: min(560px, 100%); text-align: left; }
+  /* Un titre recoit le focus au changement d'etape : un point de depart pour
+     Tab, pas un element a encadrer. */
+  .import-page :is(h2, section):focus { outline: none; }
+
+  /* La liste de completion se deroule dans la fenetre : sans cette place, il
+     fallait la faire defiler dans trois lignes de haut. */
+  .import-fix { min-height: 330px; }
+
+  @media (max-width: 1080px) {
+    .import-columns { grid-template-columns: minmax(0, 1fr); }
+    .import-recap { position: static; }
   }
-
-  /* Les lignes .row sont faites pour une liste pleine largeur : posees seules
-     dans un panneau, elles flottaient sans bord pour dire ou elles finissent. */
-  .import-cmdr {
-    border: 1px solid var(--line);
-    border-radius: var(--r-md);
-    overflow: hidden;
+  @media (max-width: 680px) {
+    .import-drop { min-height: 180px; }
+    .import-tile { padding: var(--sp-3) var(--sp-4); }
+    .import-tile .stat__value { font-size: var(--text-xl); }
+    .import-done .btn { flex: 1 1 100%; white-space: normal; }
   }
 </style>
 </head>
 <body>
 
-<div id="page">
-  <div class="steps-bar" id="stepsBar">
-    <span class="steps-bar__item" data-step="1" data-state="current">
-      <span class="steps-bar__num">1</span> Déposer</span>
-    <span class="dim">›</span>
-    <span class="steps-bar__item" data-step="2"><span class="steps-bar__num">2</span> Vérifier</span>
-    <span class="dim">›</span>
-    <span class="steps-bar__item" data-step="3"><span class="steps-bar__num">3</span> Confirmer</span>
-  </div>
+<div id="page" class="import-page">
+  <ol class="import-steps" id="steps">
+    <li class="import-steps__item" aria-current="step"><span class="import-steps__num">1</span>Déposer</li>
+    <li class="import-steps__item"><span class="import-steps__num">2</span>Vérifier</li>
+    <li class="import-steps__item"><span class="import-steps__num">3</span>Confirmer</li>
+  </ol>
 
-  <!-- Étape 1 — dépôt -->
-  <section class="stack-6" id="stepDrop">
-    <div class="stack-2">
-      <h2 class="h3">Que contient votre liste ?</h2>
-      <div class="dest-choice" id="destChoice">
-        <button class="dest-card" data-dest="collection" aria-pressed="true">
-          <span class="dest-card__mark" data-icon="collection"></span>
-          <span class="grow" style="min-width:0">
-            <span class="strong" style="display:block">Des cartes à ajouter à ma collection</span>
-            <span class="dim xs">Elles rejoignent votre inventaire, avec leur édition et
-              leur finition.</span>
+  <section class="stack-6" id="stepDrop" aria-label="Déposer une liste" tabindex="-1">
+    <fieldset class="import-dest">
+      <legend class="h3">Où vont ces cartes&nbsp;?</legend>
+      <div class="import-choices" id="dropDestinations"></div>
+    </fieldset>
+
+    <div class="import-sources">
+      <div class="import-source">
+        <input type="file" class="sr-only import-file" id="file"
+               accept=".txt,.csv,.tsv,.dek,.cod,.dck,.xml,.json"
+               aria-labelledby="fileTitle" aria-describedby="fileHint fileError">
+        <label class="import-drop" for="file">
+          <span class="import-drop__mark" id="fileMark"></span>
+          <span class="h3" id="fileTitle">Choisissez un fichier</span>
+          <span class="muted small" id="fileHint">ou glissez-le ici — 5&nbsp;Mo au plus</span>
+          <span class="import-formats">
+            <span class="badge">ManaBox</span>
+            <span class="badge">Delver Lens</span>
+            <span class="badge">Moxfield</span>
+            <span class="badge">Archidekt</span>
+            <span class="badge">MTG Arena</span>
+            <span class="badge">MTGO</span>
+            <span class="badge">Cockatrice</span>
+            <span class="badge">XMage</span>
+            <span class="badge">Forge</span>
+            <span class="badge">CSV</span>
+            <span class="badge">JSON</span>
           </span>
-        </button>
-        <button class="dest-card" data-dest="deck" aria-pressed="false">
-          <span class="dest-card__mark" data-icon="decks"></span>
-          <span class="grow" style="min-width:0">
-            <span class="strong" style="display:block">Un deck</span>
-            <span class="dim xs">Crée une liste séparée, analysable et comparable à votre
-              collection.</span>
-          </span>
-        </button>
+        </label>
+        <div class="import-error" id="fileError" hidden></div>
       </div>
-    </div>
 
-    <div class="dropzone" id="dropzone" role="button" tabindex="0"
-         aria-label="Déposer un fichier de cartes">
-      <span class="dropzone__mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-             stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 16V4"/><path d="m7 9 5-5 5 5"/>
-          <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-      </span>
-      <div class="stack-2" style="align-items:center">
-        <p class="h3">Déposez votre fichier ici</p>
-        <p class="muted small">ou cliquez pour le choisir — 5 Mo maximum</p>
-      </div>
-      <div class="formats">
-        <span class="badge">ManaBox</span>
-        <span class="badge">Delver Lens</span>
-        <span class="badge">Moxfield</span>
-        <span class="badge">Archidekt</span>
-        <span class="badge">MTG Arena</span>
-        <span class="badge">MTGO</span>
-        <span class="badge">Cockatrice</span>
-        <span class="badge">CSV</span>
-      </div>
-      <input type="file" id="fileInput" class="sr-only"
-             accept=".txt,.csv,.tsv,.dek,.cod,.dck,.xml,.json">
-    </div>
-
-    <div class="panel">
-      <div class="panel__head">
-        <h2 class="h3">Ou collez votre liste</h2>
-        <button class="btn btn--primary btn--sm" id="parseText">Analyser le texte</button>
-      </div>
-      <div class="panel__body">
-        <textarea class="textarea" id="pasteArea" spellcheck="false"
-                  placeholder="1 Sol Ring (LTC) 284&#10;1 Arcane Signet (CLB) 305 *F*&#10;4 Lightning Bolt"></textarea>
-        <p class="xs dim" style="margin-top:8px">
-          Le format est détecté automatiquement. L'édition, le numéro et la mention foil
-          sont conservés lorsqu'ils sont présents.
+      <div class="import-source">
+        <label class="h3" for="paste">Ou collez votre liste</label>
+        <textarea class="textarea grow" id="paste" rows="8" spellcheck="false"
+                  aria-describedby="pasteHint pasteError"
+                  placeholder="1 Anneau solaire (LTC) 284&#10;1 Cachet d’ésotérisme&#10;4 Lightning Bolt *F*"></textarea>
+        <p class="xs dim" id="pasteHint">
+          Une carte par ligne, 2&nbsp;000 lignes au plus. Le format est reconnu tout seul&nbsp;;
+          l’édition, le numéro et la finition sont gardés quand ils sont écrits.
         </p>
+        <div class="import-error" id="pasteError" hidden></div>
+        <button class="btn btn--primary" type="button" id="analyse">Analyser la liste</button>
       </div>
     </div>
 
-    <!-- Ce qui suit le depot : l'import s'arretait jusqu'ici sur une zone vide,
-         sans dire que rien n'est ecrit avant l'ecran de verification. -->
-    <div class="intro">
-      <div class="intro__panel">
-        <div class="intro__head">
-          <span class="intro__mark" data-icon="upload"></span>
-          <div class="stack-2" style="gap:4px">
-            <p class="intro__title">Ce qui se passe ensuite</p>
-            <p class="small muted">Rien n'est enregistré avant votre confirmation.</p>
-          </div>
+    <div id="intro"></div>
+  </section>
+
+  <section class="stack-6" id="stepReview" aria-labelledby="reviewTitle" hidden>
+    <div class="stack" data-freeze>
+      <div class="between">
+        <div>
+          <h2 class="h2" id="reviewTitle" tabindex="-1">Vérifiez votre liste</h2>
+          <p class="muted small" id="reviewSource"></p>
         </div>
-        <div class="walk">
-          <div class="walk__step">
-            <span class="walk__index">1</span>
-            <div class="stack-2" style="gap:2px">
-              <p class="walk__title">Lecture de la liste</p>
-              <p class="walk__text">Chaque ligne est rapprochée d'une carte connue.
-                L'édition, le numéro de collection et la finition sont repris quand ils
-                figurent dans le fichier.</p>
-            </div>
-          </div>
-          <div class="walk__step">
-            <span class="walk__index">2</span>
-            <div class="stack-2" style="gap:2px">
-              <p class="walk__title">Vérification</p>
-              <p class="walk__text">L'écran suivant montre ce qui a été reconnu et ce
-                qui pose problème — nom mal orthographié, édition inconnue. Vous
-                corrigez ou écartez ligne par ligne.</p>
-            </div>
-          </div>
-          <div class="walk__step">
-            <span class="walk__index">3</span>
-            <div class="stack-2" style="gap:2px">
-              <p class="walk__title">Confirmation</p>
-              <p class="walk__text">C'est seulement là que les cartes rejoignent votre
-                collection, ou forment un nouveau deck si c'est ce que vous avez
-                choisi plus haut.</p>
-            </div>
-          </div>
+        <button class="btn" type="button" data-act="back">Modifier la liste</button>
+      </div>
+      <div id="reviewAlerts" class="stack"></div>
+      <div class="stats" id="tiles" role="group" aria-label="Bilan de la liste : chaque nombre filtre les lignes"></div>
+      <div id="commanders"></div>
+    </div>
+
+    <div class="import-columns">
+      <div class="panel" data-freeze>
+        <div class="panel__head">
+          <h3 class="h3" id="linesTitle"></h3>
+          <span class="small dim num" id="linesCount"></span>
+        </div>
+        <ul class="rows" id="lines"></ul>
+        <div class="panel__body" id="more" hidden>
+          <button class="btn btn--block" type="button" data-act="more"></button>
         </div>
       </div>
 
-      <div class="intro__panel intro__panel--soft">
-        <div class="stack-2" style="gap:var(--sp-4)">
-          <p class="h4">Bon à savoir</p>
-          <div class="checks">
-            <span class="checks__item" data-check>
-              <span><b>Importer deux fois ne double pas votre collection</b> si vous
-                confirmez deux fois : les quantités s'additionnent. Vérifiez l'écran
-                récapitulatif avant de valider.</span></span>
-            <span class="checks__item" data-check>
-              <span><b>Les noms sont en anglais.</b> Une liste en français sera en
-                grande partie rejetée à l'étape de vérification.</span></span>
-            <span class="checks__item" data-check>
-              <span><b>Un deck n'entre pas dans la collection.</b> Il forme une liste à
-                part, que l'application compare ensuite à ce que vous
-                possédez.</span></span>
-            <span class="checks__item" data-check>
-              <span><b>Sans édition précisée</b>, la carte est rattachée à une impression
-                par défaut ; vous pourrez la corriger depuis votre collection.</span></span>
+      <div class="import-side">
+        <div class="panel" data-freeze>
+          <div class="panel__body stack">
+            <fieldset class="import-dest">
+              <legend class="h3">Où vont ces cartes&nbsp;?</legend>
+              <div class="import-choices" id="reviewDestinations"></div>
+            </fieldset>
+            <div class="stack" id="settings"></div>
+          </div>
+        </div>
+
+        <div class="panel panel--accent import-recap">
+          <div class="panel__body stack">
+            <h3 class="h3">Ce qui va être ajouté</h3>
+            <div class="checks" id="recap"></div>
+            <div class="import-error" id="confirmError" hidden></div>
+            <button class="btn btn--primary btn--lg btn--block" type="button" id="confirm"
+                    data-act="confirm" aria-describedby="recap confirmError"></button>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Étape 2 — vérification -->
-  <section class="stack-6" id="stepReview" hidden></section>
+  <section id="stepDone" aria-labelledby="doneTitle" hidden></section>
 </div>
 
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({
-    title: 'Importer des cartes', nav: 'import',
-  });
+  const { esc, el, els, icons, fmt } = MM;
+
+  const forDeck = new URLSearchParams(location.search).get('type') === 'deck';
+  const user = await MM.boot(forDeck
+    ? { title: 'Importer un deck', nav: 'decks', sub: 'import' }
+    : { title: 'Importer des cartes', nav: 'collection', sub: 'import' });
   if (!user) return;
 
-  // Destination choisie des l'etape 1 : elle conditionne l'etape 2, qui se
-  // contente ensuite de la rappeler et d'en decliner les reglages.
-  const DEST = {
-    collection: {
-      label: 'Des cartes à ajouter à ma collection',
-      note: 'Elles rejoignent votre inventaire, avec leur édition et leur finition.',
-    },
-    deck: {
-      label: 'Un deck',
-      note: 'Crée une liste séparée, analysable et comparable à votre collection.',
-    },
+  // Ce que chaque choix ecrit, et ce qu'il laisse en l'etat.
+  const DESTINATIONS = [
+    { key: 'collection', icon: 'collection', label: 'Ma collection',
+      text: 'Les exemplaires s’ajoutent à ceux déjà enregistrés. Aucun deck n’est créé.' },
+    { key: 'deck', icon: 'decks', label: 'Un nouveau deck',
+      text: 'Crée un deck, sans toucher à votre collection.' },
+    { key: 'both', icon: 'layers', label: 'Un nouveau deck et ma collection',
+      text: 'Pour un deck dont vous avez les cartes : il est créé, et elles s’ajoutent à votre collection.' },
+  ];
+
+  const ZONES = {
+    commander: 'Commandant', mainboard: 'Deck principal', companion: 'Compagnon',
+    sideboard: 'Réserve', maybeboard: 'Peut-être', token: 'Jetons', other: 'Autre',
   };
 
-  // Le lien d'ou l'on vient dit ce qu'on veut importer : « Importer un deck »
-  // arrive avec ?type=deck et evite d'avoir a recliquer sur le meme choix.
-  const wanted = new URLSearchParams(location.search).get('type');
+  const SOURCES = {
+    manabox: 'ManaBox', moxfield: 'Moxfield', archidekt: 'Archidekt', arena: 'MTG Arena',
+    mtgo: 'MTGO', cockatrice: 'Cockatrice', xmage: 'XMage', forge: 'Forge',
+    csv: 'CSV', json: 'JSON',
+  };
+
+  // Une premiere poignee de lignes, puis la suite a la demande : sur telephone,
+  // le bouton d'import se trouvait sous cent lignes sans rien a y faire.
+  const FIRST_LINES = 12;
+  const MORE_LINES = 100;
+
   const state = {
-    deck: null, detection: null,
-    destination: wanted === 'deck' ? 'deck' : 'collection',
+    destination: forDeck ? 'deck' : 'collection',
+    source: null,       // { text } ou { file }, pour relire apres un echec
+    reading: false,
+    deck: null,         // la liste verifiee, sans ses lignes
+    lines: [],          // { index, written, entry, choices, done, dropped }
+    key: null,          // une cle par liste analysee, gardee pour tous ses essais
+    zones: new Set(),
+    name: null,         // nom saisi ; null tant que la liste le fournit
+    filter: 'all',
+    seen: [],           // les lignes du filtre, figees quand on le choisit
+    shown: 0,
+    step: 'drop',
+    sending: false,
   };
 
-  MM.els('#destChoice .dest-card').forEach((card) => {
-    card.setAttribute('aria-pressed', String(card.dataset.dest === state.destination));
-  });
+  /* ── Ce que l'on sait de la liste ─────────────────────────────────────── */
 
-  // Les puces et pastilles de la page portent les memes icones : elles sont
-  // posees ici plutot que recopiees dans le balisage.
-  MM.els('.intro__mark[data-icon]').forEach((mark) => {
-    mark.innerHTML = MM.icons[mark.dataset.icon] || '';
-  });
-  MM.els('[data-check]').forEach((item) => {
-    item.insertAdjacentHTML('afterbegin', MM.icons.check);
-  });
+  const nameOf = (line) => line.entry.canonical_name || line.entry.raw_name;
+  const isLost = (line) => line.entry.review_state === 'unrecognized';
+  const toCheck = (line) => !line.dropped && line.entry.review_state !== 'identified';
+  const isKept = (line) => !line.dropped && !isLost(line) && state.zones.has(line.entry.zone);
+  const copies = (lines) => lines.reduce((sum, line) => sum + line.entry.quantity, 0);
+  const cards = (lines) => new Set(lines.map(nameOf)).size;
+  const zonesOfList = () => Object.keys(ZONES)
+    .filter((zone) => state.lines.some((line) => line.entry.zone === zone));
+  const toDeck = () => state.destination !== 'collection';
+  const toCollection = () => state.destination !== 'deck';
 
-  MM.els('#destChoice .dest-card__mark').forEach((mark) => {
-    mark.innerHTML = MM.icons[mark.dataset.icon] || '';
-  });
+  /** Les commandants reconnus : la verification n'en laisse que deux au plus. */
+  const commanders = () => state.lines
+    .filter((line) => line.entry.zone === 'commander' && !line.dropped && !isLost(line));
+  // Face avant seule : « // » a cote du separateur « / » se lirait mal.
+  const front = (line) => nameOf(line).split(' // ')[0];
 
-  MM.el('#destChoice').addEventListener('click', (event) => {
-    const card = event.target.closest('.dest-card');
-    if (!card) return;
-    state.destination = card.dataset.dest;
-    MM.els('#destChoice .dest-card').forEach((other) =>
-      other.setAttribute('aria-pressed', String(other === card)));
-  });
+  function deckName() {
+    const written = (state.name ?? '').trim();
+    // Meme ordre que le serveur : le nom propose et la paire enregistree se
+    // lisent de la meme facon.
+    const paired = commanders().map(front).sort((a, b) => a.localeCompare(b)).join(' / ');
+    return written || paired || state.deck.deck_name || 'Deck importé';
+  }
 
-  function setStep(current) {
-    MM.els('.steps-bar__item').forEach((item) => {
-      const step = Number(item.dataset.step);
-      item.dataset.state = step < current ? 'done' : (step === current ? 'current' : '');
+  /* ── Les trois temps ──────────────────────────────────────────────────── */
+
+  /** current : 1 a 3, ou 4 quand tout est fait. */
+  function showProgress(current) {
+    els('#steps .import-steps__item').forEach((item, index) => {
+      const step = index + 1;
+      item.toggleAttribute('data-done', step < current);
+      if (step === current) item.setAttribute('aria-current', 'step');
+      else item.removeAttribute('aria-current');
+      el('.import-steps__num', item).innerHTML = step < current
+        ? `${icons.check}<span class="sr-only">Fait :</span>` : step;
     });
   }
 
-  /* ── Dépôt de fichier ─────────────────────────────────────────────────── */
+  function goTo(step) {
+    state.step = step;
+    const sections = { drop: el('#stepDrop'), review: el('#stepReview'), done: el('#stepDone') };
+    Object.entries(sections).forEach(([key, section]) => { section.hidden = key !== step; });
+    showProgress({ drop: 1, review: 2, done: 4 }[step]);
+    if (step === 'drop') renderDestinations();
+    window.scrollTo(0, 0);
+    (el('h2', sections[step]) || sections[step]).focus({ preventScroll: true });
+  }
 
-  const dropzone = MM.el('#dropzone');
-  const fileInput = MM.el('#fileInput');
-
-  dropzone.addEventListener('click', () => fileInput.click());
-  dropzone.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); fileInput.click(); }
+  // La verification prend une entree d'historique : « Precedent » ramene a la
+  // liste collee au lieu de quitter la page. Rien d'autre ne la retient, elle
+  // disparait avec l'onglet.
+  history.replaceState(null, '');
+  window.addEventListener('popstate', () => {
+    goTo(history.state?.step === 'review' && state.lines.length ? 'review' : 'drop');
   });
 
-  ['dragenter', 'dragover'].forEach((type) =>
-    dropzone.addEventListener(type, (event) => {
-      event.preventDefault();
-      dropzone.classList.add('is-over');
-    }));
-  ['dragleave', 'drop'].forEach((type) =>
-    dropzone.addEventListener(type, (event) => {
-      event.preventDefault();
-      dropzone.classList.remove('is-over');
-    }));
+  function renderDestinations() {
+    const html = (where) => DESTINATIONS.map(({ key, icon, label, text }) => `
+      <label class="import-choice">
+        <input type="radio" name="${where}" value="${key}"
+               ${key === state.destination ? 'checked' : ''}>
+        <span class="grow">
+          <span class="import-choice__name">${label}</span>
+          <span class="import-choice__text">${text}</span>
+        </span>
+        ${icons[icon]}
+      </label>`).join('');
+    el('#dropDestinations').innerHTML = html('dropDestination');
+    el('#reviewDestinations').innerHTML = html('reviewDestination');
+  }
 
-  dropzone.addEventListener('drop', (event) => {
-    const file = event.dataTransfer.files[0];
-    if (file) uploadFile(file);
+  /* ── 1. Deposer ───────────────────────────────────────────────────────── */
+
+  el('#fileMark').innerHTML = icons.upload;
+  renderDestinations();
+  el('#intro').innerHTML = MM.toolIntro({
+    icon: 'upload',
+    title: 'Ce qui se passe ensuite',
+    text: 'Rien n’est enregistré avant votre confirmation.',
+    steps: [
+      { title: 'Lecture de la liste',
+        text: 'Chaque ligne est rapprochée d’une carte connue, avec son édition, son numéro, '
+          + 'sa finition et sa langue quand la liste les donne.' },
+      { title: 'Vérification',
+        text: 'L’écran suivant montre ce qui est reconnu et ce qui pose question. '
+          + 'Vous corrigez ou écartez ligne par ligne.' },
+      { title: 'Confirmation',
+        text: 'C’est seulement là que les cartes rejoignent votre collection, un nouveau deck, '
+          + 'ou les deux.' },
+    ],
+    checksTitle: 'Bon à savoir',
+    checks: [
+      { strong: 'Français, anglais ou autre langue :',
+        text: 'les noms imprimés sur vos cartes sont reconnus, même mélangés dans une liste.' },
+      { strong: 'Un import s’ajoute à votre collection :',
+        text: 'les quantités s’additionnent à celles déjà enregistrées, rien n’est remplacé.' },
+      { strong: 'La même liste deux fois ?',
+        text: 'ManaMind vous prévient avant de recommencer.' },
+      { strong: 'Un deck forme une liste à part.',
+        text: 'Ses cartes n’entrent dans votre collection que si vous le demandez.' },
+      { strong: 'Le commandant',
+        text: 'se place sous une ligne «\u00a0Commandant\u00a0». À défaut, il est repéré quand la liste '
+          + 'le met à part.' },
+      { strong: 'Sans édition précisée,',
+        text: 'la carte entre dans la collection avec une édition à préciser.' },
+    ],
   });
+
+  const pasted = el('#paste');
+  const fileInput = el('#file');
+
   fileInput.addEventListener('change', () => {
-    if (fileInput.files[0]) uploadFile(fileInput.files[0]);
+    const [file] = fileInput.files;
+    // Vide aussitot : redeposer le meme fichier, corrige entre-temps, ne
+    // declenchait sinon aucun evenement.
+    fileInput.value = '';
+    if (file) read({ file });
   });
 
-  async function uploadFile(file) {
+  // Toute l'etape recoit le fichier : lache a cote du cadre, il s'ouvrait dans
+  // le navigateur a la place de la page.
+  const dropArea = el('#stepDrop');
+  const carriesFile = (event) => event.dataTransfer.types.includes('Files');
+  dropArea.addEventListener('dragover', (event) => {
+    if (!carriesFile(event)) return;
+    event.preventDefault();
+    dropArea.classList.add('is-over');
+  });
+  dropArea.addEventListener('dragleave', (event) => {
+    if (!dropArea.contains(event.relatedTarget)) dropArea.classList.remove('is-over');
+  });
+  dropArea.addEventListener('drop', (event) => {
+    dropArea.classList.remove('is-over');
+    if (!carriesFile(event)) return;
+    event.preventDefault();
+    read({ file: event.dataTransfer.files[0] });
+  });
+
+  el('#analyse').addEventListener('click', () => {
+    if (!pasted.value.trim()) return refuse({}, 'Collez d’abord une liste de cartes.');
+    read({ text: pasted.value });
+  });
+  dropArea.addEventListener('click', (event) => {
+    if (event.target.closest('[data-act="retry"]')) read(state.source);
+  });
+
+  /** Lit la liste, puis la fait reconnaitre. */
+  async function read(source) {
+    if (state.reading) return;
+    state.source = source;
+    state.reading = true;
+    els('#fileError, #pasteError').forEach((box) => { box.hidden = true; });
+    [pasted, fileInput].forEach((field) => field.removeAttribute('aria-invalid'));
+    try {
+      showReading(source.file ? `Lecture de ${source.file.name}…` : 'Lecture de la liste…');
+      const { deck } = source.file ? await upload(source.file)
+        : await MM.api.post('/api/import/parse', { text: source.text });
+      if (!deck.entries.length) {
+        refuse(source, [...deck.errors, ...deck.unread.slice(0, 1)].join(' '));
+        return;
+      }
+      showReading('Identification des cartes…');
+      const checked = await MM.api.post('/api/import/resolve', { deck });
+      openReview(deck, checked.deck);
+    } catch (error) {
+      if (error.refused) refuse(source, error.message);
+      else showError(el(source.file ? '#fileError' : '#pasteError'), error.message, true);
+    } finally {
+      state.reading = false;
+      showReading(null);
+    }
+  }
+
+  /** Dit ou en est la lecture, a l'endroit d'ou elle est partie ; null : finie. */
+  function showReading(label) {
+    const fromFile = Boolean(label && state.source.file);
+    const button = el('#analyse');
+    button.setAttribute('aria-disabled', String(Boolean(label)));
+    button.innerHTML = label && !fromFile
+      ? `<span class="spinner"></span> ${esc(label)}` : 'Analyser la liste';
+    el('#fileMark').innerHTML = fromFile ? '<span class="spinner spinner--lg"></span>' : icons.upload;
+    el('#fileTitle').textContent = fromFile ? label : 'Choisissez un fichier';
+    if (label) MM.announce(label);
+  }
+
+  /** Un fichier part tel quel : c'est le serveur qui reconnait son encodage. */
+  async function upload(file) {
     const form = new FormData();
     form.append('file', file);
-    dropzone.innerHTML = `<span class="spinner spinner--lg"></span>
-      <p class="muted">Analyse de ${MM.esc(file.name)}…</p>`;
+    let response;
     try {
-      const response = await fetch('/api/import/upload', { method: 'POST', body: form });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Import impossible');
-      state.deck = data.deck;
-      state.detection = data.detection;
-      await resolve();
-    } catch (err) {
-      MM.toast.error(err.message);
-      location.reload();
+      response = await fetch('/api/import/upload', { method: 'POST', body: form });
+    } catch {
+      throw new Error('Connexion au serveur impossible.');
     }
+    if (response.status === 401) await MM.session.load();   // renvoie a la connexion
+    const data = await response.json().catch(() => null);
+    if (response.ok && data) return data;
+    const error = new Error((data && data.error)
+      || 'Ce fichier n’a pas pu être lu. Réessayez, ou collez la liste.');
+    error.refused = response.status < 500;
+    throw error;
   }
 
-  MM.el('#parseText').addEventListener('click', async (event) => {
-    const text = MM.el('#pasteArea').value.trim();
-    if (!text) return MM.toast.error('Collez d’abord une liste de cartes.');
-    event.target.disabled = true;
-    try {
-      const data = await MM.api.post('/api/import/parse', { text });
-      state.deck = data.deck;
-      await resolve();
-    } catch (err) {
-      MM.toast.error(err.message);
-      event.target.disabled = false;
-    }
-  });
-
-  /* ── Étape 2 — résolution et vérification ─────────────────────────────── */
-
-  async function resolve() {
-    setStep(2);
-    MM.el('#stepDrop').hidden = true;
-    const review = MM.el('#stepReview');
-    review.hidden = false;
-    review.innerHTML = `<div class="center" style="padding:60px">
-      <div class="stack-2" style="align-items:center">
-        <span class="spinner spinner--lg"></span>
-        <p class="muted">Identification des cartes…</p>
-      </div></div>`;
-
-    try {
-      const data = await MM.api.post('/api/import/resolve', { deck: state.deck });
-      state.deck = data.deck;
-      renderReview();
-    } catch (err) {
-      review.innerHTML = MM.empty({ icon: 'warning', title: 'Analyse impossible',
-        text: err.message });
-    }
+  function showError(box, message, retry) {
+    box.innerHTML = `${icons.warning}<span>${esc(message)}</span>${retry
+      ? '<button class="btn btn--sm" type="button" data-act="retry">Réessayer</button>' : ''}`;
+    box.hidden = false;
+    MM.announce(message, { urgent: true });
   }
 
-  const STATUS = {
-    exact_identifier: ['ok', 'Identifiée'],
-    exact_printing: ['ok', 'Édition exacte'],
-    exact_card_unknown_printing: ['info', 'Édition inconnue'],
-    probable_match: ['warn', 'Correspondance probable'],
-    ambiguous: ['warn', 'Ambiguë'],
-    unresolved: ['danger', 'Introuvable'],
-    unsupported_digital_card: ['danger', 'Carte numérique'],
-    ignored_zone: ['info', 'Zone ignorée'],
-    invalid_line: ['danger', 'Ligne invalide'],
-  };
+  /** La liste est en cause : le champ reprend la main, avec ce qu'il faut changer. */
+  function refuse(source, message) {
+    const field = source.file ? fileInput : pasted;
+    showError(el(source.file ? '#fileError' : '#pasteError'), message, false);
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+  }
 
-  function renderReview() {
-    const deck = state.deck;
-    const entries = deck.entries || [];
-    const stats = deck.statistics || {};
-    const problems = entries.filter((entry) =>
-      ['unresolved', 'invalid_line', 'unsupported_digital_card'].includes(entry.resolution_status));
-    const copies = entries.reduce((sum, entry) => sum + (entry.quantity || 1), 0);
-    const zones = [...new Set(entries.map((entry) => entry.zone))];
-    // Meme ordre alphabetique que le serveur ecrit les paires : le nom
-    // propose et le commandant enregistre se lisent alors de la meme facon.
-    const commanders = entries
-      .filter((entry) => entry.zone === 'commander')
-      .sort((a, b) => (a.canonical_name || a.raw_name)
-        .localeCompare(b.canonical_name || b.raw_name));
-    // Face avant seule : « // » a cote du separateur « / » se lirait mal.
-    const defaultName = commanders.length
-      ? commanders.map((entry) =>
-          (entry.canonical_name || entry.raw_name).split(' // ')[0]).join(' / ')
-      : (deck.deck_name || '');
+  /* ── 2. Verifier ──────────────────────────────────────────────────────── */
 
-    const sourceLabel = {
-      manabox: 'ManaBox', moxfield: 'Moxfield', archidekt: 'Archidekt',
-      arena: 'MTG Arena', mtgo: 'MTGO', cockatrice: 'Cockatrice', xmage: 'XMage',
-      forge: 'Forge', csv: 'CSV', json: 'JSON', generic_text: 'Texte', url: 'Lien',
-    }[deck.source] || deck.source;
+  // Chaque nombre du bilan est un filtre. Les lignes ecartees quittent leur part
+  // et se retrouvent dans « Lignes lues ».
+  const part = (key) => (line) => !line.dropped && line.entry.review_state === key;
+  const FILTERS = [
+    { key: 'todo', label: 'À vérifier', title: 'Lignes à vérifier', keep: toCheck,
+      note: (lines) => (lines.length ? 'à confirmer ou à corriger' : 'rien à faire') },
+    { key: 'all', label: 'Lignes lues', title: 'Toutes les lignes', keep: () => true,
+      note(lines) {
+        const dropped = lines.filter((line) => line.dropped).length;
+        return fmt.plural(copies(lines), 'exemplaire')
+          + (dropped ? ` · ${fmt.plural(dropped, 'ligne écartée', 'lignes écartées')}` : '');
+      } },
+    { key: 'identified', label: 'Identifiées', title: 'Lignes identifiées', keep: part('identified'),
+      note: (lines) => fmt.plural(copies(lines), 'exemplaire') },
+    { key: 'ambiguous', label: 'Ambiguës', title: 'Lignes ambiguës', keep: part('ambiguous'),
+      note: (lines) => (lines.length ? 'une carte est retenue par défaut' : 'aucune') },
+    { key: 'unrecognized', label: 'Non reconnues', title: 'Lignes non reconnues',
+      keep: part('unrecognized'),
+      note: (lines) => (lines.length ? 'laissées de côté' : 'aucune') },
+    { key: 'edition', label: 'Édition à préciser', title: 'Édition à préciser',
+      keep: (line) => !line.dropped && !isLost(line) && line.entry.edition_state !== 'known',
+      note: (lines) => (!lines.length ? 'aucune'
+        : toCollection() ? 'ajoutées sans édition' : 'sans effet sur un deck') },
+  ];
+  const filterOf = (key) => FILTERS.find((filter) => filter.key === key);
 
-    MM.el('#stepReview').innerHTML = `
-      <div class="stats">
-        <div class="stat">
-          <span class="stat__value">${MM.fmt.int(entries.length)}</span>
-          <span class="stat__label">Lignes lues</span>
-          <span class="stat__note">${MM.fmt.int(copies)} exemplaires</span>
-        </div>
-        <div class="stat">
-          <span class="stat__value">${MM.fmt.int(stats.exact_matches || 0)}</span>
-          <span class="stat__label">Identifiées</span>
-          <span class="stat__note">correspondance certaine</span>
-        </div>
-        <div class="stat">
-          <span class="stat__value">${MM.fmt.int(problems.length)}</span>
-          <span class="stat__label">À vérifier</span>
-          <span class="stat__note">${problems.length
-            ? 'ne seront pas importées' : 'aucun problème'}</span>
-        </div>
-        <div class="stat">
-          <span class="stat__value" style="font-size:var(--text-lg)">${MM.esc(sourceLabel)}</span>
-          <span class="stat__label">Format détecté</span>
-          <span class="stat__note">${MM.esc(deck.deck_name || 'sans titre')}</span>
-        </div>
-      </div>
+  /** Une cle par liste : un nouvel essai repart avec la meme, et le serveur
+   *  reconnait un import deja fait. randomUUID manque hors contexte securise. */
+  const importKey = () => (crypto.randomUUID ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      (byte) => byte.toString(16).padStart(2, '0')).join(''));
 
-      ${deck.warnings && deck.warnings.length ? `
-        <div class="panel panel--accent">
-          <div class="panel__body stack-2">
-            ${deck.warnings.slice(0, 5).map((warning) =>
-              `<p class="small">${MM.esc(warning)}</p>`).join('')}
+  function openReview(written, { entries, ...deck }) {
+    state.deck = deck;
+    state.key = importKey();
+    state.name = null;
+    state.lines = entries.map((entry, index) => ({
+      index, entry, written: written.entries[index], choices: entry.alternatives,
+      done: false, dropped: false,
+    }));
+    const zones = zonesOfList();
+    const main = zones.filter((zone) => zone === 'commander' || zone === 'mainboard');
+    state.zones = new Set(main.length ? main : zones.slice(0, 1));
+
+    renderHead();
+    renderDestinations();
+    selectFilter(state.lines.some(toCheck) ? 'todo' : 'all');
+    renderCounts();
+    hideConfirmError();
+    history.pushState({ step: 'review' }, '');
+    goTo('review');
+  }
+
+  function renderHead() {
+    const { deck } = state;
+    el('#reviewSource').textContent = [
+      `Format reconnu : ${SOURCES[deck.source] || 'texte'}`,
+      state.source.file && state.source.file.name,
+      deck.deck_name && `« ${deck.deck_name} »`,
+    ].filter(Boolean).join(' · ');
+
+    // Ce qui n'est pas entre dans la liste ne se voit nulle part ailleurs.
+    const { errors, warnings, unread } = deck;
+    el('#reviewAlerts').hidden = !errors.length && !warnings.length && !unread.length;
+    el('#reviewAlerts').innerHTML = `
+      ${errors.map((text) => `
+        <p class="import-error">${icons.warning}<span>${esc(text)}</span></p>`).join('')}
+      ${warnings.map((text) => `<p class="note">${esc(text)}</p>`).join('')}
+      ${unread.length ? `
+        <details class="fold">
+          <summary>Lignes non lues<span class="fold__meta">${fmt.int(unread.length)}</span></summary>
+          <div class="fold__body stack-2">
+            ${unread.slice(0, 50).map((text) => `<p class="small muted">${esc(text)}</p>`).join('')}
+            ${unread.length > 50
+              ? `<p class="small dim">… et ${fmt.int(unread.length - 50)} autres.</p>` : ''}
           </div>
-        </div>` : ''}
+        </details>` : ''}`;
+  }
 
-      <div class="panel">
-        <div class="panel__head">
-          <h2 class="h3">Destination</h2>
-          <button class="btn btn--sm" id="switchDest"
-                  title="Traiter cette liste comme ${MM.esc(
-                    state.destination === 'deck' ? DEST.collection.label : DEST.deck.label)}">
-            Changer</button>
-        </div>
-        <div class="panel__body stack">
+  /** Tout ce qui se compte : a refaire des qu'une ligne ou un choix change. */
+  function renderCounts() {
+    renderTiles();
+    renderCommanders();
+    renderSettings();
+    renderRecap();
+  }
+
+  function renderTiles() {
+    MM.keepFocus(() => {
+      el('#tiles').innerHTML = FILTERS.map(({ key, label, keep, note }) => {
+        const lines = state.lines.filter(keep);
+        const active = key === state.filter;
+        return `
+          <button class="stat import-tile" type="button" data-act="filter" data-filter="${key}"
+                  aria-pressed="${active}" ${lines.length || active ? '' : 'disabled'}>
+            <span class="stat__value">${fmt.int(lines.length)}</span>
+            <span class="stat__label">${label}</span>
+            <span class="stat__note">${note(lines)}</span>
+          </button>`;
+      }).join('');
+    });
+  }
+
+  function renderCommanders() {
+    const found = commanders();
+    const lost = state.lines.find((line) => line.entry.zone === 'commander' && isLost(line)
+      && !line.dropped);
+    const host = el('#commanders');
+    host.hidden = !found.length && !lost && !toDeck();
+    if (found.length) {
+      host.innerHTML = `
+        <div class="import-commander">${found.map((line) => `
           <div>
-            <span class="strong">${MM.esc(DEST[state.destination].label)}</span>
-            <span class="dim xs" style="display:block">${MM.esc(DEST[state.destination].note)}</span>
-          </div>
-
-          ${state.destination === 'deck' ? `
-            <div class="stack-2">
-              <span class="label">${{ 0: 'Commandant', 1: 'Commandant identifié' }[commanders.length]
-                || 'Commandants identifiés'}</span>
-              ${commanders.length ? `
-                <div class="import-cmdr">
-                  ${commanders.map((entry) => `
-                    <div class="row">
-                      ${entry.scryfall_id
-                        ? `<img class="row__thumb" alt="" loading="lazy"
-                               src="${MM.esc(MM.scryfallArt(entry.scryfall_id, 'small'))}">`
-                        : `<span class="row__thumb"
-                               data-card="${MM.esc(entry.canonical_name || entry.raw_name)}"></span>`}
-                      <div class="row__main">
-                        <div class="row__title">${MM.esc(entry.canonical_name || entry.raw_name)}</div>
-                        <div class="row__sub">${(entry.warnings || []).some((w) => w.includes('déduit'))
-                          ? 'Repéré à sa place dans la liste'
-                          : 'Désigné comme commandant dans la liste'}</div>
-                      </div>
-                    </div>`).join('')}
-                </div>` : `
-                <p class="small muted">Aucun commandant dans cette liste : le deck
-                  sera enregistré sans commandant. Pour en désigner un, placez-le
-                  sous une ligne « Commander » avant de déposer la liste.</p>`}
+            ${thumb({ ...line.entry, name: nameOf(line) })}
+            <div>
+              <p class="label">Commandant détecté</p>
+              <p class="strong">${esc(nameOf(line))}</p>
+              <p class="xs muted">${line.entry.tags.includes('commandant_deduit')
+                ? 'Repéré à sa place dans la liste' : 'Désigné comme commandant dans la liste'}</p>
             </div>
-            <div class="field">
-              <label class="label" for="deckName">Nom du deck</label>
-              <input class="input" id="deckName" type="text"
-                     value="${MM.esc(defaultName)}" placeholder="Mon nouveau deck">
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="alsoCollection">
-              <span class="switch__track"></span>
-              <span>
-                <span class="strong">Ajouter aussi ces cartes à ma collection</span>
-                <span class="dim xs" style="display:block">À cocher si vous possédez
-                  physiquement les cartes de ce deck.</span>
-              </span>
-            </label>` : ''}
-
-          ${zones.length > 1 ? `
-            <div class="stack-2">
-              <span class="label">Zones à importer</span>
-              <div class="chips" id="zoneChips">
-                ${zones.map((zone) => `
-                  <button class="chip" data-zone="${MM.esc(zone)}"
-                    aria-pressed="${zone === 'commander' || zone === 'mainboard'}">
-                    ${MM.esc({ commander: 'Commandant', mainboard: 'Deck principal',
-                      sideboard: 'Réserve', maybeboard: 'Peut-être',
-                      companion: 'Compagnon', token: 'Jetons',
-                      other: 'Autre' }[zone] || zone)}
-                    <span class="chip__count">${entries.filter((e) => e.zone === zone).length}</span>
-                  </button>`).join('')}
-              </div>
-            </div>` : ''}
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel__head">
-          <h2 class="h3">Détail des lignes</h2>
-          <div class="cluster-2">
-            <button class="btn btn--sm" id="filterProblems" aria-pressed="true">
-              Problèmes seulement</button>
-          </div>
-        </div>
-        <div class="panel__body panel__body--flush">
-          <div class="table-scroll">
-            <table class="entry-table">
-              <thead><tr>
-                <th style="width:52px">Qté</th><th>Carte</th>
-                <th style="width:110px">Édition</th>
-                <th style="width:88px">Finition</th>
-                <th style="width:150px">État</th>
-              </tr></thead>
-              <tbody id="entryRows"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="cluster" style="justify-content:flex-end">
-        <button class="btn" id="cancelImport">Recommencer</button>
-        <button class="btn btn--primary btn--lg" id="confirmImport">
-          Importer ${MM.fmt.int(copies - problems.reduce((s, e) => s + (e.quantity || 1), 0))}
-          exemplaires
-        </button>
-      </div>`;
-
-    // Les problemes d'abord : ce sont les seules lignes qui demandent une
-    // action, les autres se relisent a la demande.
-    renderRows(true);
-    fillCommanderThumbs();
-
-    MM.el('#switchDest').addEventListener('click', () => {
-      state.destination = state.destination === 'deck' ? 'collection' : 'deck';
-      renderReview();
-    });
-
-    MM.el('#filterProblems').addEventListener('click', (event) => {
-      const active = event.currentTarget.getAttribute('aria-pressed') === 'true';
-      event.currentTarget.setAttribute('aria-pressed', String(!active));
-      renderRows(!active);
-    });
-
-    const zoneChips = MM.el('#zoneChips');
-    if (zoneChips) {
-      zoneChips.addEventListener('click', (event) => {
-        const chip = event.target.closest('.chip');
-        if (!chip) return;
-        chip.setAttribute('aria-pressed',
-          String(chip.getAttribute('aria-pressed') !== 'true'));
-      });
+          </div>`).join('')}
+        </div>`;
+      fillThumbs(host);
+    } else if (lost) {
+      host.innerHTML = `<p class="note">Le commandant <b>« ${esc(nameOf(lost))} »</b> n’est pas
+        reconnu. Corrigez sa ligne, sinon le deck n’en aura pas.</p>`;
+    } else {
+      host.innerHTML = `<p class="note"><b>Aucun commandant dans cette liste.</b>
+        Vous pourrez le désigner depuis la fiche du deck, ou modifier la liste et placer la
+        carte sous une ligne «&nbsp;Commandant&nbsp;».</p>`;
     }
-
-    MM.el('#cancelImport').addEventListener('click', () => location.reload());
-    MM.el('#confirmImport').addEventListener('click', confirmImport);
   }
 
-  /* Une liste sans edition ne donne pas d'impression : on montre alors celle
-     que le reste du site retient pour la carte. */
-  async function fillCommanderThumbs() {
-    const slots = MM.els('.import-cmdr span.row__thumb[data-card]');
+  /* ── Les lignes ───────────────────────────────────────────────────────── */
+
+  // Les visuels deja trouves : une ligne corrigee se redessine sans clignoter.
+  const pictures = new Map();
+
+  /** La vignette d'une carte : celle de son impression, sinon celle que le site
+   *  retient pour ce nom, demandee apres coup. */
+  function thumb(card) {
+    const source = card.scryfall_id
+      ? MM.scryfallArt(card.scryfall_id, 'small') : pictures.get(card.name);
+    return source
+      ? `<img class="row__thumb" src="${esc(source)}" alt="" loading="lazy" data-card="${esc(card.name)}">`
+      : `<span class="row__thumb" data-thumb="${esc(card.name)}"></span>`;
+  }
+
+  async function fillThumbs(root) {
+    const slots = els('[data-thumb]', root);
     if (!slots.length) return;
     try {
-      const resolved = await MM.resolveCards(slots.map((slot) => slot.dataset.card));
+      const found = await MM.resolveCards(slots.map((slot) => slot.dataset.thumb));
       slots.forEach((slot) => {
-        const info = resolved[slot.dataset.card];
-        if (!info || !info.image_small) return;
-        const img = document.createElement('img');
-        img.className = 'row__thumb';
-        img.alt = '';
-        img.src = info.image_small;
-        slot.replaceWith(img);
+        const name = slot.dataset.thumb;
+        const card = found[name];
+        if (!card || !card.image_small) return;
+        pictures.set(name, card.image_small);
+        slot.replaceWith(MM.node(thumb({ name })));
       });
-    } catch { /* la vignette est un complement : le nom suffit */ }
+    } catch { /* un complement : le nom suffit */ }
   }
 
-  function renderRows(problemsOnly) {
-    const entries = (state.deck.entries || []).filter((entry) => !problemsOnly
-      || ['unresolved', 'invalid_line', 'unsupported_digital_card', 'ambiguous']
-        .includes(entry.resolution_status));
+  const LANGUAGES = Object.fromEntries(MM.languages);
 
-    MM.el('#entryRows').innerHTML = entries.slice(0, 600).map((entry) => {
-      const [kind, label] = STATUS[entry.resolution_status] || ['info', entry.resolution_status];
-      return `<tr>
-        <td class="num">${entry.quantity}</td>
-        <td>${MM.esc(entry.canonical_name || entry.raw_name)}
-          ${entry.canonical_name && entry.raw_name
-            && entry.canonical_name !== entry.raw_name
-            ? `<span class="xs dim">← ${MM.esc(entry.raw_name)}</span>` : ''}</td>
-        <td class="dim">${MM.esc(entry.set_code || '—')}
-          ${entry.collector_number ? '<span class="xs">#' + MM.esc(entry.collector_number) + '</span>' : ''}</td>
-        <td class="dim">${MM.esc(MM.fmt.finish(entry.finish) || 'Normale')}</td>
-        <td><span class="badge badge--${kind}">${MM.esc(label)}</span></td>
-      </tr>`;
-    }).join('') || `<tr><td colspan="5" class="dim" style="padding:var(--sp-6);text-align:center">
-      ${problemsOnly
-        ? 'Aucun problème : toutes les lignes ont été identifiées.'
-        : 'Aucune ligne à afficher.'}</td></tr>`;
+  function lineHtml(line) {
+    const { index, entry, written } = line;
+    const name = nameOf(line);
+    const lost = isLost(line);
+    const waiting = toCheck(line);
+    const facts = [
+      written.raw_name && MM.cardKey(written.raw_name) !== MM.cardKey(name)
+        && `écrit « ${written.raw_name} »`,
+      !lost && (entry.edition_state === 'known'
+        ? `${entry.set_code} ${entry.collector_number || ''}`.trim() : 'édition à préciser'),
+      fmt.finish(entry.finish),
+      LANGUAGES[entry.language],
+      entry.condition,
+      entry.zone !== 'mainboard' && ZONES[entry.zone],
+    ].filter(Boolean);
+
+    const [kind, badge] = line.dropped ? ['', 'Écartée']
+      : lost ? ['danger', 'Non reconnue']
+      : waiting ? ['warn', 'À confirmer']
+      : line.done ? ['ok', 'Vérifiée'] : [];
+
+    const why = line.dropped ? [] : entry.warnings.length ? entry.warnings
+      : lost ? ['Aucune carte ne porte ce nom.']
+      : waiting ? ['Plusieurs cartes portent ce nom.'] : [];
+
+    // Le choix reste changeable une fois fait ; il s'efface seulement devant une
+    // carte cherchee ailleurs.
+    const choices = !line.dropped && (waiting || line.choices.some((card) => card.name === name))
+      ? line.choices : [];
+
+    return `
+      <li class="row import-line" tabindex="-1" data-row="${index}" ${line.dropped ? 'data-dropped' : ''}>
+        ${lost ? '<span class="row__thumb"></span>' : thumb({ ...entry, name })}
+        <div class="row__main">
+          <p class="row__title"><span class="num">${fmt.int(entry.quantity)}&nbsp;×</span> ${esc(name)}</p>
+          ${facts.length ? `<p class="row__sub">${esc(facts.join(' · '))}</p>` : ''}
+        </div>
+        <div class="row__aside">
+          ${badge ? `<span class="badge ${kind ? `badge--${kind}` : ''}">${badge}</span>` : ''}
+          ${line.dropped ? `
+            <button class="btn btn--sm" type="button" data-act="toggle" data-line="${index}"
+                    aria-label="Reprendre la ligne ${esc(name)}">Reprendre</button>`
+          : waiting ? '' : `
+            <button class="btn btn--ghost btn--icon" type="button" data-act="fix" data-line="${index}"
+                    aria-label="Corriger la ligne ${esc(name)}" title="Corriger">${icons.edit}</button>`}
+        </div>
+        ${why.length || choices.length || waiting ? `
+          <div class="import-line__more">
+            ${why.map((text) => `<p class="small muted">${esc(text)}</p>`).join('')}
+            ${choices.length ? `
+              <div class="stack-2" role="group" aria-label="Cartes possibles pour ${esc(written.raw_name)}">
+                <p class="small strong">${lost ? 'Vouliez-vous dire :' : 'Quelle carte est-ce ?'}</p>
+                <div class="import-choices">${choices.map((card, rank) =>
+                  choiceHtml(line, card, rank)).join('')}</div>
+              </div>` : ''}
+            ${waiting ? `
+              <div class="cluster-2">
+                <button class="btn ${lost ? 'btn--outline' : ''}" type="button" data-act="fix"
+                        data-line="${index}">${lost ? 'Corriger' : 'Une autre carte'}</button>
+                <button class="btn btn--ghost" type="button" data-act="toggle" data-line="${index}"
+                        aria-label="Écarter la ligne ${esc(name)}">Écarter</button>
+              </div>` : ''}
+          </div>` : ''}
+      </li>`;
   }
 
-  /* ── Étape 3 — confirmation ───────────────────────────────────────────── */
+  function choiceHtml(line, card, rank) {
+    const kept = !isLost(line) && card.name === nameOf(line);
+    const status = !kept ? '' : line.done ? 'retenue' : 'retenue par défaut';
+    return `
+      <button class="import-choice" type="button" data-act="pick" data-line="${line.index}"
+              data-rank="${rank}" aria-pressed="${kept}">
+        ${thumb(card)}
+        <span class="grow">
+          <span class="import-choice__name">${esc(card.name)}</span>
+          <span class="import-choice__text">${esc([card.reason, status].filter(Boolean).join(' · '))}</span>
+        </span>
+        ${kept && line.done ? icons.check : ''}
+      </button>`;
+  }
 
-  async function confirmImport(event) {
-    const destinations = [state.destination];
-    // Un deck que l'on possede physiquement alimente aussi la collection.
-    if (state.destination === 'deck' && MM.el('#alsoCollection').checked) {
-      destinations.push('collection');
-    }
+  /** Les lignes d'un filtre sont figees a ce moment : corrigees, elles restent
+   *  sous les yeux au lieu de filer pendant qu'on lit la suivante. */
+  function selectFilter(key) {
+    state.filter = key;
+    state.seen = state.lines.filter(filterOf(key).keep);
+    state.shown = 0;
+    el('#linesTitle').textContent = filterOf(key).title;
+    el('#lines').innerHTML = '';
+    showLines(FIRST_LINES);
+  }
 
-    const zoneChips = MM.els('#zoneChips .chip[aria-pressed="true"]');
-    const zones = zoneChips.length
-      ? zoneChips.map((chip) => chip.dataset.zone)
-      : ['commander', 'mainboard'];
+  function showLines(count) {
+    const batch = state.seen.slice(state.shown, state.shown + count);
+    state.shown += batch.length;
+    const list = el('#lines');
+    list.insertAdjacentHTML('beforeend', batch.map(lineHtml).join(''));
+    fillThumbs(list);
+    const left = state.seen.length - state.shown;
+    el('#linesCount').textContent = left
+      ? `${fmt.int(state.shown)} sur ${fmt.int(state.seen.length)}`
+      : fmt.plural(state.seen.length, 'ligne');
+    el('#more').hidden = !left;
+    el('#more button').textContent = left > MORE_LINES
+      ? `Afficher ${fmt.int(MORE_LINES)} lignes de plus`
+      : `Afficher ${left > 1 ? `les ${fmt.int(left)} lignes suivantes` : 'la ligne suivante'}`;
+    return batch;
+  }
 
-    event.target.disabled = true;
-    event.target.innerHTML = '<span class="spinner"></span> Import en cours…';
-    setStep(3);
+  /** Redessine une ligne la ou elle est, et tout ce qui en depend. */
+  function redraw(line) {
+    MM.keepFocus(() => {
+      const row = el(`#lines [data-row="${line.index}"]`);
+      if (row) {
+        const next = MM.node(lineHtml(line));
+        row.replaceWith(next);
+        fillThumbs(next);
+      }
+    });
+    renderCounts();
+    const left = state.lines.filter(toCheck).length;
+    MM.announce(left ? `Encore ${fmt.plural(left, 'ligne')} à vérifier.`
+      : 'Toutes les lignes sont vérifiées.');
+  }
 
+  /** Fait relire une ligne au serveur sous un autre nom. L'edition et le numero
+   *  ecrits sont gardes s'ils vont a cette carte. Faux si le nom reste inconnu. */
+  async function reread(line, cardName, picked) {
+    const tags = line.entry.tags.filter((tag) => tag !== 'choisie');
+    const { deck } = await MM.api.post('/api/import/resolve', {
+      deck: { source: state.deck.source, entries: [{
+        ...line.written, zone: line.entry.zone, raw_name: cardName,
+        tags: picked ? [...tags, 'choisie'] : tags,
+      }] },
+    });
+    const [entry] = deck.entries;
+    if (entry.review_state === 'unrecognized') return false;
+    line.entry = entry;
+    line.done = entry.review_state === 'identified';
+    line.dropped = false;
+    // Un nom tape a la main peut lui-meme designer deux cartes.
+    if (entry.alternatives.length) line.choices = entry.alternatives;
+    redraw(line);
+    return true;
+  }
+
+  async function pick(line, card) {
     try {
-      const result = await MM.api.post('/api/import/confirm', {
-        deck: state.deck,
-        destinations,
-        zones,
-        deck_name: MM.el('#deckName') ? MM.el('#deckName').value : '',
-      });
+      if (!await reread(line, card.name, true)) {
+        MM.toast.error('Cette carte n’a pas pu être retenue. Cherchez-la avec « Corriger ».');
+      }
+    } catch (error) { MM.toast.error(error.message); }
+  }
 
-      MM.el('#stepReview').innerHTML = `
-        <div class="empty">
-          <span class="empty__mark" style="color:var(--ok);border-color:rgba(107,201,138,.4)">
-            ${MM.icons.check}</span>
-          <div class="stack-2" style="align-items:center">
-            <p class="empty__title">Import terminé</p>
-            <p class="empty__text">
-              ${MM.fmt.int(result.imported)} lignes ajoutées
-              ${result.skipped ? `· ${MM.fmt.int(result.skipped)} ignorées` : ''}
-            </p>
+  function openFix(line) {
+    let busy = false;
+    const dialog = MM.modal({
+      title: 'Corriger la ligne',
+      body: `
+        <form class="stack import-fix" id="fixForm" novalidate>
+          <p class="small muted">Ligne ${fmt.int(line.written.line_number)}&nbsp;:
+            <span class="strong">${esc(line.written.raw_line || line.written.raw_name)}</span></p>
+          <div class="field">
+            <label class="label" for="fixName">Nom de la carte</label>
+            <div class="autocomplete">
+              <input class="input" id="fixName" type="text" autocomplete="off"
+                     aria-describedby="fixHint fixError" placeholder="Anneau solaire ou Sol Ring">
+            </div>
+            <p class="xs dim" id="fixHint">En français ou en anglais&nbsp;: tapez quelques lettres,
+              puis choisissez dans la liste.</p>
+            <div class="import-error" id="fixError" hidden></div>
           </div>
-          ${result.errors && result.errors.length ? `
-            <div class="panel" style="max-width:560px;width:100%">
-              <div class="panel__body stack-2">
-                <p class="label">Lignes non importées</p>
-                ${result.errors.slice(0, 8).map((error) =>
-                  `<p class="xs dim">${MM.esc(error)}</p>`).join('')}
-              </div>
-            </div>` : ''}
-          <div class="cluster">
-            <a class="btn btn--primary" href="/collection">Voir ma collection</a>
-            ${destinations.includes('deck')
-              ? '<a class="btn" href="/decks">Voir mes decks</a>' : ''}
-            <a class="btn btn--ghost" href="/collection/import">Importer un autre fichier</a>
-          </div>
-        </div>`;
-    } catch (err) {
-      MM.toast.error(err.message);
-      event.target.disabled = false;
-      event.target.textContent = 'Réessayer';
+        </form>`,
+      footer: `
+        <button class="btn" type="button" data-close>Annuler</button>
+        <button class="btn btn--primary" type="submit" form="fixForm">Valider</button>`,
+    });
+    const input = el('#fixName', dialog.root);
+
+    function complain(message) {
+      showError(el('#fixError', dialog.root), message, false);
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
     }
+
+    async function submit(name, picked) {
+      if (busy) return;
+      if (!name) { complain('Tapez le nom d’une carte.'); return; }
+      busy = true;
+      try {
+        if (await reread(line, name, picked)) dialog.close();
+        else complain(`Aucune carte ne s’appelle « ${name} ». Choisissez-en une dans la liste.`);
+      } catch (error) {
+        complain(error.message);
+      } finally { busy = false; }
+    }
+
+    MM.autocomplete(input, (card) => {
+      input.value = card.name;
+      submit(card.name, true);
+    });
+    el('#fixForm', dialog.root).addEventListener('submit', (event) => {
+      event.preventDefault();
+      submit(input.value.trim(), false);
+    });
+  }
+
+  /* ── Destination, nom et parties ──────────────────────────────────────── */
+
+  function renderSettings() {
+    const zones = zonesOfList();
+    el('#settings').innerHTML = `
+      ${toDeck() ? `
+        <div class="field">
+          <label class="label" for="deckName">Nom du deck</label>
+          <input class="input" id="deckName" type="text" maxlength="120" autocomplete="off"
+                 value="${esc(state.name ?? deckName())}">
+        </div>` : ''}
+      ${zones.length > 1 ? `
+        <div class="stack-2" role="group" aria-labelledby="zonesLabel">
+          <span class="label" id="zonesLabel">Parties de la liste à importer</span>
+          <div class="chips">${zones.map((zone) => `
+            <button class="chip" type="button" data-act="zone" data-zone="${zone}"
+                    aria-pressed="${state.zones.has(zone)}">${ZONES[zone]}
+              <span class="chip__count">${fmt.int(copies(state.lines.filter((line) =>
+                line.entry.zone === zone)))}</span></button>`).join('')}
+          </div>
+        </div>` : ''}`;
+  }
+
+  /* ── Ce qui va etre ajoute ────────────────────────────────────────────── */
+
+  const inWords = (line) => {
+    const { entry } = line;
+    const edition = entry.edition_state === 'known'
+      ? ` (${entry.set_code} ${entry.collector_number || ''}`.trimEnd() + ')' : '';
+    return `${fmt.int(entry.quantity)} ${nameOf(line)}${edition}`;
+  };
+
+  /** Ce que l'on n'ecrira pas, et pourquoi. */
+  function leftAside() {
+    const active = state.lines.filter((line) => !line.dropped);
+    const lost = active.filter((line) => isLost(line) && state.zones.has(line.entry.zone)).length;
+    const dropped = state.lines.length - active.length;
+    return [
+      lost && fmt.plural(lost, 'ligne non reconnue', 'lignes non reconnues'),
+      dropped && fmt.plural(dropped, 'ligne écartée', 'lignes écartées'),
+      ...zonesOfList().filter((zone) => !state.zones.has(zone)).map((zone) =>
+        `${ZONES[zone]} (${fmt.plural(copies(active.filter((line) => line.entry.zone === zone)),
+          'exemplaire')})`),
+    ].filter(Boolean);
+  }
+
+  function recapItems(kept) {
+    const total = copies(kept);
+    const count = `<b>${fmt.plural(total, 'exemplaire')}</b>`;
+    const different = fmt.plural(cards(kept), 'carte différente', 'cartes différentes');
+    const lead = kept.filter((line) => line.entry.zone === 'commander').map(front);
+    const owned = cards(kept.filter((line) => line.entry.owned > 0));
+    const unknown = cards(kept.filter((line) => line.entry.edition_state !== 'known'));
+    const waiting = kept.filter(toCheck).length;
+    const aside = leftAside();
+    const items = [];
+
+    if (toDeck()) {
+      items.push(['decks', `Un nouveau deck, <b>« ${esc(deckName())} »</b> : ${count}, ${different}, ${
+        lead.length ? `commandant ${esc(lead.join(' et '))}` : 'sans commandant'}.`]);
+    }
+    if (toCollection()) {
+      items.push(['collection', `${count}${toDeck() ? '' : ` (${different})`} ${
+        total > 1 ? 'rejoindront' : 'rejoindra'} ${toDeck() ? 'aussi ' : ''}votre collection, en plus
+        de ce qu’elle contient déjà.${owned ? ` ${fmt.plural(owned, 'carte y figure', 'cartes y figurent')}
+        déjà : les quantités s’additionneront.` : ''}`]);
+      if (unknown) {
+        items.push(['tag', `${fmt.plural(unknown, 'carte entrera', 'cartes entreront')} sans édition :
+          vous pourrez la préciser ensuite.`]);
+      }
+    } else {
+      items.push(['collection', '<b>Votre collection ne sera pas modifiée.</b>']);
+    }
+    const sample = kept.slice(0, 4).map(inWords).join(', ');
+    items.push(['eye', `Par exemple : ${esc(sample)}${kept.length > 4 ? '…' : '.'}`]);
+    if (waiting) {
+      items.push(['warning', `${fmt.plural(waiting, 'ligne à confirmer sera importée',
+        'lignes à confirmer seront importées')} avec la carte retenue par défaut.`]);
+    }
+    if (aside.length) items.push(['close', `Laissé de côté : ${esc(aside.join(', '))}.`]);
+    return items;
+  }
+
+  function confirmLabel() {
+    const count = fmt.plural(copies(state.lines.filter(isKept)), 'exemplaire');
+    return {
+      collection: `Ajouter ${count} à ma collection`,
+      deck: 'Créer le deck',
+      both: `Créer le deck et ajouter ${count}`,
+    }[state.destination];
+  }
+
+  function renderRecap() {
+    const kept = state.lines.filter(isKept);
+    const items = kept.length ? recapItems(kept)
+      : [['warning', `<b>Rien à importer.</b> ${state.zones.size
+        ? 'Corrigez une ligne, ou choisissez une autre partie de la liste.'
+        : 'Choisissez au moins une partie de la liste.'}`]];
+    el('#recap').innerHTML = items.map(([icon, html]) => `
+      <div class="checks__item">${icons[icon]}<span>${html}</span></div>`).join('');
+    const button = el('#confirm');
+    button.disabled = !kept.length;
+    button.textContent = confirmLabel();
+  }
+
+  /* ── Ecoutes de la verification ───────────────────────────────────────── */
+
+  const ACTIONS = {
+    back: () => history.back(),
+    filter({ filter }) {
+      selectFilter(filter);
+      renderTiles();
+      MM.announce(`${filterOf(filter).title} : ${fmt.int(state.seen.length)}`);
+    },
+    more() {
+      const [first] = showLines(MORE_LINES);
+      el(`#lines [data-row="${first.index}"]`).focus();
+    },
+    pick: ({ rank }, line) => pick(line, line.choices[rank]),
+    fix: (data, line) => openFix(line),
+    toggle(data, line) {
+      line.dropped = !line.dropped;
+      redraw(line);
+    },
+    zone({ zone }) {
+      if (!state.zones.delete(zone)) state.zones.add(zone);
+      MM.keepFocus(renderSettings);
+      renderRecap();
+    },
+    confirm: () => send(),
+  };
+
+  el('#stepReview').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button || state.sending) return;
+    ACTIONS[button.dataset.act](button.dataset, state.lines[button.dataset.line]);
+  });
+  el('#page').addEventListener('change', (event) => {
+    if (event.target.type !== 'radio') return;
+    state.destination = event.target.value;
+    if (state.step === 'review') renderCounts();
+  });
+  el('#settings').addEventListener('input', (event) => {
+    state.name = event.target.value;
+    renderRecap();
+  });
+
+  /* ── 3. Confirmer ─────────────────────────────────────────────────────── */
+
+  function hideConfirmError() { el('#confirmError').hidden = true; }
+
+  /** Le temps de l'envoi, plus rien ne change : ni la liste, ni sa destination.
+   *  Le bouton reste focalisable, un second appui est ignore. */
+  function freeze(busy) {
+    state.sending = busy;
+    els('[data-freeze]').forEach((zone) => { zone.inert = busy; });
+    const button = el('#confirm');
+    button.setAttribute('aria-disabled', String(busy));
+    if (busy) button.innerHTML = '<span class="spinner"></span> Import en cours…';
+    else button.textContent = confirmLabel();
+    if (state.step === 'review') showProgress(busy ? 3 : 2);
+  }
+
+  async function send(allowDuplicate = false) {
+    hideConfirmError();
+    freeze(true);
+    MM.announce('Import en cours…');
+    let result;
+    try {
+      result = await MM.api.post('/api/import/confirm', {
+        deck: { ...state.deck,
+                entries: state.lines.filter((line) => !line.dropped).map((line) => line.entry) },
+        destinations: state.destination === 'both' ? ['deck', 'collection'] : [state.destination],
+        zones: [...state.zones],
+        deck_name: deckName(),
+        import_key: state.key,
+        allow_duplicate: allowDuplicate,
+      });
+    } catch (error) {
+      freeze(false);
+      const message = `${error.message} Réessayer est sans risque : la liste ne sera pas ajoutée deux fois.`;
+      if (state.step !== 'review') { MM.toast.error(message); return; }
+      showError(el('#confirmError'), message, false);
+      el('#confirm').textContent = 'Réessayer';
+      return;
+    }
+    freeze(false);
+    if (!result.duplicate) { finish(result); return; }
+    if (await importAgain(result.duplicate)) send(true);
+  }
+
+  function importAgain({ minutes, deck, collection }) {
+    const when = minutes < 1 ? 'à l’instant'
+      : minutes < 60 ? `il y a ${fmt.plural(minutes, 'minute')}`
+      : `il y a ${fmt.plural(Math.floor(minutes / 60), 'heure')}`;
+    const before = [
+      deck && `le deck « ${deck.name} » a été créé`,
+      collection && `${fmt.plural(collection.copies, 'exemplaire a rejoint', 'exemplaires ont rejoint')} votre collection`,
+    ].filter(Boolean).join(' et ');
+    const after = [
+      deck && 'créera un second deck',
+      collection && 'ajoutera encore ces exemplaires',
+    ].filter(Boolean).join(' et ');
+    return MM.confirm({
+      title: 'Cette liste a déjà été importée',
+      text: `Avec la même liste, ${before} ${when}. L’importer de nouveau ${after}.`,
+      confirmLabel: 'Importer de nouveau',
+    });
+  }
+
+  /** Dit ce qui a ete ecrit, d'apres la reponse : apres un nouvel essai, c'est le
+   *  premier envoi qui compte, pas ce que l'ecran proposait. */
+  function finish({ already_imported: already, deck, collection, errors }) {
+    const written = [];
+    if (deck) {
+      const leads = MM.commanders(deck.commander);
+      written.push(`Deck <b>« ${esc(deck.name)} »</b> créé : ${
+        fmt.plural(deck.cards, 'carte différente', 'cartes différentes')}, ${
+        fmt.plural(deck.copies, 'exemplaire')}.`);
+      written.push(leads.length ? `Commandant : <b>${esc(leads.join(' et '))}</b>.`
+        : 'Il lui manque un commandant : désignez-le depuis la fiche du deck, les analyses en ont besoin.');
+    }
+    if (collection) {
+      written.push(`<b>${fmt.plural(collection.copies, 'exemplaire ajouté', 'exemplaires ajoutés')}</b>
+        à votre collection.`);
+    }
+
+    const deckUrl = deck && `/decks/${encodeURIComponent(deck.deck_id)}`;
+    const links = [
+      deck && deck.commander && [`/analyse?deck=${encodeURIComponent(deck.deck_id)}#ajouter`,
+                                 'Voir ses améliorations possibles'],
+      deck && [deckUrl, 'Ouvrir le deck'],
+      collection && ['/collection', 'Voir ma collection'],
+      collection && collection.unknown_edition && ['/collection?edition=unknown',
+        `Préciser ${fmt.plural(collection.unknown_edition, 'édition')}`],
+    ].filter(Boolean);
+
+    el('#stepDone').innerHTML = `
+      <div class="empty import-done">
+        <span class="empty__mark">${icons.check}</span>
+        <div class="stack-2">
+          <h2 class="empty__title" id="doneTitle" tabindex="-1">${already
+            ? 'Import déjà fait' : 'Import terminé'}</h2>
+          ${already ? `<p>Cette liste était déjà importée. Rien n’a été ajouté une seconde fois.</p>
+            <p class="small dim">Ce que le premier envoi a écrit :</p>` : ''}
+          ${written.map((html) => `<p>${html}</p>`).join('')}
+        </div>
+        <div class="cluster">
+          ${links.map(([href, label], rank) => `
+            <a class="btn ${rank ? '' : 'btn--primary'}" href="${esc(href)}">${esc(label)}</a>`).join('')}
+          <a class="btn btn--ghost" href="${esc(location.pathname + location.search)}">Importer une autre liste</a>
+        </div>
+        ${errors.length ? `
+          <details class="fold">
+            <summary>À savoir<span class="fold__meta">${fmt.int(errors.length)}</span></summary>
+            <div class="fold__body stack-2">
+              ${errors.map((text) => `<p class="small muted">${esc(text)}</p>`).join('')}
+            </div>
+          </details>` : ''}
+      </div>`;
+
+    // La liste est ecrite : « Precedent » ne doit pas la remettre sous la main,
+    // prete a repartir.
+    pasted.value = '';
+    state.source = null;
+    state.lines = [];
+    history.replaceState({ step: 'done' }, '');
+    goTo('done');
   }
 })();
 </script>
