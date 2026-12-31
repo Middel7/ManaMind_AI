@@ -579,6 +579,7 @@
       if (ferme) return;
       ferme = true;
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', close);
       modals.splice(modals.indexOf(overlay), 1);
       overlay.remove();
       // Avant de rendre le focus : un element inerte ne le prend pas.
@@ -602,6 +603,9 @@
           || event.target.closest('[data-close]')) close();
     });
     document.addEventListener('keydown', onKey);
+    // « Precedent » change l'ecran dessous : la fenetre parlait encore de
+    // l'ancien, et les filtres restaient ouverts sur une vue qui n'en a pas.
+    window.addEventListener('popstate', close);
     document.body.appendChild(overlay);
     modals.push(overlay);
     bloquerFond();
@@ -1006,6 +1010,13 @@
     // Au clavier, chaque page commencait par une dizaine de liens de menu.
     document.body.insertAdjacentHTML('afterbegin',
       '<a class="skip-link" href="#page">Aller au contenu</a>');
+    // Suivre l'ancre ajoutait une entree d'historique : l'analyse d'un deck
+    // changeait de vue, l'import perdait son etape, et « Retour » ne defaisait
+    // que l'ancre.
+    el('.skip-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      page.focus();
+    });
 
     // Le retour et les actions d'ecran vivent dans le contenu, ce qui permet a
     // la barre du haut de disparaitre partout sur grand ecran.
@@ -2170,6 +2181,7 @@
       if (openMenu !== handle) return;
       openMenu = null;
       window.removeEventListener('resize', onLeave);
+      window.removeEventListener('popstate', onLeave);
       if (sheet) libererFond();
       else {
         document.removeEventListener('pointerdown', onOutside, true);
@@ -2216,6 +2228,7 @@
       }
     });
     window.addEventListener('resize', onLeave);
+    window.addEventListener('popstate', onLeave);
     if (!sheet) {
       document.addEventListener('pointerdown', onOutside, true);
       window.addEventListener('scroll', onLeave, true);
@@ -2552,6 +2565,9 @@
    */
   MM.keepFocus = function (draw, old = document.activeElement) {
     const result = draw();
+    // Un menu part avec la vignette qui le porte. Au telephone, personne ne
+    // rendait alors son defilement a la page.
+    if (openMenu && !openMenu.trigger.isConnected) openMenu.close(false);
     // Le focus parti ailleurs entre-temps n'est pas repris.
     const lost = !document.activeElement || document.activeElement === document.body;
     if (old && old !== document.body && !old.isConnected && lost) {
@@ -2651,8 +2667,10 @@
       // 500 ms : la duree d'un double-clic sous Windows.
       if (article && !stepper) article._mmReady = performance.now() + 500;
       spreadFacts(name, result, target, itemId);
-      MM.announce(`${name} : ${MM.fmt.int(count)} dans ${
-        target === 'coll' ? 'votre collection' : 'ce deck'}.`);
+      // `count` est celui de l'edition reglee ; la collection peut en avoir d'autres.
+      MM.announce(target === 'coll'
+        ? `${name} : ${MM.fmt.int(result.owned ?? count)} dans votre collection.`
+        : `${name} : ${MM.fmt.int(count)} dans ce deck.`);
       document.dispatchEvent(new CustomEvent('mm:card-change', {
         detail: { card_name: name, scope: target, delta, id: itemId, count, result },
       }));
@@ -3053,6 +3071,9 @@
     async function refresh(from) {
       await load();
       redraw(from);
+      // Sans quoi la vignette disait encore « Non possédée » d'une carte qu'on
+      // vient d'ajouter, et l'ajout semblait perdu.
+      spreadFacts(data.card.name, data);
       document.dispatchEvent(new CustomEvent('mm:card-change', {
         detail: { card_name: data.card.name, scope: 'printing', delta: 0, id: null },
       }));
