@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>ManaMind — Administration</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
@@ -11,1994 +11,1406 @@
 <meta name="apple-mobile-web-app-title" content="ManaMind">
 <link rel="icon" href="/static/img/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Spectral:wght@300;400;500&display=swap" rel="stylesheet" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/app.css">
 <style>
-:root {
-  --ink-900: #0c0910; --ink-850: #120c1a; --ink-800: #17101f;
-  --ink-card: #0f1624; --ink-card2: #111820;
-  --parch-100: #efe6d6; --parch-300: #cdbfa8; --parch-500: #9c8e79; --parch-600: #7c715f;
-  --gold: #c9a45c; --gold-soft: #d8bd83; --gold-line: rgba(201,164,92,.38); --gold-faint: rgba(201,164,92,.12);
-  --blue: #70b8f0; --blue-dim: rgba(100,180,255,.12); --blue-border: rgba(100,180,255,.32);
-  --teal: #5cc9b8; --teal-faint: rgba(92,201,184,.12); --teal-line: rgba(92,201,184,.3);
-  --purple: #a78bfa; --purple-faint: rgba(167,139,250,.12); --purple-border: rgba(167,139,250,.3);
-  --green: #4ade80; --green-faint: rgba(74,222,128,.12); --green-border: rgba(74,222,128,.28);
-  --red: #e07b7b; --red-faint: rgba(220,80,80,.1);
-  --amber: #f59e0b; --amber-faint: rgba(245,158,11,.12); --amber-border: rgba(245,158,11,.28);
-  --border: rgba(255,255,255,.07);
-  --serif-engraved: "Cinzel", Georgia, serif;
-  --serif-display: "Cormorant Garamond", Georgia, serif;
-  --serif-body: "Spectral", Georgia, serif;
-  --mono: "Cascadia Code", "Fira Code", Consolas, monospace;
-}
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { font-size: 14px; }
-body { font-family: var(--serif-body); background: var(--ink-900); color: var(--parch-100); min-height: 100vh; line-height: 1.55; }
-.page { max-width: 1400px; margin: 0 auto; padding: 0 24px 60px; }
+  /* aria-disabled garde le focus sur le bouton pendant l'attente : il lui faut
+     l'aspect que :disabled donne d'office. */
+  .admin .btn[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
 
-/* ── Header ── */
-.adm-header { display: flex; align-items: center; gap: 16px; padding: 18px 0 14px; border-bottom: 1px solid var(--gold-line); margin-bottom: 28px; }
-.adm-back { font-family: var(--serif-engraved); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; color: var(--parch-500); text-decoration: none; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--gold-line); background: var(--gold-faint); transition: .2s; flex-shrink: 0; }
-.adm-back:hover { border-color: var(--gold); color: var(--gold-soft); }
-.adm-title { font-family: var(--serif-engraved); font-size: 1rem; font-weight: 600; color: var(--gold-soft); letter-spacing: .07em; }
-.adm-sub { font-family: var(--serif-display); font-size: .9rem; font-style: italic; color: var(--parch-500); margin-left: 4px; }
-.adm-user { margin-left: auto; font-size: .7rem; color: var(--parch-500); display: flex; align-items: center; gap: 8px; min-width: 0; }
-.adm-user strong { color: var(--blue); font-family: var(--serif-engraved); font-weight: 500; }
-/* Une adresse de courriel ne se coupe pas toute seule : elle poussait l'entete
-   au-dela du bord droit sur telephone, et la page entiere avec elle. */
-.adm-user strong { overflow-wrap: anywhere; }
+  .admin-error { font-size: var(--text-sm); color: var(--danger); }
 
-/* Sous 720 px, l'entete se lit sur trois lignes plutot que de deborder : le
-   retour, le titre, puis le compte connecte. */
-@media (max-width: 720px) {
-  .adm-header { flex-wrap: wrap; gap: 10px; padding-top: 14px; }
-  .adm-user { margin-left: 0; flex-basis: 100%; }
-}
+  /* Une valeur peut etre une date entiere : sans coupure, elle sortait de sa
+     tuile sur telephone. */
+  .admin .stat__value { overflow-wrap: anywhere; }
+  @media (max-width: 860px) {
+    /* Un nombre impair de tuiles laissait un trou a cote de la derniere. */
+    .admin .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+  .admin .skeleton { min-height: 104px; }
 
-/* ── Layer header ── */
-.layer-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; margin-top: 22px; }
-.layer-label { font-family: var(--serif-engraved); font-size: .57rem; letter-spacing: .14em; text-transform: uppercase; color: var(--parch-600); }
-.layer-badge { font-family: var(--mono); font-size: .6rem; border-radius: 3px; padding: 1px 8px; }
-.badge-blue   { color: var(--blue);   background: var(--blue-dim);    border: 1px solid var(--blue-border); }
-.badge-purple { color: var(--purple); background: var(--purple-faint); border: 1px solid var(--purple-border); }
-.badge-green  { color: var(--green);  background: var(--green-faint);  border: 1px solid var(--green-border); }
-.layer-rule { flex: 1; height: 1px; background: var(--border); }
-/* La date du dernier entrainement, en bout de ligne de couche. Elle etait
-   posee en style en ligne, ou aucune regle d'ecran ne pouvait la reprendre :
-   son « nowrap » poussait la page 67 px hors de l'ecran a 320. */
-.layer-when { font-family: var(--serif-display); font-style: italic; font-size: .68rem;
-              color: var(--parch-600); white-space: nowrap; flex-shrink: 0; }
-@media (max-width: 720px) {
-  .layer-header { flex-wrap: wrap; }
-  .layer-when { white-space: normal; flex-basis: 100%; }
-}
+  /* Une tache lancee agrandit son panneau : les autres gardent leur hauteur. */
+  .admin-tasks { align-items: start; }
+  /* Sur deux colonnes, le plus haut des trois laissait un trou sous le premier. */
+  .admin-tasks > :nth-child(2) { grid-row: span 2; }
+  .admin-steps { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .admin-steps legend { padding: 0 0 var(--sp-2); }
+  .admin-steps .switch { align-items: flex-start; }
+  /* Sans tache suivie, sa place vide allongeait le panneau d'un ecart. */
+  .admin [data-task]:empty { display: none; }
 
-/* ── Actions du catalogue ── */
-/* Une action par ligne, et non des boutons alignes : chacune porte une phrase
-   qui dit sa duree et ce qu'elle ecrit. Trois libelles seuls ne suffiraient pas
-   a choisir entre une minute et deux heures. */
-.cat-actions { display: flex; flex-direction: column; gap: 10px; }
-.cat-action { display: flex; align-items: flex-start; gap: 14px; padding: 12px 0; border-top: 1px solid var(--border); }
-.cat-action:first-child { border-top: none; padding-top: 0; }
-.cat-action__main { flex: 1; min-width: 0; }
-.cat-action__title { font-size: .8rem; color: var(--parch-100); }
-.cat-action__desc { font-size: .68rem; color: var(--parch-500); margin-top: 3px; }
-/* Le motif d'indisponibilite se lit comme une panne : en rouge, il ferait
-   croire a une erreur alors que la machine fait simplement autre chose. */
-.cat-action__why { font-size: .64rem; color: var(--amber); margin-top: 4px; font-family: var(--mono); }
-.cat-action.is-off .cat-action__title { color: var(--parch-500); }
-@media (max-width: 640px) {
-  .cat-action { flex-direction: column; gap: 8px; }
-}
+  /* ── Suivi d'une tache ── */
+  .admin-task { padding-top: var(--sp-4); border-top: 1px solid var(--line); }
+  .admin-report > div { padding-block: var(--sp-2); border-top: 1px solid var(--line); font-size: var(--text-sm); }
+  /* Une hauteur fixe : le journal compte des centaines de lignes, et la page
+     sauterait a chaque releve. */
+  .admin-log {
+    height: 200px; overflow-y: auto;
+    font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6;
+    color: var(--text-2); overflow-wrap: anywhere;
+  }
+  /* Le retrait d'une ligne du journal dit de quoi elle depend. */
+  .admin-log p { white-space: pre-wrap; }
+  .admin-log .is-ok { color: var(--ok); }
+  .admin-log .is-wrong { color: var(--danger); }
+  .admin-log .is-step { color: var(--text); font-weight: 600; }
 
-/* ── Stats grid ── */
-.stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 4px; }
-@media (max-width: 900px) { .stats-row { grid-template-columns: repeat(2, 1fr); } }
+  /* ── Tableaux ── */
+  /* La largeur du bloc tranche, et non celle de l'ecran : a 1024 px, le menu
+     en prend un quart et le tableau ne tenait plus. */
+  .admin-list { container-type: inline-size; }
+  .admin-table { font-size: var(--text-sm); }
+  .admin-table :is(th, td) { padding: var(--sp-3) var(--sp-4); text-align: left; }
+  .admin-table tbody :is(th, td) { border-top: 1px solid var(--line); }
+  .admin-table thead th {
+    font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--text-3); white-space: nowrap;
+  }
+  .admin-table .is-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .admin-table__lead { font-weight: 600; overflow-wrap: anywhere; }
 
-.stat-card {
-  background: var(--ink-card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 16px 20px 14px;
-  position: relative; overflow: hidden;
-  transition: border-color .2s;
-}
-.stat-card::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
-  background: var(--accent, transparent);
-}
-.stat-card.accent-blue  { --accent: var(--blue); }
-.stat-card.accent-teal  { --accent: var(--teal); }
-.stat-card.accent-purple { --accent: var(--purple); }
-.stat-card.accent-green  { --accent: var(--green); }
-.stat-card.accent-amber  { --accent: var(--amber); }
-.stat-card.accent-red    { --accent: var(--red); }
+  .admin-sort {
+    display: inline-flex; align-items: center; gap: var(--sp-1);
+    vertical-align: top;
+    font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit;
+  }
+  .admin-sort:hover, [aria-sort$="ending"] .admin-sort { color: var(--text); }
+  .admin-sort svg { width: 12px; height: 12px; visibility: hidden; transform: rotate(-90deg); }
+  [aria-sort$="ending"] .admin-sort svg { visibility: visible; color: var(--accent); }
+  [aria-sort="descending"] .admin-sort svg { transform: rotate(90deg); }
+  /* La fleche passe devant : derriere, sa place decalait l'intitule de ses
+     chiffres. */
+  @container (min-width: 821px) {
+    .admin-table .is-num .admin-sort { flex-direction: row-reverse; }
+  }
 
-.stat-label { font-family: var(--serif-engraved); font-size: .55rem; letter-spacing: .12em; text-transform: uppercase; color: var(--parch-600); margin-bottom: 8px; }
-/* Certaines valeurs ne sont pas des nombres mais des phrases — « jamais
-   entraine », une date complete : sans point de coupure, elles debordaient la
-   tuile et poussaient la page au-dela du bord droit sur telephone. */
-.stat-val { font-size: 1.85rem; font-weight: 300; font-variant-numeric: tabular-nums; color: var(--parch-100); line-height: 1.1; overflow-wrap: anywhere; }
-.stat-val.loading { color: var(--parch-600); }
-.stat-val.c-blue   { color: var(--blue); }
-.stat-val.c-teal   { color: var(--teal); }
-.stat-val.c-purple { color: var(--purple); }
-.stat-val.c-green  { color: var(--green); }
-.stat-val.c-amber  { color: var(--amber); }
-.stat-val.c-red    { color: var(--red); }
-.stat-sub { margin-top: 6px; font-size: .65rem; color: var(--parch-600); font-family: var(--serif-display); font-style: italic; }
+  /* La barre se lit avec son chiffre : la teinte ne porte rien seule. */
+  .admin-cover { display: flex; align-items: center; gap: var(--sp-2); white-space: nowrap; }
+  .admin-cover .progress { flex: 1; min-width: 48px; }
+  /* « 100 % » raccourcissait sa barre : d'une ligne a l'autre, elles ne se
+     comparaient plus. */
+  .admin-cover .num { min-width: 5ch; text-align: right; }
+  .admin-cover--high .progress__bar { background: var(--ok); }
+  .admin-cover--low .progress__bar { background: var(--danger); }
 
-/* ── Alerte commanders vide ── */
-.empty-alert { display: none; margin: 16px 0 0; padding: 12px 18px; border-radius: 7px; background: var(--amber-faint); border: 1px solid var(--amber-border); font-size: .78rem; color: var(--parch-300); }
-.empty-alert strong { color: var(--amber); font-family: var(--serif-engraved); font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; }
+  /* Faute de place, chaque ligne devient une fiche : le nom en titre, puis les
+     valeurs, chacune sous l'intitule de sa colonne. */
+  @container (max-width: 820px) {
+    .admin-table, .admin-table :is(tbody, th, td) { display: block; }
+    .admin-table :is(th, td), .admin-table .is-num { padding: 0; text-align: left; }
+    /* Une adresse e-mail n'a pas ou se couper : elle passait sur sa voisine. */
+    .admin-table tbody :is(th, td) { border: 0; min-width: 0; overflow-wrap: anywhere; }
+    .admin-table tbody tr {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+      gap: var(--sp-3);
+      padding: var(--sp-4); border-top: 1px solid var(--line);
+    }
+    .admin-table .admin-table__lead { order: -1; grid-column: 1 / -1; }
+    .admin-table td::before {
+      content: attr(data-label); display: block;
+      font-size: var(--text-xs); color: var(--text-3);
+    }
+    .admin-table td.is-wide { grid-column: 1 / -1; }
+    /* Le bouton de la ligne se range a cote de son titre. */
+    .admin-table tr:has(.is-corner) .admin-table__lead { grid-column: 1 / -2; }
+    .admin-table td.is-corner { order: -1; grid-column: -2 / -1; justify-self: end; }
+    .admin-table td.is-corner::before { content: none; }
 
-/* ── Panels ── */
-.panels-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 28px; margin-bottom: 32px; }
-@media (max-width: 800px) { .panels-row { grid-template-columns: 1fr; } }
-.panel { background: var(--ink-card); border: 1px solid var(--border); border-radius: 10px; padding: 22px 24px; }
-.panel-title { font-family: var(--serif-engraved); font-size: .65rem; letter-spacing: .13em; text-transform: uppercase; color: var(--parch-600); margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-.panel-hint { font-size: .7rem; color: var(--parch-600); font-style: italic; margin-top: 8px; }
+    /* Des intitules, il ne reste que ceux qui trient. */
+    .admin-table thead { display: block; padding: var(--sp-3) var(--sp-4); }
+    .admin-table thead tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4); }
+    .admin-table thead tr::before { content: "Trier par"; font-size: var(--text-sm); color: var(--text-2); }
+    .admin-table thead th:not([aria-sort]), .admin-table:not(:has([aria-sort])) thead { display: none; }
+  }
+  @media (pointer: coarse) {
+    .admin-sort { min-width: var(--tap); min-height: var(--tap); }
+  }
 
-/* ── Form ── */
-.form-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-.field { display: flex; flex-direction: column; gap: 4px; }
-.field label { font-size: .6rem; color: var(--parch-600); font-family: var(--serif-engraved); letter-spacing: .08em; text-transform: uppercase; }
-.field input[type=number] { width: 90px; padding: 7px 10px; border-radius: 5px; border: 1px solid rgba(100,180,255,.22); background: rgba(0,0,0,.3); color: var(--parch-100); font-family: var(--mono); font-size: .82rem; outline: none; transition: border-color .2s; }
-.field input[type=number]:focus { border-color: var(--blue); }
-.field select { padding: 7px 10px; border-radius: 5px; border: 1px solid rgba(100,180,255,.22); background: rgba(0,0,0,.55); color: var(--parch-100); font-family: var(--serif-body); font-size: .78rem; outline: none; cursor: pointer; transition: border-color .2s; }
-.field select:focus { border-color: var(--blue); }
-.field select option { background: var(--ink-850); }
+  /* Un lien ou un mot de passe se recopie en entier, d'un seul geste. */
+  .admin-code {
+    font-family: var(--font-mono); font-weight: 400;
+    overflow-wrap: anywhere; user-select: all;
+  }
 
-/* ── Toggle headless ── */
-.headless-toggle { display: flex; align-items: center; gap: 8px; margin-top: 12px; cursor: pointer; width: fit-content; }
-.headless-toggle input[type=checkbox] { appearance: none; width: 32px; height: 18px; border-radius: 9px; background: rgba(255,255,255,.1); border: 1px solid var(--border); position: relative; cursor: pointer; transition: background .2s; flex-shrink: 0; }
-.headless-toggle input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--parch-600); transition: transform .2s, background .2s; }
-.headless-toggle input[type=checkbox]:checked { background: var(--amber-faint); border-color: var(--amber-border); }
-.headless-toggle input[type=checkbox]:checked::after { transform: translateX(14px); background: var(--amber); }
-.headless-toggle span { font-size: .68rem; color: var(--parch-600); font-family: var(--serif-engraved); letter-spacing: .07em; text-transform: uppercase; }
-.headless-toggle input:checked + span { color: var(--amber); }
-
-/* ── Step selector (ML retrain) ── */
-.step-list { margin: 10px 0 14px; display: flex; flex-direction: column; gap: 5px; }
-.step-list-header { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
-.step-list-label { font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; color: var(--parch-600); font-family: var(--serif-engraved); }
-.btn-link { background: none; border: none; padding: 0; font-size: .65rem; color: var(--purple); cursor: pointer; font-family: inherit; line-height: 1; }
-.btn-link:hover { text-decoration: underline; }
-.btn-link-sep { color: var(--border); font-size: .65rem; user-select: none; }
-.step-item { display: flex; align-items: center; gap: 9px; cursor: pointer; font-size: .72rem; color: var(--fg); padding: 6px 9px; border-radius: 4px; border: 1px solid transparent; transition: border-color .15s, background .15s; }
-.step-item:hover { background: var(--purple-faint); border-color: var(--purple-border); }
-.step-item input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; min-width: 14px; border: 1px solid var(--border); border-radius: 3px; background: transparent; cursor: pointer; position: relative; transition: background .15s, border-color .15s; }
-.step-item input[type=checkbox]:checked { background: var(--purple); border-color: var(--purple); }
-.step-item input[type=checkbox]:checked::after { content: ''; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: 2px solid #fff; border-top: none; border-left: none; transform: rotate(45deg); }
-.step-hint { font-size: .64rem; color: var(--parch-600); font-style: italic; margin-left: 2px; }
-
-/* ── Buttons ── */
-.btn { padding: 8px 18px; border-radius: 5px; cursor: pointer; border: none; font-family: var(--serif-engraved); font-size: .6rem; letter-spacing: .1em; text-transform: uppercase; transition: opacity .2s, background .2s; }
-.btn:disabled { opacity: .38; cursor: default; }
-.btn-blue  { background: var(--blue-dim);    color: var(--blue);   border: 1px solid var(--blue-border); }
-.btn-blue:hover:not(:disabled)  { background: rgba(100,180,255,.22); }
-.btn-teal  { background: var(--teal-faint);  color: var(--teal);   border: 1px solid var(--teal-line); }
-.btn-teal:hover:not(:disabled)  { background: rgba(92,201,184,.2); }
-.btn-amber { background: var(--amber-faint); color: var(--amber);  border: 1px solid var(--amber-border); }
-.btn-amber:hover:not(:disabled) { background: rgba(245,158,11,.2); }
-.btn-ghost  { background: none; color: var(--parch-500); border: 1px solid var(--border); }
-.btn-ghost:hover:not(:disabled)  { background: rgba(255,255,255,.04); }
-.btn-purple { background: var(--purple-faint); color: var(--purple); border: 1px solid var(--purple-border); }
-.btn-purple:hover:not(:disabled) { background: rgba(167,139,250,.2); }
-.btn-red   { background: var(--red-faint); color: var(--red); border: 1px solid rgba(220,80,80,.25); }
-.btn-red:hover:not(:disabled)   { background: rgba(220,80,80,.18); }
-.btn-xs { font-size: .58rem; padding: 5px 12px; }
-.ml-auto { margin-left: auto; }
-
-/* ── Panel states ── */
-.panel-state { margin-top: 14px; }
-.running-box { display: flex; align-items: center; gap: 10px; font-size: .78rem; color: var(--parch-500); }
-.spinner { width: 18px; height: 18px; flex-shrink: 0; border: 2px solid rgba(100,180,255,.18); border-top-color: var(--blue); border-radius: 50%; animation: spin .7s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.run-elapsed { margin-left: auto; font-family: var(--mono); font-size: .7rem; color: var(--parch-600); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-.prog-wrap { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.prog-bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.07); overflow: hidden; }
-.prog-fill { height: 100%; border-radius: 2px; background: var(--blue); transition: width .4s ease; }
-.prog-label { font-family: var(--mono); font-size: .6rem; color: var(--parch-600); white-space: nowrap; min-width: 110px; }
-.run-commander { display: none; align-items: center; gap: 8px; margin-top: 8px; padding: 5px 10px; background: var(--teal-faint); border: 1px solid var(--teal-line); border-radius: 5px; }
-.run-cmd-idx { font-family: var(--mono); font-size: .62rem; color: var(--teal); flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.run-cmd-name { font-size: .75rem; color: var(--parch-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-log { margin-top: 10px; height: 160px; overflow-y: auto; border: 1px solid var(--border); border-radius: 5px; background: rgba(0,0,0,.25); padding: 8px 10px; font-family: var(--mono); font-size: .6rem; line-height: 1.6; scroll-behavior: smooth; }
-.run-log::-webkit-scrollbar { width: 5px; } .run-log::-webkit-scrollbar-track { background: transparent; } .run-log::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 3px; }
-.log-entry { color: var(--parch-500); white-space: pre-wrap; word-break: break-all; }
-.log-entry .log-ts { color: var(--parch-600); margin-right: 6px; user-select: none; }
-.log-entry.log-ok   { color: var(--green); }
-.log-entry.log-err  { color: var(--red); }
-.log-entry.log-cmd  { color: var(--teal); }
-.done-badge { display: inline-block; font-size: .6rem; font-family: var(--serif-engraved); letter-spacing: .1em; text-transform: uppercase; color: var(--green); border: 1px solid var(--green-border); background: var(--green-faint); border-radius: 3px; padding: 2px 8px; margin-bottom: 10px; }
-.done-badge.stopped { color: var(--amber); border-color: var(--amber-border); background: var(--amber-faint); }
-.report-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: .8rem; }
-.report-row:last-child { border-bottom: none; }
-.report-label { color: var(--parch-500); }
-.report-val { font-variant-numeric: tabular-nums; font-weight: 500; }
-.v-green { color: var(--green); } .v-blue { color: var(--blue); } .v-red { color: var(--red); } .v-teal { color: var(--teal); }
-.error-box { margin-top: 10px; padding: 10px 14px; border-radius: 6px; background: var(--red-faint); border: 1px solid rgba(220,80,80,.22); font-family: var(--mono); font-size: .67rem; color: var(--red); word-break: break-all; }
-
-/* ── Estimation de durée ── */
-.timing-estimate { font-size: .68rem; color: var(--parch-600); margin-top: 8px; font-family: var(--serif-display); font-style: italic; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.timing-estimate .t-hl { color: var(--teal); font-style: normal; font-family: var(--mono); font-size: .72rem; }
-.timing-reset { background: none; border: none; color: var(--parch-600); font-size: .6rem; font-family: var(--serif-engraved); letter-spacing: .06em; text-transform: uppercase; cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 2px; transition: color .2s; }
-.timing-reset:hover { color: var(--red); }
-
-/* ── Commander section header ── */
-.sec-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
-.sec-title { font-family: var(--serif-engraved); font-size: .65rem; letter-spacing: .13em; text-transform: uppercase; color: var(--parch-500); }
-.sec-count { font-size: .7rem; color: var(--parch-600); background: rgba(255,255,255,.05); border-radius: 3px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
-
-/* ── Filter ── */
-.filter-bar { margin-bottom: 12px; }
-/* Largeur souhaitee, pas imposee : a 320 px, les 280 px fixes debordaient de
-   la colonne une fois les marges de page retirees. */
-.filter-bar input { padding: 7px 12px; border-radius: 5px; border: 1px solid var(--border); background: rgba(0,0,0,.25); color: var(--parch-100); font-family: var(--serif-body); font-size: .82rem; outline: none; width: 100%; max-width: 280px; transition: border-color .2s; }
-.filter-bar input:focus { border-color: var(--blue-border); }
-.filter-bar input::placeholder { color: var(--parch-600); }
-
-/* ── Table ── */
-.table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--border); }
-table { width: 100%; border-collapse: collapse; font-size: .78rem; min-width: 680px; }
-thead { background: rgba(255,255,255,.03); }
-th { padding: 10px 14px; text-align: left; font-family: var(--serif-engraved); font-size: .57rem; letter-spacing: .1em; text-transform: uppercase; color: var(--parch-600); border-bottom: 1px solid var(--border); white-space: nowrap; }
-th.sortable { cursor: pointer; user-select: none; }
-th.sortable:hover { color: var(--parch-300); }
-th.sort-active { color: var(--blue); }
-td { padding: 9px 14px; color: var(--parch-300); border-bottom: 1px solid rgba(255,255,255,.04); vertical-align: middle; }
-tbody tr:last-child td { border-bottom: none; }
-tbody tr:hover td { background: rgba(255,255,255,.02); }
-td.n-name { color: var(--parch-100); font-weight: 500; }
-td.n-num { font-variant-numeric: tabular-nums; text-align: right; }
-
-/* ── Barre de couverture ── */
-.cov-wrap { display: flex; align-items: center; gap: 8px; }
-.cov-bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255,255,255,.06); overflow: hidden; min-width: 60px; }
-.cov-fill { height: 100%; border-radius: 2px; transition: width .3s; }
-.cov-fill.lvl-high   { background: var(--green); }
-.cov-fill.lvl-mid    { background: var(--amber); }
-.cov-fill.lvl-low    { background: var(--red); }
-.cov-pct { font-size: .68rem; color: var(--parch-600); font-variant-numeric: tabular-nums; min-width: 34px; }
-
-/* ── Color pips ── */
-.ci-pips { display: flex; gap: 4px; align-items: center; }
-.ci-pip { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255,255,255,.15); flex-shrink: 0; }
-.pip-W { background: #f5f3e0; } .pip-U { background: #4a8cd4; } .pip-B { background: #5a5564; }
-.pip-R { background: #c8453a; } .pip-G { background: #357a42; } .pip-C { background: #8a8898; }
-
-/* ── Badges ── */
-.badge { display: inline-block; font-family: var(--serif-engraved); font-size: .55rem; letter-spacing: .08em; text-transform: uppercase; border-radius: 3px; padding: 2px 8px; white-space: nowrap; }
-.b-never  { color: var(--red);   background: var(--red-faint);   border: 1px solid rgba(220,80,80,.22); }
-.b-stale  { color: var(--amber); background: var(--amber-faint); border: 1px solid var(--amber-border); }
-.b-recent { color: var(--green); background: var(--green-faint); border: 1px solid var(--green-border); }
-.empty-msg td { text-align: center; color: var(--parch-600); padding: 28px; font-style: italic; }
-/* ── Onglets ── */
-/* Les quatre onglets ne tiennent pas sur une ligne de telephone : le quatrieme
-   sortait de l'ecran, et rien ne disait qu'il existait. Ils passent a la ligne
-   plutot que de defiler — quatre libelles courts y tiennent en deux rangees. */
-.tabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 24px 0 2px; border-bottom: 1px solid var(--border); }
-.tab { padding: 10px 22px; background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer;
-       font-family: var(--serif-engraved); font-size: .62rem; letter-spacing: .13em; text-transform: uppercase;
-       color: var(--parch-600); transition: color .2s, border-color .2s; }
-.tab:hover { color: var(--parch-300); }
-.tab.active { color: var(--blue); border-bottom-color: var(--blue); }
-.tab-panel[hidden] { display: none; }
-
-/* ── Retours ── */
-/* Un retour est un paragraphe, pas une ligne de tableau : une fiche le laisse
-   respirer sur toute la largeur, et l'entete porte qui l'a ecrit et quand. */
-.fb-list { display: flex; flex-direction: column; gap: 10px; }
-.fb-item { border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; background: var(--ink-card2); }
-/* Un retour deja traite recule d'un ton : il reste lisible, mais l'oeil va
-   d'abord a ce qui vient d'arriver. */
-.fb-item.is-handled { opacity: .5; }
-.fb-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.fb-author { font-family: var(--serif-engraved); font-size: .68rem; letter-spacing: .08em; color: var(--gold-soft); }
-.fb-date { font-family: var(--mono); font-size: .6rem; color: var(--parch-600); }
-.fb-actions { margin-left: auto; display: flex; gap: 6px; }
-.fb-msg { font-family: var(--serif-body); font-size: .82rem; line-height: 1.65; color: var(--parch-100); white-space: pre-wrap; }
-.fb-empty { text-align: center; color: var(--parch-600); padding: 28px; font-style: italic; }
-/* Compteur des retours en attente, colle au libelle de l'onglet. */
-.tab-count { font-family: var(--mono); font-size: .58rem; color: var(--amber); background: var(--amber-faint);
-             border: 1px solid var(--amber-border); border-radius: 3px; padding: 1px 6px; margin-left: 7px; }
-
-/* ── Utilisateurs ── */
-.usr-role { font-family: var(--mono); font-size: .62rem; border-radius: 3px; padding: 2px 8px; white-space: nowrap; }
-.usr-role.is-admin { color: var(--purple); background: var(--purple-faint); border: 1px solid var(--purple-border); }
-.usr-role.is-user  { color: var(--parch-500); background: rgba(255,255,255,.03); border: 1px solid var(--border); }
-.usr-state { font-size: .68rem; white-space: nowrap; }
-.usr-state.on  { color: var(--green); }
-.usr-state.off { color: var(--red); }
-.usr-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.usr-self { font-size: .62rem; color: var(--parch-600); font-style: italic; }
-.usr-secret { margin-top: 14px; padding: 14px 16px; border-radius: 6px;
-              background: var(--amber-faint); border: 1px solid var(--amber-border); }
-.usr-secret code { font-family: var(--mono); font-size: .95rem; color: var(--amber);
-                   user-select: all; word-break: break-all; }
-.inv-link { font-family: var(--mono); font-size: .68rem; color: var(--parch-500);
-            word-break: break-all; user-select: all; }
-
-/* ── Ecrans etroits ── */
-/* Cet ecran ne suit pas le socle : il a sa propre feuille, donc ses propres
-   reglages d'espace et de cible. */
-@media (max-width: 720px) {
-  /* 24 px de chaque cote, c'etait 48 px preleves sur 320 : les tuiles de
-     chiffres s'en trouvaient a 112 px de large. */
-  .page { padding: 0 14px 48px; }
-  .panel { padding: 16px 14px; }
-  /* Chaque commande de lancement prend sa ligne, avec son menu : serrees, elles
-     se chevauchaient des que le libelle d'une extension s'allongeait. */
-  .form-row { gap: 12px; }
-  .form-row .field { flex: 1 1 100%; }
-  .field input[type=number], .field select { width: 100%; }
-  /* Une action de maintenance se declenche pour de bon : un bouton trop petit
-     se touche de travers, et certaines de ces commandes tournent deux heures. */
-  .btn { min-height: 40px; }
-  .usr-actions { justify-content: flex-start; }
-}
-
-/* Au doigt, les memes minimums que le reste du projet. Le tableau garde ses
-   lignes denses : il se lit, il ne s'actionne pas. */
-@media (pointer: coarse) {
-  .btn, .btn-xs { min-height: 44px; padding-inline: 20px; }
-  /* Les libelles sont en petites capitales de 9 px : le remplissage seul
-     n'amenait l'onglet qu'a 41 px. */
-  .tab { min-height: 44px; }
-  /* 16 px : en dessous, Safari sur iOS zoome sur le champ au premier appui. */
-  .field input[type=number], .field select, .filter-bar input { font-size: 16px; min-height: 44px; }
-  .adm-back { min-height: 44px; display: inline-flex; align-items: center; }
-
-  /* Les cases a cocher sont dessinees a la main et volontairement petites :
-     c'est la ligne entiere qui recoit l'appui, elle leur sert d'etiquette. */
-  .step-item, .headless-toggle { min-height: 44px; }
-  .step-item input[type=checkbox] { width: 20px; height: 20px; min-width: 20px; }
-  .step-item input[type=checkbox]:checked::after { left: 6px; top: 2px; width: 5px; height: 10px; }
-  .headless-toggle input[type=checkbox] { width: 44px; height: 26px; border-radius: 13px; }
-  .headless-toggle input[type=checkbox]::after { top: 3px; left: 3px; width: 18px; height: 18px; }
-  .headless-toggle input[type=checkbox]:checked::after { transform: translateX(18px); }
-
-  /* Deux commandes secondaires ecrites en texte souligne : elles gardent leur
-     discretion mais cessent de se limiter a la hauteur de leurs lettres. */
-  /* « tout » et « aucun » ne font que quatre lettres : la largeur minimale leur
-     donne une cible carree sans changer leur aspect de lien. */
-  .timing-reset, .btn-link { min-height: 44px; min-width: 44px; padding-inline: 4px; }
-  .step-list-header { gap: 10px; }
-}
-
+  .admin-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
-<div class="page">
 
-  <!-- Header -->
-  <header class="adm-header">
-    <a href="/" class="adm-back">← Accueil</a>
-    <div>
-      <span class="adm-title">ManaMind</span>
-      <span class="adm-sub">— Administration Scraping</span>
-    </div>
-    <div class="adm-user" id="userInfo" style="display:none;">
-      Connecté : <strong id="userEmail">—</strong>
-    </div>
-  </header>
+<div id="page" class="admin">
+  <h1 class="h2">Administration</h1>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="Scraping" role="tab">Scraping</button>
-    <button class="tab" data-tab="Catalogue" role="tab">Catalogue</button>
-    <button class="tab" data-tab="Users" role="tab">Utilisateurs</button>
-    <button class="tab" data-tab="Feedback" role="tab">Retours<span class="tab-count" id="fbBadge" hidden></span></button>
-  </nav>
+  <div class="stack-6" id="admin" hidden>
+    <div class="view-tabs" id="tabs" aria-label="Rubriques de l’administration">
+      <button class="view-tab" type="button" data-tab="collecte">Collecte</button>
+      <button class="view-tab" type="button" data-tab="catalogue">Catalogue</button>
+      <button class="view-tab" type="button" data-tab="comptes">Comptes</button>
+      <button class="view-tab" type="button" data-tab="avis">Avis
+        <span class="view-tab__count" id="pending" hidden></span></button>
+    </div>
 
-  <div class="tab-panel" id="tabScraping">
+    <div id="view">
 
-  <!-- ── Bronze layer — deck_cards ── -->
-  <div class="layer-header">
-    <span class="layer-label">Bronze layer</span>
-    <span class="layer-badge badge-blue">deck_cards</span>
-    <div class="layer-rule"></div>
-  </div>
-  <div class="stats-row">
-    <div class="stat-card accent-blue">
-      <div class="stat-label">Décks distincts</div>
-      <div class="stat-val c-blue loading" id="statDecks">—</div>
-      <div class="stat-sub">deck_ids uniques scrapés</div>
-    </div>
-    <div class="stat-card accent-teal">
-      <div class="stat-label">Commandants uniques</div>
-      <div class="stat-val c-teal loading" id="statUniqueCmd">—</div>
-      <div class="stat-sub">noms distincts dans deck_cards, paires rares comprises</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Lignes totales</div>
-      <div class="stat-val loading" id="statRows">—</div>
-      <div class="stat-sub">cartes × décks</div>
-    </div>
-    <div class="stat-card accent-blue" style="border-style:dashed; opacity:.7;">
-      <div class="stat-label">Moyenne cartes / deck</div>
-      <div class="stat-val loading" id="statAvg">—</div>
-      <div class="stat-sub">lignes ÷ décks</div>
-    </div>
-  </div>
-
-  <!-- ── Bronze layer — commanders ── -->
-  <div class="layer-header" style="margin-top:16px;">
-    <span class="layer-label">Bronze layer</span>
-    <span class="layer-badge badge-blue">commanders</span>
-    <div class="layer-rule"></div>
-  </div>
-  <div class="stats-row">
-    <div class="stat-card accent-teal">
-      <div class="stat-label">Commandants enregistrés</div>
-      <div class="stat-val c-teal loading" id="statCommanders">—</div>
-      <div class="stat-sub">dans la table commanders</div>
-    </div>
-    <div class="stat-card accent-amber">
-      <div class="stat-label">Jamais scrapés</div>
-      <div class="stat-val c-amber loading" id="statPending">—</div>
-      <div class="stat-sub">last_scraped_at IS NULL</div>
-    </div>
-    <div class="stat-card accent-green">
-      <div class="stat-label">Derniers decks récents</div>
-      <div class="stat-val c-green loading" id="statRecentRun">—</div>
-      <div class="stat-sub" id="statRecentRunSub">dernier scraping des decks récents</div>
-    </div>
-    <div class="stat-card" style="border-style:dashed; opacity:.7;">
-      <div class="stat-label">Couverture</div>
-      <div class="stat-val loading" id="statCoverage">—</div>
-      <div class="stat-sub" id="statCoverageSub">commandants avec ≥ 100 decks en base</div>
-    </div>
-  </div>
-
-  <!-- ── Silver layer — stats ML ── -->
-  <div class="layer-header" style="margin-top:16px;">
-    <span class="layer-label">Silver layer</span>
-    <span class="layer-badge badge-purple">deck_stat_commander</span>
-    <span class="layer-badge badge-purple">deck_stat_global</span>
-    <div class="layer-rule"></div>
-    <span class="layer-when" id="statMlLastTrained"></span>
-  </div>
-  <div class="stats-row">
-    <div class="stat-card accent-purple">
-      <div class="stat-label">Commandants analysés</div>
-      <div class="stat-val c-purple loading" id="statMlCmd">—</div>
-      <div class="stat-sub">avec statistiques calculées</div>
-    </div>
-    <div class="stat-card accent-purple">
-      <div class="stat-label">Cartes en statistiques</div>
-      <div class="stat-val c-purple loading" id="statMlCards">—</div>
-      <div class="stat-sub">deck_stat_global</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">Entrées deck_stat</div>
-      <div class="stat-val loading" id="statMlEntries">—</div>
-      <div class="stat-sub">lignes deck_stat_commander</div>
-    </div>
-    <div class="stat-card" style="border-style:dashed; opacity:.7;">
-      <div class="stat-label">Avg cartes / commandant</div>
-      <div class="stat-val loading" id="statMlAvg">—</div>
-      <div class="stat-sub">entrées ÷ commandants</div>
-    </div>
-  </div>
-
-  <!-- Alerte si commanders vide -->
-  <div class="empty-alert" id="emptyAlert">
-    <strong>Table commanders vide</strong> — Aucun commandant enregistré pour le scraping ciblé.
-    Utilisez <em>Synchroniser depuis décks</em> pour peupler la table depuis deck_cards,
-    ou importez un fichier TOPCOMMANDER.csv via la CLI.
-  </div>
-
-  <!-- ── Panels ── -->
-  <div class="panels-row">
-
-    <!-- Scrape récents -->
-    <div class="panel">
-      <div class="panel-title">Scraper les décks récents</div>
-      <div class="form-row">
-        <div class="field">
-          <label>Nb de décks</label>
-          <input type="number" id="recentLimit" min="10" max="2000" value="300" />
-        </div>
-        <button class="btn btn-blue" id="recentLaunchBtn">Lancer</button>
-      </div>
-      <label class="headless-toggle">
-        <input type="checkbox" id="recentShowBrowser" />
-        <span>Afficher le navigateur</span>
-      </label>
-      <div class="timing-estimate" id="recentEstimate" style="display:none;"></div>
-
-      <div class="panel-state" id="recentState" style="display:none;">
-        <div id="recentRunning" style="display:none; margin-top:14px;">
-          <div class="running-box">
-            <div class="spinner"></div>
-            <span id="recentPhase">Initialisation…</span>
-            <button class="btn btn-red btn-xs" id="recentStopBtn" style="margin-left:auto;">Arrêter</button>
-            <span class="run-elapsed" id="recentElapsed">00:00</span>
+      <!-- ── Collecte ── -->
+      <div class="stack-6" data-view="collecte">
+        <section class="stack" aria-labelledby="figuresTitle">
+          <div class="section-head">
+            <h2 class="h3" id="figuresTitle" tabindex="-1">Chiffres</h2>
+            <button class="btn btn--sm" type="button" data-act="recount">Recalculer les chiffres</button>
           </div>
-          <div class="prog-wrap">
-            <div class="prog-bar"><div class="prog-fill" id="recentProgFill" style="width:0%"></div></div>
-            <span class="prog-label" id="recentProgLabel"></span>
+          <div class="stack-6" id="figures" aria-busy="true">
+            <p class="small muted">Lecture des chiffres… Après un redémarrage du serveur, le premier
+              calcul peut prendre plus d’une minute.</p>
+            <div class="stats"><div class="skeleton"></div><div class="skeleton"></div>
+              <div class="skeleton"></div><div class="skeleton"></div></div>
           </div>
-          <div class="run-log" id="recentLog"></div>
-        </div>
-        <div id="recentDone" style="display:none; margin-top:14px;">
-          <div class="done-badge">Terminé</div>
-          <div id="recentReport"></div>
-          <div style="margin-top:12px;"><button class="btn btn-ghost btn-xs" id="recentResetBtn">Nouveau scrape</button></div>
-        </div>
-        <div id="recentError" style="display:none;" class="error-box"></div>
-      </div>
-    </div>
+        </section>
 
-    <!-- Scrape par commandant -->
-    <div class="panel">
-      <div class="panel-title">Scraper par commandant</div>
-      <div class="form-row">
-        <div class="field">
-          <label>Sélection</label>
-          <select id="staleMode">
-            <option value="stale">Pas récemment scrapés</option>
-            <option value="min_decks">Moins de decks en base</option>
-            <option value="named">Un commandant précis</option>
-          </select>
-        </div>
-        <div class="field" id="staleNameField" style="display:none;flex:1;">
-          <label>Commandant</label>
-          <input type="text" id="staleName" list="staleNameList" autocomplete="off"
-                 placeholder="Nom exact, ou « A &amp; B » pour des partenaires" />
-          <datalist id="staleNameList"></datalist>
-        </div>
-      </div>
-      <div class="form-row" style="margin-top:10px;">
-        <div class="field" id="staleCountField">
-          <label>Nb commandants</label>
-          <input type="number" id="staleCount" min="1" max="2000" value="1" />
-        </div>
-        <div class="field">
-          <label>Décks / cmd.</label>
-          <input type="number" id="staleLimitPer" min="10" max="1000" value="200" />
-        </div>
-        <button class="btn btn-teal" id="staleLaunchBtn">Lancer</button>
-      </div>
-      <label class="headless-toggle">
-        <input type="checkbox" id="staleShowBrowser" />
-        <span>Afficher le navigateur</span>
-      </label>
-      <p class="panel-hint" style="margin-top:10px;" id="staleHint">Cible les commandants dont le dernier scrape est le plus ancien (jamais scrapés en priorité).</p>
-      <div class="timing-estimate" id="staleEstimate" style="display:none;"></div>
+        <section class="stack" aria-labelledby="tasksTitle">
+          <h2 class="h3" id="tasksTitle">Tâches</h2>
+          <div class="grid-2 admin-tasks">
 
-      <div class="panel-state" id="staleState" style="display:none;">
-        <div id="staleRunning" style="display:none; margin-top:14px;">
-          <div class="running-box">
-            <div class="spinner"></div>
-            <span id="stalePhase">Initialisation…</span>
-            <button class="btn btn-red btn-xs" id="staleStopBtn" style="margin-left:auto;">Arrêter</button>
-            <span class="run-elapsed" id="staleElapsed">00:00</span>
+            <form class="panel" id="recentForm" novalidate>
+              <div class="panel__head"><h3 class="h4">Collecter les decks récents</h3></div>
+              <div class="panel__body stack">
+                <div class="field">
+                  <label class="label" for="recentLimit">Nombre de decks</label>
+                  <input class="input" id="recentLimit" type="number" inputmode="numeric"
+                         min="10" max="2000" value="300" aria-describedby="recentLimitError">
+                  <p class="admin-error" id="recentLimitError" hidden></p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="recentBrowser"><span class="switch__track"></span>
+                  <span>Afficher le navigateur</span>
+                </label>
+                <div class="stack-2 small muted" id="recentEstimate" hidden></div>
+                <button class="btn btn--outline" type="submit">Lancer la collecte</button>
+                <div data-task></div>
+              </div>
+            </form>
+
+            <form class="panel" id="staleForm" novalidate>
+              <div class="panel__head"><h3 class="h4">Collecter par commandant</h3></div>
+              <div class="panel__body stack">
+                <div class="field">
+                  <label class="label" for="staleMode">Commandants à collecter</label>
+                  <select class="select" id="staleMode" aria-describedby="staleHint">
+                    <option value="stale">Pas récemment collectés</option>
+                    <option value="min_decks">Moins de decks en base</option>
+                    <option value="named">Un commandant précis</option>
+                  </select>
+                  <p class="small muted" id="staleHint"></p>
+                </div>
+                <div class="field" id="staleNameField" hidden>
+                  <label class="label" for="staleName">Nom du commandant</label>
+                  <input class="input" id="staleName" type="text" list="staleNames" autocomplete="off"
+                         aria-describedby="staleNameHint staleNameError">
+                  <p class="small muted" id="staleNameHint">Nom exact, en anglais. Deux partenaires
+                    s’écrivent « A &amp; B ».</p>
+                  <p class="admin-error" id="staleNameError" hidden></p>
+                  <datalist id="staleNames"></datalist>
+                </div>
+                <div class="field" id="staleCountField">
+                  <label class="label" for="staleCount">Nombre de commandants</label>
+                  <input class="input" id="staleCount" type="number" inputmode="numeric"
+                         min="1" max="2000" value="1" aria-describedby="staleCountError">
+                  <p class="admin-error" id="staleCountError" hidden></p>
+                </div>
+                <div class="field">
+                  <label class="label" for="staleLimit">Decks par commandant</label>
+                  <input class="input" id="staleLimit" type="number" inputmode="numeric"
+                         min="10" max="1000" value="200" aria-describedby="staleLimitError">
+                  <p class="admin-error" id="staleLimitError" hidden></p>
+                </div>
+                <label class="switch">
+                  <input type="checkbox" id="staleBrowser"><span class="switch__track"></span>
+                  <span>Afficher le navigateur</span>
+                </label>
+                <div class="stack-2 small muted" id="staleEstimate" hidden></div>
+                <button class="btn btn--outline" type="submit">Lancer la collecte</button>
+                <div data-task></div>
+              </div>
+            </form>
+
+            <form class="panel" id="trainForm" novalidate>
+              <div class="panel__head"><h3 class="h4">Réentraîner les modèles</h3></div>
+              <div class="panel__body stack">
+                <fieldset class="admin-steps stack" aria-describedby="stepsError">
+                  <legend class="label">Étapes</legend>
+                  <div class="cluster-2">
+                    <button class="btn btn--ghost btn--sm" type="button" data-act="steps-all">Tout cocher</button>
+                    <button class="btn btn--ghost btn--sm" type="button" data-act="steps-none">Tout décocher</button>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" name="step" value="stats" checked><span class="switch__track"></span>
+                    <span>Calcul des statistiques <span class="muted">(mox_to_stats)</span></span>
+                  </label>
+                  <label class="switch">
+                    <input type="checkbox" name="step" value="tfidf" checked><span class="switch__track"></span>
+                    <span>Calcul TF-IDF <span class="muted">(compute_commander_tfidf)</span></span>
+                  </label>
+                  <label class="switch">
+                    <input type="checkbox" name="step" value="models" checked><span class="switch__track"></span>
+                    <span>Réentraînement des modèles <span class="muted">(retrain_models, environ une heure :
+                      embeddings, familles de cartes, XGBoost)</span></span>
+                  </label>
+                  <label class="switch">
+                    <input type="checkbox" name="step" value="reload" checked><span class="switch__track"></span>
+                    <span>Rechargement du moteur IA</span>
+                  </label>
+                  <label class="switch">
+                    <input type="checkbox" name="step" value="publish" checked><span class="switch__track"></span>
+                    <span>Publication sur le site en ligne <span class="muted">(deploy/publier.sh)</span></span>
+                  </label>
+                  <p class="admin-error" id="stepsError" hidden></p>
+                </fieldset>
+                <button class="btn btn--outline" type="submit">Lancer le réentraînement</button>
+                <div data-task></div>
+              </div>
+            </form>
+
           </div>
-          <div class="run-commander" id="staleCmdRow">
-            <span class="run-cmd-idx" id="staleCmdIdx">0/0</span>
-            <span class="run-cmd-name" id="staleCmdName">—</span>
+        </section>
+
+        <section class="stack" aria-labelledby="commandersTitle">
+          <div class="section-head">
+            <div class="section-head__title">
+              <h2 class="h3" id="commandersTitle" tabindex="-1">Commandants suivis</h2>
+              <span class="small muted num" id="commanderCount"></span>
+            </div>
+            <div class="cluster-2">
+              <button class="btn btn--sm" type="button" data-act="sync">Synchroniser depuis les decks</button>
+              <button class="btn btn--sm" type="button" data-act="refresh">Rafraîchir</button>
+            </div>
           </div>
-          <div class="prog-wrap">
-            <div class="prog-bar"><div class="prog-fill" id="staleProgFill" style="width:0%"></div></div>
-            <span class="prog-label" id="staleProgLabel"></span>
+          <!-- type="text" : ce filtre n'a rien a faire parmi les recherches recentes. -->
+          <div class="search" id="commanderSearch">
+            <input class="input" id="commanderFilter" type="text" autocomplete="off"
+                   placeholder="Filtrer par nom…" aria-label="Filtrer les commandants par nom">
           </div>
-          <div class="run-log" id="staleLog"></div>
-        </div>
-        <div id="staleDone" style="display:none; margin-top:14px;">
-          <div class="done-badge">Terminé</div>
-          <div id="staleReport"></div>
-          <div style="margin-top:12px;"><button class="btn btn-ghost btn-xs" id="staleResetBtn">Nouveau scrape</button></div>
-        </div>
-        <div id="staleError" style="display:none;" class="error-box"></div>
-      </div>
-    </div>
-
-  </div>
-
-  <!-- ── ML & Stats ── -->
-  <div class="sec-header" style="margin-top:4px; margin-bottom:16px;">
-    <span class="sec-title">Modèles ML</span>
-    <div class="layer-rule"></div>
-    <button class="btn btn-ghost btn-xs" id="fullRefreshBtn">Recalcul complet des stats</button>
-  </div>
-  <div class="panel" style="max-width:640px;">
-    <div class="panel-title">Réentraîner le modèle ML</div>
-    <div class="step-list">
-      <div class="step-list-header">
-        <span class="step-list-label">Étapes</span>
-        <span class="btn-link-sep" style="margin-left:auto;">·</span>
-        <button class="btn-link" id="mlSelectAll" type="button">Tout</button>
-        <span class="btn-link-sep">·</span>
-        <button class="btn-link" id="mlSelectNone" type="button">Aucun</button>
-        <span class="btn-link-sep">·</span>
-      </div>
-      <label class="step-item">
-        <input type="checkbox" id="mlStepStats" checked />
-        <span>Calcul des statistiques <em class="step-hint">(mox_to_stats)</em></span>
-      </label>
-      <label class="step-item">
-        <input type="checkbox" id="mlStepTfidf" checked />
-        <span>Calcul TF-IDF <em class="step-hint">(compute_commander_tfidf)</em></span>
-      </label>
-      <label class="step-item">
-        <input type="checkbox" id="mlStepModels" checked />
-        <span>Réentraînement des modèles <em class="step-hint">(retrain_models, environ 1 h : embeddings, familles de cartes, XGBoost)</em></span>
-      </label>
-      <label class="step-item">
-        <input type="checkbox" id="mlStepReload" checked />
-        <span>Rechargement du moteur IA</span>
-      </label>
-      <label class="step-item">
-        <input type="checkbox" id="mlStepPublish" checked />
-        <span>Publication sur le site en ligne <em class="step-hint">(deploy/publier.sh)</em></span>
-      </label>
-    </div>
-    <button class="btn btn-purple" id="mlRetrainBtn">Lancer le réentraînement</button>
-    <div class="panel-state" id="mlState" style="display:none;">
-      <div id="mlRunning" style="display:none; margin-top:14px;">
-        <div class="running-box">
-          <div class="spinner" style="border-top-color:var(--purple)"></div>
-          <span id="mlPhase">Initialisation…</span>
-          <span class="run-elapsed" id="mlElapsed">00:00</span>
-        </div>
-        <div class="prog-wrap">
-          <div class="prog-bar"><div class="prog-fill" id="mlProgFill" style="width:0%;background:var(--purple)"></div></div>
-          <span class="prog-label" id="mlProgLabel"></span>
-        </div>
-        <div class="run-log" id="mlLog"></div>
-      </div>
-      <div id="mlDone" style="display:none; margin-top:14px;">
-        <div class="done-badge">Terminé</div>
-        <div id="mlReport"></div>
-        <div style="margin-top:12px;"><button class="btn btn-ghost btn-xs" id="mlResetBtn">Nouveau réentraînement</button></div>
-      </div>
-      <div id="mlError" style="display:none;" class="error-box"></div>
-    </div>
-  </div>
-
-  <!-- Commander list -->
-  <div class="sec-header">
-    <span class="sec-title">Liste des commandants</span>
-    <span class="sec-count" id="cmdCount">—</span>
-    <button class="btn btn-amber btn-xs ml-auto" id="syncBtn">Synchroniser depuis décks</button>
-    <button class="btn btn-ghost btn-xs" id="refreshCmdBtn">Rafraîchir</button>
-  </div>
-
-  <div class="filter-bar">
-    <input type="text" id="cmdFilter" placeholder="Filtrer par nom…" />
-  </div>
-
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th class="sortable" data-col="rank" style="width:52px;">#</th>
-          <th class="sortable" data-col="name">Commandant</th>
-          <th style="width:80px;">CI</th>
-          <th class="sortable n-num" data-col="decks_in_db" style="width:90px;">En base</th>
-          <th class="sortable n-num" data-col="decks_extracted" style="width:90px;">Extraits</th>
-          <th style="width:130px;">Couverture</th>
-          <th class="sortable" data-col="last_scraped_at" style="width:130px;">Dernier scrape</th>
-          <th style="width:110px;">Statut</th>
-        </tr>
-      </thead>
-      <tbody id="cmdTableBody">
-        <tr class="empty-msg"><td colspan="8">Chargement…</td></tr>
-      </tbody>
-    </table>
-  </div>
-
-  </div><!-- /tabScraping -->
-
-  <div class="tab-panel" id="tabCatalogue" hidden>
-
-    <div class="layer-header">
-      <span class="layer-label">Catalogue Magic</span>
-      <span class="layer-badge badge-blue">scryfall_*</span>
-      <div class="layer-rule"></div>
-      <span id="catFresh" style="font-family:var(--serif-display);font-style:italic;font-size:.68rem;color:var(--parch-600);white-space:nowrap;"></span>
-    </div>
-
-    <div class="stats-row">
-      <div class="stat-card accent-blue">
-        <div class="stat-label">Cartes</div>
-        <div class="stat-val c-blue loading" id="catCards">&mdash;</div>
-        <div class="stat-sub">oracle distincts</div>
-      </div>
-      <div class="stat-card accent-teal">
-        <div class="stat-label">Éditions</div>
-        <div class="stat-val c-teal loading" id="catPrintings">&mdash;</div>
-        <div class="stat-sub">impressions, toutes langues</div>
-      </div>
-      <div class="stat-card accent-green">
-        <div class="stat-label">Liaisons de jetons</div>
-        <div class="stat-val c-green loading" id="catTokens">&mdash;</div>
-        <div class="stat-sub">carte &rarr; jeton engendré</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Extensions</div>
-        <div class="stat-val loading" id="catSets">&mdash;</div>
-        <div class="stat-sub">éditions Magic connues</div>
-      </div>
-    </div>
-
-    <div class="layer-header">
-      <span class="layer-label">Mettre à jour</span>
-      <div class="layer-rule"></div>
-    </div>
-
-    <div class="panel">
-      <p class="panel-hint" style="margin-top:0;margin-bottom:16px;">
-        ManaMind ne fabrique pas le catalogue, il le reçoit. Les actions offertes
-        dépendent donc de la machine : en ligne, le catalogue se tire de la base
-        partagée ; sur le poste de travail, c'est le pipeline MTG-DB qui l'écrit.
-      </p>
-
-      <div id="catActions" class="cat-actions">
-        <div class="empty-msg" style="padding:8px 0;">Chargement&hellip;</div>
-      </div>
-
-      <div class="panel-state" id="catState" style="display:none;">
-        <div id="catRunning" style="display:none; margin-top:14px;">
-          <div class="running-box">
-            <div class="spinner"></div>
-            <span id="catPhase">Initialisation&hellip;</span>
-            <button class="btn btn-red btn-xs" id="catStopBtn" style="margin-left:auto;">Arrêter</button>
-            <span class="run-elapsed" id="catElapsed">00:00</span>
+          <div class="stack" id="commanders" aria-busy="true">
+            <p class="small muted">Lecture des commandants…</p>
+            <div class="skeleton"></div>
           </div>
-          <div class="run-log" id="catLog"></div>
-        </div>
-        <div id="catDone" style="display:none; margin-top:14px;">
-          <div class="done-badge">Terminé</div>
-          <div id="catReport"></div>
-          <div style="margin-top:12px;">
-            <button class="btn btn-ghost btn-xs" id="catResetBtn">Revenir aux actions</button>
+        </section>
+      </div>
+
+      <!-- ── Catalogue ── -->
+      <div class="stack-6" data-view="catalogue" hidden>
+        <section class="stack" aria-labelledby="catalogueTitle">
+          <h2 class="h3" id="catalogueTitle" tabindex="-1">Catalogue Magic</h2>
+          <p class="note">ManaMind ne fabrique pas le catalogue, il le reçoit. Les actions offertes
+            dépendent donc de la machine : en ligne, le catalogue se tire de la base partagée ; sur le
+            poste de travail, c’est le pipeline MTG-DB qui l’écrit.</p>
+          <div class="stack-6" id="catalogue" aria-busy="true">
+            <p class="sr-only">Lecture du catalogue…</p>
+            <div class="stats"><div class="skeleton"></div><div class="skeleton"></div>
+              <div class="skeleton"></div><div class="skeleton"></div></div>
           </div>
-        </div>
-        <div id="catError" style="display:none;" class="error-box"></div>
+          <div data-task id="catalogueTask"></div>
+        </section>
       </div>
-    </div>
 
+      <!-- ── Comptes ── -->
+      <div class="stack-6" data-view="comptes" hidden>
+        <section class="stack" aria-labelledby="usersTitle">
+          <div class="section-head__title">
+            <h2 class="h3" id="usersTitle" tabindex="-1">Comptes</h2>
+            <span class="small muted num" id="userCount"></span>
+          </div>
+          <div id="users" aria-busy="true">
+            <p class="sr-only">Lecture des comptes…</p><div class="skeleton"></div>
+          </div>
+        </section>
+
+        <!-- Entre les deux listes : le mot de passe vient de la premiere, le lien
+             de la seconde, et ni l'un ni l'autre ne doit partir avec elles. -->
+        <div class="panel panel--accent" id="handOver" tabindex="-1" hidden></div>
+
+        <section class="stack" aria-labelledby="invitationsTitle">
+          <div class="section-head">
+            <h2 class="h3" id="invitationsTitle" tabindex="-1">Invitations</h2>
+            <button class="btn btn--sm" type="button" data-act="invite">Créer un lien d’invitation</button>
+          </div>
+          <p class="small muted">Un lien d’invitation vaut sept jours et ne sert qu’une fois.</p>
+          <div id="invitations" aria-busy="true">
+            <p class="sr-only">Lecture des invitations…</p><div class="skeleton"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ── Avis ── -->
+      <div class="stack-6" data-view="avis" hidden>
+        <section class="stack" aria-labelledby="feedbackTitle">
+          <div class="section-head__title">
+            <h2 class="h3" id="feedbackTitle" tabindex="-1">Avis reçus</h2>
+            <span class="small muted num" id="feedbackCount"></span>
+          </div>
+          <p class="small muted">Ce que les utilisateurs écrivent avec « Donner mon avis », dans leur
+            profil. Les messages en attente sont en tête.</p>
+          <div id="feedback" aria-busy="true">
+            <p class="sr-only">Lecture des avis…</p><div class="skeleton"></div>
+          </div>
+        </section>
+      </div>
+
+    </div>
   </div>
-
-  <div class="tab-panel" id="tabUsers" hidden>
-
-    <div class="layer-header">
-      <span class="layer-label">Comptes</span>
-      <span class="layer-badge badge-purple">users</span>
-      <div class="layer-rule"></div>
-      <span id="usrCount" style="font-family:var(--serif-display);font-style:italic;font-size:.68rem;color:var(--parch-600);white-space:nowrap;"></span>
-    </div>
-
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th style="width:46px;">#</th>
-            <th>Compte</th>
-            <th style="width:92px;">Role</th>
-            <th style="width:76px;">Etat</th>
-            <th class="n-num" style="width:84px;">Cartes</th>
-            <th class="n-num" style="width:70px;">Decks</th>
-            <th style="width:124px;">Derniere visite</th>
-            <th style="width:250px;"></th>
-          </tr>
-        </thead>
-        <tbody id="usrTableBody">
-          <tr class="empty-msg"><td colspan="8">Chargement&hellip;</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="error-box" id="usrError" style="display:none;margin-top:14px;"></div>
-    <div class="usr-secret" id="usrSecret" style="display:none;"></div>
-
-    <div class="layer-header" style="margin-top:26px;">
-      <span class="layer-label">Invitations</span>
-      <span class="layer-badge badge-green">invitations</span>
-      <div class="layer-rule"></div>
-      <button class="btn btn-teal btn-xs" id="invCreateBtn">Creer un lien</button>
-    </div>
-
-    <div class="panel">
-      <p class="panel-hint" style="margin-top:0;margin-bottom:14px;">
-        Un lien d'invitation vaut sept jours et ne sert qu'une fois.
-      </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Lien</th>
-              <th style="width:130px;">Cree par</th>
-              <th style="width:150px;">Etat</th>
-              <th style="width:110px;"></th>
-            </tr>
-          </thead>
-          <tbody id="invTableBody">
-            <tr class="empty-msg"><td colspan="4">Chargement&hellip;</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-  </div><!-- /tabUsers -->
-
-  <div class="tab-panel" id="tabFeedback" hidden>
-
-    <div class="layer-header">
-      <span class="layer-label">Retours</span>
-      <span class="layer-badge badge-green">user_feedback</span>
-      <div class="layer-rule"></div>
-      <span id="fbCount" style="font-family:var(--serif-display);font-style:italic;font-size:.68rem;color:var(--parch-600);white-space:nowrap;"></span>
-    </div>
-
-    <div class="panel">
-      <p class="panel-hint" style="margin-top:0;margin-bottom:14px;">
-        Ce que les utilisateurs écrivent depuis le bouton « Help me improve ».
-        Les messages en attente sont en tête.
-      </p>
-      <div class="fb-list" id="fbList">
-        <div class="fb-empty">Chargement&hellip;</div>
-      </div>
-    </div>
-
-    <div class="error-box" id="fbError" style="display:none;margin-top:14px;"></div>
-
-  </div><!-- /tabFeedback -->
-
 </div>
 
-<script src="/auth-guard.js"></script>
+<script src="/static/js/mm.js"></script>
 <script>
 (async () => {
+  'use strict';
 
-  // ── Auth ──────────────────────────────────────────────────────────────
-  async function getUser() {
-    try {
-      const u = JSON.parse(sessionStorage.getItem('_mm_user'));
-      if (u) return u;
-    } catch {}
-    try {
-      const r = await fetch('/auth/me');
-      const d = await r.json();
-      return d.authenticated ? d.user : null;
-    } catch { return null; }
+  const { el, els, esc, api } = MM;
+  const { int, pct, plural, since } = MM.fmt;
+
+  const user = await MM.boot({ title: 'Administration', nav: 'admin' });
+  if (!user) return;
+  // Chaque route verifie le role de son cote : un compte ordinaire ne verrait
+  // ici que des refus.
+  if (user.role !== 'admin') { location.replace('/'); return; }
+  el('#admin').hidden = false;
+
+  /* ── Affichage ────────────────────────────────────────────────────────── */
+
+  const dateTime = (iso) => new Date(iso).toLocaleString('fr-FR',
+    { dateStyle: 'medium', timeStyle: 'short' });
+  const clock = (iso) => new Date(iso).toLocaleTimeString('fr-FR',
+    { hour: '2-digit', minute: '2-digit' });
+
+  const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
+  /** Au-dela du million, un nombre entier ne tient plus dans sa tuile. */
+  const count = (value) => (value == null ? '—' : value < 1e6 ? int(value) : compact.format(value));
+
+  /** Une date ecrite en clair, son heure exacte en infobulle. */
+  const ago = (iso) => `<time datetime="${esc(iso)}" title="${esc(dateTime(iso))}">${since(iso)}</time>`;
+
+  const tiles = (list) => `<div class="stats">${list.map(([value, label, note = '']) => `
+    <div class="stat">
+      <span class="stat__value">${esc(value)}</span>
+      <span class="stat__label">${esc(label)}</span>
+      <span class="stat__note">${esc(note)}</span>
+    </div>`).join('')}</div>`;
+
+  /** Remplit `host` avec ce que rend `load`. Un echec se dit a la place de la
+   *  liste, avec un bouton qui relance l'action `retry`. */
+  async function fill(host, retry, load) {
+    let html;
+    try { html = await load(); } catch (error) { html = MM.failure(error.message, retry); }
+    const held = host.contains(document.activeElement);
+    MM.keepFocus(() => { host.innerHTML = html; });
+    host.removeAttribute('aria-busy');
+    // « Reessayer » disparait avec l'echec : la lecture reprend a la rubrique.
+    if (held && document.activeElement === document.body) el('h2', host.closest('section')).focus();
   }
 
-  const t0 = Date.now();
-  let user = null;
-  while (!user && Date.now() - t0 < 6000) {
-    user = await getUser();
-    if (!user) await new Promise(r => setTimeout(r, 150));
+  /** Mene une action sans quitter son bouton : il dit ce qu'il attend et ignore
+   *  les appuis suivants. aria-disabled et non disabled, qui lacherait le focus. */
+  async function during(button, label, work) {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    const initial = button.innerHTML;
+    button.setAttribute('aria-disabled', 'true');
+    button.innerHTML = `<span class="spinner"></span> ${label}`;
+    MM.announce(label);
+    try { await work(); } catch (error) { MM.toast.error(error.message); }
+    button.innerHTML = initial;
+    button.removeAttribute('aria-disabled');
   }
-  if (!user || user.role !== 'admin') { window.location.href = '/'; return; }
-  document.getElementById('userInfo').style.display = 'flex';
-  document.getElementById('userEmail').textContent = user.email || user.display_name || 'Admin';
 
-  // ── Utilitaires ───────────────────────────────────────────────────────
-  function fmt(n)   { return (n ?? 0).toLocaleString('fr-FR'); }
-  function fmtM(n)  { if (n == null) return '—'; if (n >= 1e6) return (n/1e6).toFixed(1) + ' M'; if (n >= 1e3) return (n/1e3).toFixed(1) + ' k'; return String(n); }
+  /** Relie un message a son champ, ou l'efface. */
+  function fieldError(field, message = '', note = el(`#${field.id}Error`)) {
+    note.textContent = message;
+    note.hidden = !message;
+    if (message) field.setAttribute('aria-invalid', 'true');
+    else field.removeAttribute('aria-invalid');
+  }
 
-  function setText(id, val, rmLoading) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.textContent = val;
-    if (rmLoading) el.classList.remove('loading');
+  /** Mene au champ refuse. Deja dedans, un lecteur d'ecran ne dirait rien : le
+   *  message s'annonce a part. */
+  function goTo(field, message) {
+    if (document.activeElement === field) MM.announce(message, { urgent: true });
+    field.focus();
+  }
+
+  /* ── Tableaux ─────────────────────────────────────────────────────────── */
+
+  /**
+   * @param {string} caption
+   * @param {Array} columns { label, cell(item), lead, key, tone }
+   *   lead la colonne qui nomme la ligne ; key elle se trie ; tone is-num pour
+   *   un nombre, is-wide ou is-corner pour sa place dans une fiche
+   * @param {Array} items
+   * @param {{key: string, down: boolean}} order colonne qui trie, et son sens
+   */
+  function table(caption, columns, items, order = {}) {
+    const direction = (key) => (key !== order.key ? 'none' : order.down ? 'descending' : 'ascending');
+    return `
+      <div class="panel admin-list"><table class="admin-table">
+        <caption class="sr-only">${caption}</caption>
+        <thead><tr>${columns.map(({ label, key, tone = '' }) => (key ? `
+          <th class="${tone}" scope="col" aria-sort="${direction(key)}">
+            <button class="admin-sort" type="button" data-act="sort" data-key="${key}">${label}
+              ${MM.icons.chevron}</button></th>` : `
+          <th class="${tone}" scope="col">${label}</th>`)).join('')}</tr></thead>
+        <tbody>${items.map((item) => `<tr>${columns.map(({ label, cell, lead, tone = '' }) => (lead
+          ? `<th class="admin-table__lead" scope="row">${cell(item)}</th>`
+          : `<td class="${tone}" data-label="${label}">${cell(item)}</td>`)).join('')}</tr>`).join('')}</tbody>
+      </table></div>`;
+  }
+
+  /* ── Chiffres ─────────────────────────────────────────────────────────── */
+
+  const group = (title, tables, list, aside = '') => `
+    <div class="stack">
+      <div class="cluster-2">
+        <h3 class="h4">${title}</h3>
+        ${tables.map((name) => `<span class="badge">${name}</span>`).join('')}
+        <span class="small muted">${esc(aside)}</span>
+      </div>
+      ${tiles(list)}
+    </div>`;
+
+  function figures(d) {
+    const average = (total, of) => (of ? int(total / of) : '—');
+    const run = d.recent_last_run_at;
+    return `
+      ${group('Données brutes : decks', ['deck_cards'], [
+        [count(d.bronze_decks), 'Decks distincts', 'collectés à ce jour'],
+        [count(d.bronze_unique_commanders), 'Commandants distincts', 'paires rares comprises'],
+        [count(d.bronze_rows), 'Lignes', 'cartes × decks'],
+        [average(d.bronze_rows, d.bronze_decks), 'Cartes par deck', 'en moyenne'],
+      ])}
+      ${group('Données brutes : commandants', ['commanders'], [
+        [count(d.bronze_commanders), 'Commandants enregistrés', 'suivis par la collecte'],
+        [count(d.pending_commanders), 'Jamais collectés', 'aucun passage à leur nom'],
+        [run ? new Date(run).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'Jamais',
+          'Decks récents', run ? `collectés à ${clock(run)}, ${since(run)}` : 'aucune collecte'],
+        [d.bronze_commanders ? pct(d.commanders_covered / d.bronze_commanders * 100, 0) : '—',
+          'Couverture', `${int(d.commanders_covered)} sur ${plural(d.bronze_commanders, 'commandant')} `
+            + `avec au moins ${int(d.coverage_min_decks)} decks`],
+      ])}
+      ${d.bronze_commanders ? '' : `<p class="note"><b>Aucun commandant enregistré :</b> la collecte par
+        commandant n’a rien à viser. Utilisez « Synchroniser depuis les decks » pour reprendre ceux des
+        decks déjà collectés, ou importez un fichier TOPCOMMANDER.csv en ligne de commande.</p>`}
+      ${group('Données calculées', ['deck_stat_commander', 'deck_stat_global'], [
+        [count(d.ml_commanders), 'Commandants analysés', 'avec statistiques calculées'],
+        [count(d.ml_cards_global), 'Cartes en statistiques', 'tous commandants confondus'],
+        [count(d.ml_stat_entries), 'Entrées calculées', 'une par carte et par commandant'],
+        [average(d.ml_stat_entries, d.ml_commanders), 'Cartes par commandant', 'en moyenne'],
+      ], d.ml_last_trained_at ? `Entraîné le ${dateTime(d.ml_last_trained_at)}` : '')}`;
+  }
+
+  const loadFigures = () => fill(el('#figures'), 'load-figures',
+    async () => figures(await api.get('/api/admin/stats')));
+
+  /* ── Commandants suivis ───────────────────────────────────────────────── */
+
+  const PAGE_SIZE = 50;
+  const STALE_DAYS = 30;
+  let commanders = [];
+  let shown = PAGE_SIZE;
+  // Les plus anciennes collectes d'abord : ce sont celles a refaire.
+  let order = { key: 'last_scraped_at', down: false };
+
+  function lastRun({ last_scraped_at: at }) {
+    if (!at) return '<span class="badge badge--danger">Jamais collecté</span>';
+    const old = (Date.now() - new Date(at)) / 86400000 > STALE_DAYS;
+    return `<span class="badge ${old ? 'badge--warn">À rafraîchir' : 'badge--ok">Récent'}</span> ${ago(at)}`;
+  }
+
+  /** Part des decks trouves a la derniere collecte qui sont en base. */
+  function coverage({ decks_in_db: held, decks_extracted: found }) {
+    if (!found) return '—';
+    const share = Math.min(100, Math.round(held / found * 100));
+    return `<div class="admin-cover ${share >= 80 ? 'admin-cover--high' : share < 40 ? 'admin-cover--low' : ''}">
+      ${MM.progress(share)}<span class="num">${pct(share)}</span></div>`;
+  }
+
+  // Rang et couleurs ne viennent que d'un fichier importe (needs) : sans lui, deux
+  // colonnes vides encombraient chaque ligne.
+  const COMMANDER_COLUMNS = [
+    { label: 'Rang', key: 'rank', needs: 'rank', tone: 'is-num', cell: (c) => c.rank ?? '—' },
+    { label: 'Commandant', key: 'name', lead: true, cell: (c) => esc(c.name) },
+    { label: 'Couleurs', needs: 'color_identity',
+      cell: (c) => (c.color_identity ? MM.img.pips([...c.color_identity]) : '—') },
+    { label: 'En base', key: 'decks_in_db', tone: 'is-num', cell: (c) => int(c.decks_in_db) },
+    { label: 'Extraits', key: 'decks_extracted', tone: 'is-num',
+      cell: (c) => (c.decks_extracted == null ? '—' : int(c.decks_extracted)) },
+    { label: 'Couverture', cell: coverage },
+    { label: 'Dernière collecte', key: 'last_scraped_at', tone: 'is-wide', cell: lastRun },
+  ];
+
+  /* Une valeur absente passe avant les autres : jamais collecte, c'est plus
+     ancien que tout. Un rang inconnu passe apres. */
+  const ABSENT = { rank: Infinity, decks_extracted: -1, last_scraped_at: '' };
+  const sortValue = (c) => c[order.key] ?? ABSENT[order.key];
+  const byName = new Intl.Collator('fr').compare;
+
+  function commanderList() {
+    const wanted = MM.cardKey(el('#commanderFilter').value);
+    const found = commanders.filter((c) => MM.cardKey(c.name).includes(wanted)).sort((a, b) => {
+      const [x, y] = [sortValue(a), sortValue(b)];
+      if (order.key === 'name' || x === y) return byName(a.name, b.name);
+      return x < y ? -1 : 1;
+    });
+    if (order.down) found.reverse();
+
+    el('#commanderCount').textContent = plural(found.length, 'commandant');
+    if (!commanders.length) {
+      return MM.empty({ icon: 'crown', title: 'Aucun commandant enregistré',
+        text: 'Synchronisez la liste depuis les decks collectés pour la remplir.' });
+    }
+    if (!found.length) {
+      return MM.empty({ icon: 'search', title: 'Aucun commandant à ce nom',
+        text: 'Vérifiez l’orthographe : les noms sont en anglais.' });
+    }
+    const columns = COMMANDER_COLUMNS.filter(({ needs }) => !needs || commanders.some((c) => c[needs]));
+    const left = found.length - shown;
+    return table('Commandants suivis par la collecte', columns, found.slice(0, shown), order)
+      + (left > 0 ? `<div class="center"><button class="btn" type="button" data-act="more">
+           Afficher plus (${plural(left, 'commandant restant', 'commandants restants')})</button></div>` : '');
+  }
+
+  const renderCommanders = () => MM.keepFocus(() => { el('#commanders').innerHTML = commanderList(); });
+
+  const loadCommanders = () => fill(el('#commanders'), 'load-commanders', async () => {
+    commanders = (await api.get('/api/admin/commanders')).commanders;
+    // Les noms connus se proposent a la saisie : un nom exact s'y trouve sans le
+    // recopier.
+    el('#staleNames').innerHTML = commanders
+      .map((c) => `<option value="${esc(c.name)}"></option>`).join('');
+    return commanderList();
+  });
+
+  el('#commanderSearch').insertAdjacentHTML('afterbegin', MM.icons.search);
+  el('#commanderFilter').addEventListener('input', MM.debounce(() => {
+    shown = PAGE_SIZE;
+    renderCommanders();
+    MM.announce(el('#commanderCount').textContent);
+  }, 200));
+
+  /* ── Suivi d'une tache ────────────────────────────────────────────────── */
+
+  const POLL = 2000;
+  const LOG_LINES = 1000;
+  const ENDS = {
+    done: ['Terminée', 'badge--ok'],
+    stopped: ['Interrompue', 'badge--warn'],
+    error: ['Échec', 'badge--danger'],
+  };
+  // Une tache ne vit que dans la memoire du serveur : un redemarrage l'efface.
+  const LOST = {
+    status: 'error',
+    error: 'Tâche perdue : le serveur a redémarré pendant son exécution. Ce qui était déjà '
+      + 'enregistré est conservé ; relancez-la pour terminer.',
+  };
+
+  function elapsed(ms) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+    return [...(h ? [h] : []), m, s].map((n) => String(n).padStart(2, '0')).join(':');
+  }
+
+  function lineTone(text) {
+    if (/✓|enregistrés/.test(text)) return 'is-ok';
+    if (/erreur|échec/i.test(text)) return 'is-wrong';
+    return /^\[\d+\/\d+\]/.test(text) ? 'is-step' : '';
   }
 
   /**
-   * Ce que le serveur reproche a une requete, plutot que son code.
-   * « HTTP 422 » ne disait pas quel champ etait en cause : FastAPI detaille
-   * ses refus de validation, et le detail vaut mieux que le numero.
+   * Suit une tache jusqu'a sa fin : phase, temps ecoule, avancement et journal,
+   * puis son bilan.
+   *
+   * @param {HTMLElement} host
+   * @param {object} task
+   *   name    ce qui tourne
+   *   first   son etat s'il est deja connu : une tache peut avoir ete lancee
+   *           d'un autre onglet, ou etre finie
+   *   read()  son etat, ou null quand le serveur ne la connait plus
+   *   stop()  demande l'arret ; absent, elle va a son terme
+   *   unit    [singulier, pluriel] de ce que compte l'avancement
+   *   report(stats) les lignes du bilan, [intitule, valeur]
+   *   over()  la suite, une fois la tache finie
    */
-  async function errorText(response) {
-    try {
-      const body = await response.json();
-      const detail = body.detail ?? body.error;
-      if (typeof detail === 'string' && detail) return detail;
-      if (Array.isArray(detail) && detail.length) {
-        return detail.map((item) => {
-          const field = (item.loc || []).slice(-1)[0];
-          return `${field ? `${field} : ` : ''}${item.msg || ''}`;
-        }).join(' · ');
-      }
-    } catch { /* corps vide ou illisible : le code fera l'affaire */ }
-    return `HTTP ${response.status}`;
-  }
+  function follow(host, { name, first = null, read, stop, unit = ['deck', 'decks'],
+                          report = () => [], over }) {
+    host.innerHTML = `
+      <div class="admin-task stack">
+        <div class="cluster">
+          <span class="spinner" data-slot="wait"></span>
+          <span class="badge" data-slot="end" hidden></span>
+          <span class="grow small strong" data-slot="phase" tabindex="-1">${esc(name)}</span>
+          <span class="small muted num"><span class="sr-only">Temps écoulé : </span>
+            <span data-slot="clock">00:00</span></span>
+          <button class="btn btn--danger btn--sm" type="button" data-slot="stop"
+                  aria-label="Arrêter : ${esc(name)}">Arrêter</button>
+        </div>
+        <p class="small" data-slot="target" hidden></p>
+        <div class="stack-2" data-slot="advance" hidden>
+          ${MM.progress(0, `Avancement : ${name}`)}
+          <p class="small muted num" data-slot="amount"></p>
+        </div>
+        <p class="admin-error" data-slot="error" hidden></p>
+        <dl class="admin-report" data-slot="report" hidden></dl>
+        <details class="fold" data-slot="journal" open>
+          <summary>Journal technique</summary>
+          <div class="fold__body"><div class="admin-log" data-slot="log" tabindex="0" role="region"
+               aria-label="Journal technique : ${esc(name)}"></div></div>
+        </details>
+      </div>`;
+    const slot = Object.fromEntries(els('[data-slot]', host).map((part) => [part.dataset.slot, part]));
+    slot.stop.hidden = !stop;
 
-  // ── Stats ─────────────────────────────────────────────────────────────
-  async function loadStats() {
-    try {
-      const r = await fetch('/api/admin/stats');
-      if (!r.ok) return;
-      const d = await r.json();
+    const started = new Date(first ? first.started_at : Date.now());
+    const tick = (now = Date.now()) => { slot.clock.textContent = elapsed(now - started); };
+    const timer = setInterval(tick, 1000);
+    let watched = false;     // vue tourner : sa fin est une nouvelle
+    let seen = 0;            // lignes du journal deja montrees
+    let last = null;
+    let said = Date.now();
 
-      // Bronze — deck_cards
-      setText('statDecks',     fmt(d.bronze_decks),             true);
-      setText('statUniqueCmd', fmt(d.bronze_unique_commanders),  true);
-      setText('statRows',      fmtM(d.bronze_rows),             true);
-      const avg = d.bronze_decks ? Math.round(d.bronze_rows / d.bronze_decks) : 0;
-      setText('statAvg', avg ? fmt(avg) : '—', true);
-
-      // Bronze — commanders
-      setText('statCommanders', fmt(d.bronze_commanders),   true);
-      setText('statPending',    fmt(d.pending_commanders),  true);
-      // La date seule, en grand : c'est elle qu'on vient chercher. L'heure et
-      // l'anciennete passent dessous.
-      if (d.recent_last_run_at) {
-        const at = new Date(d.recent_last_run_at);
-        const days = Math.floor((Date.now() - at) / 86400000);
-        setText('statRecentRun', at.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }), true);
-        setText('statRecentRunSub',
-          `à ${at.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · `
-          + (days === 0 ? "aujourd'hui" : days === 1 ? 'hier' : `il y a ${days} jours`));
-      } else {
-        setText('statRecentRun', 'jamais', true);
-      }
-      // Couverture : part des commandants enregistres qui ont assez de decks
-      // pour des recommandations fiables, et non plus un seul deck.
-      const covered = d.commanders_covered ?? 0;
-      const cov = d.bronze_commanders ? Math.round(covered / d.bronze_commanders * 100) : 0;
-      setText('statCoverage', d.bronze_commanders ? cov + ' %' : '—', true);
-      setText('statCoverageSub',
-        `${fmt(covered)} / ${fmt(d.bronze_commanders)} commandants avec ≥ ${d.coverage_min_decks ?? 100} decks`);
-
-      // Silver
-      setText('statMlCmd',     fmt(d.ml_commanders),    true);
-      setText('statMlCards',   fmt(d.ml_cards_global),  true);
-      setText('statMlEntries', fmtM(d.ml_stat_entries), true);
-      const mlAvg = d.ml_commanders ? Math.round(d.ml_stat_entries / d.ml_commanders) : 0;
-      setText('statMlAvg', mlAvg ? fmt(mlAvg) : '—', true);
-
-      // Dernier entraînement ML
-      const lastTrained = document.getElementById('statMlLastTrained');
-      if (lastTrained) {
-        lastTrained.textContent = d.ml_last_trained_at
-          ? 'Entraîné le ' + new Date(d.ml_last_trained_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
-          : '';
-      }
-
-      // Alerte commanders vide
-      document.getElementById('emptyAlert').style.display =
-        d.bronze_commanders === 0 ? 'block' : 'none';
-
-    } catch (e) { console.error('loadStats', e); }
-  }
-
-  // ── Commander table ───────────────────────────────────────────────────
-  let _cmds = [], _sortCol = 'last_scraped_at', _sortAsc = true, _filter = '';
-  const CI_CLS = { W:'pip-W', U:'pip-U', B:'pip-B', R:'pip-R', G:'pip-G', C:'pip-C' };
-
-  function relTime(iso) {
-    if (!iso) return null;
-    const ms = Date.now() - new Date(iso);
-    const d = Math.floor(ms / 86400000);
-    const h = Math.floor((ms % 86400000) / 3600000);
-    const m = Math.floor((ms % 3600000) / 60000);
-    if (d > 0) return `il y a ${d}j`;
-    if (h > 0) return `il y a ${h}h`;
-    if (m > 0) return `il y a ${m}min`;
-    return "à l'instant";
-  }
-
-  function badge(iso) {
-    if (!iso) return '<span class="badge b-never">Jamais</span>';
-    const days = (Date.now() - new Date(iso)) / 86400000;
-    if (days > 30) return '<span class="badge b-stale">À rafraîchir</span>';
-    return '<span class="badge b-recent">Récent</span>';
-  }
-
-  function pips(ci) {
-    if (!ci) return '<span style="color:var(--parch-600)">—</span>';
-    return '<div class="ci-pips">' +
-      [...ci].map(c => `<div class="ci-pip ${CI_CLS[c] || 'pip-C'}" title="${c}"></div>`).join('') +
-    '</div>';
-  }
-
-  function coverageBar(inDb, extracted) {
-    if (!extracted) return '<span style="color:var(--parch-600)">—</span>';
-    const pct = Math.min(100, Math.round(inDb / extracted * 100));
-    const cls = pct >= 80 ? 'lvl-high' : pct >= 40 ? 'lvl-mid' : 'lvl-low';
-    return `<div class="cov-wrap">
-      <div class="cov-bar"><div class="cov-fill ${cls}" style="width:${pct}%"></div></div>
-      <span class="cov-pct">${pct} %</span>
-    </div>`;
-  }
-
-  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-
-  function renderTable() {
-    let data = [..._cmds];
-    if (_filter) {
-      const q = _filter.toLowerCase();
-      data = data.filter(c => c.name.toLowerCase().includes(q));
+    function addLines({ log = [], log_total: total }) {
+      // Le serveur ne garde que la fin du journal. Son compte total dit combien
+      // de lignes sont nouvelles ; sans lui, on repart de la derniere montree.
+      const from = total === undefined
+        ? log.findLastIndex((line) => last && line.ts === last.ts && line.msg === last.msg) + 1
+        : Math.max(0, log.length - (total - seen));
+      const fresh = log.slice(from);
+      if (!fresh.length) return;
+      seen = total;
+      last = fresh[fresh.length - 1];
+      // Le journal suit la derniere ligne, sauf pour qui remonte le lire.
+      const box = slot.log;
+      const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      box.insertAdjacentHTML('beforeend', fresh.map(({ ts, msg }) =>
+        `<p class="${lineTone(msg)}"><span class="dim">${esc(ts)}</span> ${esc(msg)}</p>`).join(''));
+      while (box.childElementCount > LOG_LINES) box.firstElementChild.remove();
+      if (atEnd) box.scrollTop = box.scrollHeight;
     }
-    data.sort((a, b) => {
-      let va = a[_sortCol], vb = b[_sortCol];
-      if (va == null) va = _sortAsc ? '\x00' : '￿';
-      if (vb == null) vb = _sortAsc ? '\x00' : '￿';
-      if (typeof va === 'string') {
-        const r = va.localeCompare(vb);
-        return _sortAsc ? r : -r;
+
+    function showAdvance(p) {
+      slot.target.hidden = !p.commander_total;
+      if (p.commander_total) {
+        slot.target.textContent = `Commandant ${int(p.commander_idx)} sur ${int(p.commander_total)}`
+          + (p.commander ? ` : ${p.commander}` : '');
       }
-      return _sortAsc ? (va - vb) : (vb - va);
+      const [done, total, words] = [[p.decks_done, p.decks_total, unit],
+        [p.links_done, p.links_total, ['lien', 'liens']],
+        [p.commander_idx - 1, p.commander_total, ['commandant', 'commandants']]]
+        .find((step) => step[1] > 0) || [];
+      slot.advance.hidden = !total;
+      if (!total) return;
+      const share = Math.min(100, Math.max(0, Math.round(done / total * 100)));
+      el('.progress', slot.advance).setAttribute('aria-valuenow', share);
+      el('.progress__bar', slot.advance).style.width = `${share}%`;
+      slot.amount.textContent = `${int(Math.max(0, done))} sur ${plural(total, ...words)}`;
+    }
+
+    function update(task) {
+      addLines(task);
+      const p = task.progress || {};
+      const phase = p.stopping || task.stopping ? 'Arrêt en cours…' : p.phase || name;
+      if (phase !== slot.phase.textContent) {
+        slot.phase.textContent = phase;
+        // Une phase chasse parfois l'autre en quelques secondes : a la voix,
+        // une toutes les demi-minutes suffit.
+        if (Date.now() - said > 30000) { said = Date.now(); MM.announce(`${name} : ${phase}`); }
+      }
+      if (ENDS[task.status]) finish(task);
+      else { showAdvance(p); setTimeout(poll, POLL); }
+    }
+
+    async function poll() {
+      watched = true;
+      let task;
+      // Un releve perdu en route n'interrompt pas le suivant.
+      try { task = await read() || LOST; } catch { setTimeout(poll, POLL); return; }
+      update(task);
+    }
+
+    function finish(task) {
+      clearInterval(timer);
+      if (task.finished_at) tick(new Date(task.finished_at));
+      const held = document.activeElement === slot.stop;
+      const [label, tone] = ENDS[task.status];
+      const failed = task.status === 'error';
+      ['wait', 'stop', 'target', 'advance'].forEach((key) => { slot[key].hidden = true; });
+      slot.end.hidden = false;
+      slot.end.classList.add(tone);
+      slot.end.textContent = label;
+      slot.phase.textContent = name;
+      slot.error.hidden = !failed;
+      slot.error.textContent = failed ? task.error : '';
+      const lines = failed ? [] : report(task.stats || {});
+      slot.report.hidden = !lines.length;
+      slot.report.innerHTML = lines.map(([title, value]) => `<div class="between">
+        <dt class="muted">${title}</dt><dd class="num strong">${int(value)}</dd></div>`).join('');
+      // Le journal dit la cause d'un echec ; apres une reussite, le bilan suffit.
+      slot.journal.open = failed;
+      if (held) slot.phase.focus();
+      // L'administrateur a pu changer d'onglet pendant ce temps.
+      if (watched && failed) MM.toast.error(`${name} : échec. ${task.error}`);
+      else if (watched) MM.toast.ok(`${name} : tâche ${label.toLowerCase()}.`);
+      over(watched);
+    }
+
+    slot.stop.addEventListener('click', async () => {
+      if (slot.stop.getAttribute('aria-disabled') === 'true') return;
+      // Le bouton ne revient pas : la tache finit d'abord ce qu'elle a commence.
+      slot.stop.setAttribute('aria-disabled', 'true');
+      MM.announce('Arrêt demandé.');
+      try {
+        await stop();
+        slot.phase.textContent = 'Arrêt en cours…';
+      } catch (error) {
+        slot.stop.removeAttribute('aria-disabled');
+        MM.toast.error(error.message);
+      }
     });
-
-    const cnt = data.length;
-    document.getElementById('cmdCount').textContent = `${cnt.toLocaleString('fr-FR')} commandant${cnt > 1 ? 's' : ''}`;
-
-    if (!cnt) {
-      document.getElementById('cmdTableBody').innerHTML =
-        '<tr class="empty-msg"><td colspan="8">Aucun commandant — utilisez "Synchroniser depuis décks".</td></tr>';
-      return;
+    if (first) {
+      tick();
+      update(first);
+    } else {
+      setTimeout(poll, POLL);
     }
-
-    const fmtN = n => n != null ? Number(n).toLocaleString('fr-FR') : '—';
-    document.getElementById('cmdTableBody').innerHTML = data.map(c => `
-      <tr>
-        <td class="n-num" style="color:var(--parch-600);">${c.rank ?? '—'}</td>
-        <td class="n-name">${esc(c.name)}</td>
-        <td>${pips(c.color_identity)}</td>
-        <td class="n-num">${fmtN(c.decks_in_db)}</td>
-        <td class="n-num">${fmtN(c.decks_extracted)}</td>
-        <td>${coverageBar(c.decks_in_db, c.decks_extracted)}</td>
-        <td style="color:var(--parch-500);white-space:nowrap;font-size:.73rem;">${relTime(c.last_scraped_at) || '<span style="color:var(--parch-600)">jamais</span>'}</td>
-        <td>${badge(c.last_scraped_at)}</td>
-      </tr>
-    `).join('');
   }
 
-  async function loadCommanders() {
-    document.getElementById('cmdTableBody').innerHTML =
-      '<tr class="empty-msg"><td colspan="8">Chargement…</td></tr>';
+  /** L'etat d'une tache de collecte ; null quand le serveur ne la connait plus. */
+  async function readTask(id) {
+    const response = await fetch(`/api/admin/scrape/status/${id}`);
+    if (response.status === 404) return null;
+    if (response.status === 401) await MM.session.load();   // conduit a la connexion
+    if (!response.ok) throw new Error();
+    return response.json();
+  }
+
+  /** Lance la tache d'un formulaire et la suit dessous. Son bouton revient quand
+   *  elle finit, echoue ou se perd. */
+  async function launch(form, { start, stoppable = true, ...task }) {
+    const button = el('[type="submit"]', form);
+    const host = el('[data-task]', form);
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    button.setAttribute('aria-disabled', 'true');
+    const release = () => button.removeAttribute('aria-disabled');
+    host.innerHTML = '';
     try {
-      const r = await fetch('/api/admin/commanders');
-      if (!r.ok) throw new Error(await errorText(r));
-      _cmds = (await r.json()).commanders || [];
-      // Les commandants connus se proposent dans le champ de saisie : un nom
-      // exact s'y trouve sans avoir a le recopier.
-      const list = document.getElementById('staleNameList');
-      if (list) {
-        list.innerHTML = _cmds
-          .map((c) => `<option value="${esc(c.name)}"></option>`).join('');
-      }
-      renderTable();
-    } catch (e) {
-      document.getElementById('cmdTableBody').innerHTML =
-        `<tr class="empty-msg"><td colspan="8" style="color:var(--red)">Erreur : ${esc(e.message)}</td></tr>`;
+      const { job_id: id } = await start();
+      MM.announce(`${task.name} : tâche lancée.`);
+      follow(host, {
+        ...task,
+        read: () => readTask(id),
+        stop: stoppable ? () => api.post(`/api/admin/scrape/stop/${id}`) : undefined,
+        over: () => { release(); loadFigures(); loadCommanders(); loadTiming(); },
+      });
+    } catch (error) {
+      release();
+      host.innerHTML = `<p class="admin-error">${esc(error.message)}</p>`;
+      MM.announce(error.message, { urgent: true });
     }
   }
 
-  document.querySelectorAll('th.sortable').forEach(th => {
-    th.addEventListener('click', () => {
-      const col = th.dataset.col;
-      if (_sortCol === col) _sortAsc = !_sortAsc; else { _sortCol = col; _sortAsc = true; }
-      document.querySelectorAll('th.sort-active').forEach(t => t.classList.remove('sort-active'));
-      th.classList.add('sort-active');
-      renderTable();
+  /* ── Collecte ─────────────────────────────────────────────────────────── */
+
+  const collected = (s) => [
+    ['Commandants traités', s.commanders_processed],
+    ['Liens trouvés', s.seen],
+    ['Déjà en base', s.skipped],
+    ['Pages lues', s.fetched],
+    ['Decks incomplets', s.incomplete],
+    ['Decks créés', s.created],
+    ['Decks mis à jour', s.updated],
+    ['Lignes retirées au-delà de 1 000 decks par commandant', s.deck_limit_deleted],
+  ].filter(([, value]) => value !== undefined);
+
+  /** Ce qu'un champ a de faux, ou une chaine vide. */
+  function problem(input) {
+    if (input.type !== 'number') return input.value.trim() ? '' : 'Indiquez le nom du commandant à collecter.';
+    const value = Number(input.value);
+    return input.value && Number.isInteger(value) && value >= Number(input.min) && value <= Number(input.max)
+      ? '' : `Indiquez un nombre entier de ${int(input.min)} à ${int(input.max)}.`;
+  }
+
+  /** Controle les champs montres ; le focus va au premier refuse. */
+  function valid(form) {
+    const wrong = els('.input', form).filter((input) => {
+      const message = input.closest('[hidden]') ? '' : problem(input);
+      fieldError(input, message);
+      return message;
+    });
+    if (wrong.length) goTo(wrong[0], problem(wrong[0]));
+    return !wrong.length;
+  }
+
+  els('.admin-tasks .input').forEach((input) => {
+    input.addEventListener('input', () => { fieldError(input); renderEstimates(); });
+  });
+
+  el('#recentForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!valid(event.currentTarget)) return;
+    launch(event.currentTarget, {
+      name: 'Collecte des decks récents',
+      report: collected,
+      start: () => api.post(`/api/admin/scrape/recent${api.qs({
+        limit: el('#recentLimit').value, headless: !el('#recentBrowser').checked })}`),
     });
   });
 
-  document.getElementById('cmdFilter').addEventListener('input', e => {
-    _filter = e.target.value.trim();
-    renderTable();
+  const MODES = {
+    stale: 'Commence par ceux dont la dernière collecte est la plus ancienne. Ceux qui n’ont jamais '
+      + 'été collectés passent en premier.',
+    min_decks: 'Commence par ceux qui ont le moins de decks en base. Ceux qui n’ont jamais été '
+      + 'collectés passent en premier.',
+    named: 'Collecte ce seul commandant. Un nom absent de la liste est accepté : la collecte l’y inscrit.',
+  };
+  const mode = () => el('#staleMode').value;
+
+  /** Un commandant precis se designe par son nom, et non par un nombre. */
+  function renderMode() {
+    el('#staleNameField').hidden = mode() !== 'named';
+    el('#staleCountField').hidden = mode() === 'named';
+    el('#staleHint').textContent = MODES[mode()];
+    renderEstimates();
+  }
+  el('#staleMode').addEventListener('change', () => { renderMode(); MM.announce(MODES[mode()]); });
+
+  el('#staleForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!valid(event.currentTarget)) return;
+    const shared = { limit_per: el('#staleLimit').value, headless: !el('#staleBrowser').checked };
+    const name = el('#staleName').value.trim();
+    launch(event.currentTarget, {
+      name: mode() === 'named' ? `Collecte de ${name}` : 'Collecte par commandant',
+      report: collected,
+      start: () => (mode() === 'named'
+        ? api.post(`/api/admin/scrape/commander${api.qs({ name, ...shared })}`)
+        : api.post(`/api/admin/scrape/stale${api.qs({
+          count: el('#staleCount').value, mode: mode(), ...shared })}`)),
+    });
   });
 
-  document.getElementById('refreshCmdBtn').addEventListener('click', async () => {
-    await Promise.all([loadStats(), loadCommanders()]);
-  });
+  /* ── Duree estimee ────────────────────────────────────────────────────── */
 
-  document.getElementById('syncBtn').addEventListener('click', async () => {
-    const btn = document.getElementById('syncBtn');
-    btn.disabled = true; btn.textContent = 'Synchronisation…';
-    try {
-      const r = await fetch('/api/admin/commanders/sync', { method: 'POST' });
-      if (!r.ok) throw new Error(await errorText(r));
-      const d = await r.json();
-      btn.textContent = `+${d.added.toLocaleString('fr-FR')} ajouté${d.added !== 1 ? 's' : ''}`;
-      await Promise.all([loadStats(), loadCommanders()]);
-    } catch (e) {
-      btn.textContent = 'Erreur';
-    }
-    setTimeout(() => { btn.disabled = false; btn.textContent = 'Synchroniser depuis décks'; }, 3000);
-  });
+  let timing = {};
 
-  // ── Timing / estimation de durée ─────────────────────────────────────
-  let _timing = {};
-
-  function fmtDuration(secs) {
-    if (!secs || secs < 1) return null;
-    const h = Math.floor(secs / 3600);
-    const m = Math.floor((secs % 3600) / 60);
-    const s = Math.round(secs % 60);
-    if (h > 0) return `${h}h ${m > 0 ? m + 'min' : ''}`.trim();
-    if (m > 0) return `${m}min${s > 0 ? ' ' + s + 's' : ''}`;
-    return `${s}s`;
+  function duration(seconds) {
+    if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+    const minutes = Math.round(seconds / 60);
+    return minutes < 60 ? `${minutes} min`
+      : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
   }
 
-  function _renderEstimate(elId, secs, resetMode, note) {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    const est = fmtDuration(secs);
-    if (!est) { el.style.display = 'none'; return; }
-    el.style.display = 'flex';
-    el.innerHTML =
-      `Durée estimée : <span class="t-hl">~${est}</span>`
-      + (note ? `<span>${note}</span>` : '')
-      + `<button class="timing-reset" data-mode="${resetMode}">Réinitialiser la moyenne</button>`;
-    el.querySelector('.timing-reset').addEventListener('click', () => resetTiming(resetMode));
-  }
-
-  function updateRecentEstimate() {
-    const t = _timing.recent;
-    if (!t?.avg_secs_per_deck) { const el = document.getElementById('recentEstimate'); if (el) el.style.display = 'none'; return; }
-    const limit = parseInt(document.getElementById('recentLimit').value, 10) || 300;
-    _renderEstimate('recentEstimate', limit * t.avg_secs_per_deck, 'recent', '');
-  }
-
-  function updateStaleEstimate() {
-    const t = _timing.stale;
-    if (!t?.avg_secs_per_commander) { const el = document.getElementById('staleEstimate'); if (el) el.style.display = 'none'; return; }
-    const count = document.getElementById('staleMode').value === 'named'
-      ? 1 : (parseInt(document.getElementById('staleCount').value, 10) || 1);
-    const note  = t.limit_per_used ? ` · base : ${t.limit_per_used} décks/cmd` : '';
-    _renderEstimate('staleEstimate', count * t.avg_secs_per_commander, 'stale', note);
+  function renderEstimates() {
+    const estimate = (host, key, seconds, basis = '') => {
+      host.hidden = !(seconds > 0);
+      if (host.hidden) return;
+      host.innerHTML = `<p>Durée estimée : environ <b>${duration(seconds)}</b>${basis}</p>
+        <div><button class="btn btn--ghost btn--sm" type="button" data-act="reset-timing" data-key="${key}">
+          Réinitialiser la moyenne</button></div>`;
+    };
+    const { recent = {}, stale = {} } = timing;
+    estimate(el('#recentEstimate'), 'recent', el('#recentLimit').value * recent.avg_secs_per_deck);
+    estimate(el('#staleEstimate'), 'stale',
+      (mode() === 'named' ? 1 : el('#staleCount').value) * stale.avg_secs_per_commander,
+      stale.limit_per_used
+        ? `, d’après des collectes à ${plural(stale.limit_per_used, 'deck')} par commandant` : '');
   }
 
   async function loadTiming() {
-    try {
-      const r = await fetch('/api/admin/scrape/timing');
-      if (r.ok) _timing = await r.json();
-    } catch {}
-    updateRecentEstimate();
-    updateStaleEstimate();
+    // Sans moyenne, l'ecran se passe d'estimation : rien a signaler.
+    try { timing = await api.get('/api/admin/scrape/timing'); } catch { timing = {}; }
+    renderEstimates();
   }
 
-  async function resetTiming(mode) {
-    try {
-      await fetch(`/api/admin/scrape/timing/reset?mode=${mode}`, { method: 'POST' });
-      delete _timing[mode];
-    } catch {}
-    if (mode === 'recent') updateRecentEstimate();
-    else updateStaleEstimate();
-  }
+  /* ── Reentrainement ───────────────────────────────────────────────────── */
 
-  document.getElementById('recentLimit').addEventListener('input', updateRecentEstimate);
-  document.getElementById('staleCount').addEventListener('input', updateStaleEstimate);
+  const steps = els('#trainForm [name="step"]');
+  const stepError = (message = '') => fieldError(steps[0], message, el('#stepsError'));
+  const checkSteps = (on) => { steps.forEach((step) => { step.checked = on; }); stepError(); };
+  steps.forEach((step) => step.addEventListener('change', () => stepError()));
 
-  // ── Job polling ───────────────────────────────────────────────────────
-  function showPanel(prefix, section) {
-    ['Running','Done','Error'].forEach(s => {
-      const el = document.getElementById(`${prefix}${s}`);
-      if (el) el.style.display = s === section ? 'block' : 'none';
+  el('#trainForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const chosen = steps.filter((step) => step.checked).map((step) => step.value);
+    if (!chosen.length) {
+      stepError('Cochez au moins une étape.');
+      MM.announce('Cochez au moins une étape.', { urgent: true });
+      steps[0].focus();
+      return;
+    }
+    if (chosen.includes('publish') && !(await MM.confirm({
+      title: 'Publier sur le site en ligne ?',
+      text: 'À la fin, les statistiques et les modèles de ce poste remplaceront ceux du site. '
+        + 'Décochez la publication pour ne mettre à jour que ce poste.',
+      confirmLabel: 'Lancer et publier', danger: true,
+    }))) return;
+    launch(form, {
+      name: 'Réentraînement des modèles',
+      unit: ['étape', 'étapes'],
+      stoppable: false,
+      report: (s) => [['Étapes terminées', s.steps_completed]],
+      start: () => api.post('/api/admin/ml/retrain', { steps: chosen }),
     });
-    document.getElementById(`${prefix}State`).style.display = 'block';
-  }
-  function resetPanel(prefix, btnId) {
-    document.getElementById(`${prefix}State`).style.display = 'none';
-    document.getElementById(btnId).disabled = false;
-    // Remet le bouton Arrêter et le badge pour le prochain run
-    const stopBtn = document.getElementById(`${prefix}StopBtn`);
-    if (stopBtn) { stopBtn.style.display = ''; stopBtn.textContent = 'Arrêter'; stopBtn.disabled = false; }
-    const doneBadge = document.querySelector(`#${prefix}Done .done-badge`);
-    if (doneBadge) { doneBadge.textContent = 'Terminé'; doneBadge.className = 'done-badge'; }
-  }
-
-  function _logClass(msg) {
-    if (/✓|enregistrés/.test(msg)) return 'log-ok';
-    if (/ERREUR|échec/i.test(msg))  return 'log-err';
-    if (/^\[(\d+)\/(\d+)\]/.test(msg)) return 'log-cmd';
-    return '';
-  }
-
-  function pollJob(jobId, prefix, reportFn) {
-    showPanel(prefix, 'Running');
-    const logEl      = document.getElementById(`${prefix}Log`);
-    const progFill   = document.getElementById(`${prefix}ProgFill`);
-    const progLabel  = document.getElementById(`${prefix}ProgLabel`);
-    const phaseEl    = document.getElementById(`${prefix}Phase`);
-    const elapsedEl  = document.getElementById(`${prefix}Elapsed`);
-    const cmdRow     = document.getElementById(`${prefix}CmdRow`);
-    const cmdIdx     = document.getElementById(`${prefix}CmdIdx`);
-    const cmdName    = document.getElementById(`${prefix}CmdName`);
-    const stopBtn    = document.getElementById(`${prefix}StopBtn`);
-
-    // Arme le bouton Arrêter
-    if (stopBtn) {
-      stopBtn.style.display = '';
-      stopBtn.disabled = false;
-      stopBtn.textContent = 'Arrêter';
-      stopBtn.onclick = async () => {
-        stopBtn.disabled = true;
-        stopBtn.textContent = 'Arrêt en cours…';
-        try { await fetch(`/api/admin/scrape/stop/${jobId}`, { method: 'POST' }); } catch {}
-      };
-    }
-
-    let seenLog = 0;
-    const startMs = Date.now();
-
-    // Une tache qui echoue ou se perd doit laisser relancer : sans cela le
-    // bouton restait grise jusqu'au rechargement de la page.
-    const launchBtn = document.getElementById(
-      { recent: 'recentLaunchBtn', stale: 'staleLaunchBtn', ml: 'mlRetrainBtn' }[prefix]);
-
-    const timerIv = setInterval(() => {
-      if (!elapsedEl) return;
-      const s = Math.floor((Date.now() - startMs) / 1000);
-      elapsedEl.textContent =
-        `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
-    }, 1000);
-
-    const iv = setInterval(async () => {
-      try {
-        const r = await fetch(`/api/admin/scrape/status/${jobId}`);
-        // Les taches ne vivent qu'en memoire : un redemarrage du serveur (a la
-        // main, ou par le rechargement automatique quand un fichier du depot
-        // change) les efface. Sans cet arret, la page interrogeait sans fin une
-        // tache qui n'existait plus.
-        if (r.status === 404) {
-          clearInterval(iv);
-          clearInterval(timerIv);
-          if (stopBtn) stopBtn.style.display = 'none';
-          showPanel(prefix, 'Error');
-          if (launchBtn) launchBtn.disabled = false;
-          document.getElementById(`${prefix}Error`).textContent =
-            'Tâche perdue : le serveur a redémarré pendant son exécution. '
-            + 'Ce qui était déjà enregistré est conservé ; relancez-la pour terminer.';
-          return;
-        }
-        const d = await r.json();
-
-        // Append new log entries incrementalement
-        // Le serveur ne garde que les dernieres lignes : seul log_total dit
-        // combien sont nouvelles, la longueur de la liste redescend a chaque coupe.
-        const logs = d.log || [];
-        const total = d.log_total ?? logs.length;
-        for (let i = Math.max(0, logs.length - (total - seenLog)); i < logs.length; i++) {
-          const entry = logs[i];
-          const line = document.createElement('div');
-          line.className = 'log-entry ' + _logClass(entry.msg || entry);
-          const ts = entry.ts || '';
-          const msg = entry.msg != null ? entry.msg : String(entry);
-          line.innerHTML = ts ? `<span class="log-ts">${ts}</span>${esc(msg)}` : esc(msg);
-          logEl.appendChild(line);
-        }
-        if (total > seenLog) {
-          seenLog = total;
-          // Un scrape de plusieurs heures depasse les 10 000 lignes : la page
-          // n'en garde pas plus que le serveur.
-          while (logEl.childElementCount > 1000) logEl.firstElementChild.remove();
-          logEl.scrollTop = logEl.scrollHeight;
-        }
-
-        // Phase (+ indicateur arrêt demandé)
-        const p = d.progress || {};
-        if (phaseEl) {
-          if (p.stopping) phaseEl.textContent = 'Arrêt en cours…';
-          else if (p.phase) phaseEl.textContent = p.phase;
-        }
-
-        // Commander indicator
-        if (cmdRow) {
-          if (p.commander_total > 0) {
-            cmdRow.style.display = 'flex';
-            if (cmdIdx) cmdIdx.textContent = `${p.commander_idx}/${p.commander_total}`;
-            if (cmdName) cmdName.textContent = p.commander || '—';
-          }
-        }
-
-        // Barre de progression
-        if (progFill) {
-          let pct = 0, label = '';
-          if (p.decks_total > 0) {
-            pct = Math.round(p.decks_done / p.decks_total * 100);
-            label = `${p.decks_done.toLocaleString('fr-FR')} / ${p.decks_total.toLocaleString('fr-FR')} décks`;
-          } else if (p.links_total > 0) {
-            pct = Math.round(p.links_done / p.links_total * 100);
-            label = `${p.links_done.toLocaleString('fr-FR')} / ${p.links_total.toLocaleString('fr-FR')} liens`;
-          } else if (p.commander_total > 0) {
-            pct = Math.round((p.commander_idx - 1) / p.commander_total * 100);
-            label = `Commandant ${p.commander_idx}/${p.commander_total}`;
-          }
-          progFill.style.width = Math.min(100, pct) + '%';
-          if (progLabel) progLabel.textContent = label;
-        }
-
-        if (d.status === 'done' || d.status === 'stopped') {
-          clearInterval(iv);
-          clearInterval(timerIv);
-          if (stopBtn) stopBtn.style.display = 'none';
-          if (progFill) progFill.style.width = '100%';
-          showPanel(prefix, 'Done');
-          const doneBadge = document.querySelector(`#${prefix}Done .done-badge`);
-          if (doneBadge) {
-            if (d.status === 'stopped') {
-              doneBadge.textContent = 'Interrompu';
-              doneBadge.className = 'done-badge stopped';
-            } else {
-              doneBadge.textContent = 'Terminé';
-              doneBadge.className = 'done-badge';
-            }
-          }
-          document.getElementById(`${prefix}Report`).innerHTML = reportFn(d.stats || {});
-          await Promise.all([loadStats(), loadCommanders(), loadTiming()]);
-        } else if (d.status === 'error') {
-          clearInterval(iv);
-          clearInterval(timerIv);
-          if (stopBtn) stopBtn.style.display = 'none';
-          showPanel(prefix, 'Error');
-          if (launchBtn) launchBtn.disabled = false;
-          document.getElementById(`${prefix}Error`).textContent = d.error || 'Erreur inconnue';
-        }
-      } catch {}
-    }, 2000);
-  }
-
-  // ── Scrape récents ────────────────────────────────────────────────────
-  function reportRecent(s) {
-    const rows = [
-      ['URLs collectées',        s.seen,                ''],
-      ['Déjà en base',           s.skipped,             ''],
-      ['HTML parsés',            s.fetched,             ''],
-      ['Incomplets',             s.incomplete,          'v-red'],
-      ['Décks créés',            s.created,             'v-green'],
-      ['Décks mis à jour',       s.updated,             'v-blue'],
-      ['Nettoyage limite 1 000', s.deck_limit_deleted,  s.deck_limit_deleted ? 'v-red' : ''],
-    ];
-    return rows.map(([l, v, c]) =>
-      `<div class="report-row"><span class="report-label">${l}</span><span class="report-val ${c}">${(v??0).toLocaleString('fr-FR')}</span></div>`
-    ).join('');
-  }
-  document.getElementById('recentLaunchBtn').addEventListener('click', async () => {
-    const limit = parseInt(document.getElementById('recentLimit').value, 10) || 300;
-    const headless = !document.getElementById('recentShowBrowser').checked;
-    const btn = document.getElementById('recentLaunchBtn');
-    btn.disabled = true;
-    try {
-      const r = await fetch(`/api/admin/scrape/recent?limit=${limit}&headless=${headless}`, { method: 'POST' });
-      if (!r.ok) throw new Error(await errorText(r));
-      pollJob((await r.json()).job_id, 'recent', reportRecent);
-    } catch (e) {
-      btn.disabled = false;
-      document.getElementById('recentState').style.display = 'block';
-      showPanel('recent', 'Error');
-      document.getElementById('recentError').textContent = String(e);
-    }
   });
-  document.getElementById('recentResetBtn').addEventListener('click', () => resetPanel('recent', 'recentLaunchBtn'));
 
-  // ── Scrape par commandant ─────────────────────────────────────────────
-  function reportStale(s) {
-    const rows = [
-      ['Commandants traités',    s.commanders_processed,  'v-teal'],
-      ['URLs collectées',        s.seen,                  ''],
-      ['HTML parsés',            s.fetched,               ''],
-      ['Incomplets',             s.incomplete,            'v-red'],
-      ['Décks créés',            s.created,               'v-green'],
-      ['Décks mis à jour',       s.updated,               'v-blue'],
-      ['Nettoyage limite 1 000', s.deck_limit_deleted,    s.deck_limit_deleted ? 'v-red' : ''],
-    ];
-    return rows.map(([l, v, c]) =>
-      `<div class="report-row"><span class="report-label">${l}</span><span class="report-val ${c}">${(v??0).toLocaleString('fr-FR')}</span></div>`
-    ).join('');
+  /* ── Catalogue Magic ──────────────────────────────────────────────────── */
+
+  // Ces actions partagent les tables du catalogue : pendant que l'une tourne,
+  // les autres sont hors de portee.
+  let actions = [];
+  let running = false;
+
+  /** Ce que la machine sait faire, c'est le serveur qui le dit. Une action
+   *  impossible reste affichee avec son motif : la savoir ailleurs vaut mieux
+   *  que la voir disparaitre. */
+  const catalogueActions = () => `
+    <ul class="panel rows">${actions.map((action) => `
+      <li class="row">
+        <div class="row__main">
+          <h4 class="row__title">${esc(action.label)}</h4>
+          <p class="small muted">${esc(action.description)}</p>
+          ${action.available ? '' : `<p class="small accent">Indisponible ici : ${esc(action.reason)}</p>`}
+        </div>
+        <button class="btn btn--sm" type="button" data-act="run" data-key="${esc(action.key)}"
+                aria-label="Lancer : ${esc(action.label)}"
+                ${action.available && !running ? '' : 'disabled'}>Lancer</button>
+      </li>`).join('')}</ul>`;
+
+  const loadCatalogue = () => fill(el('#catalogue'), 'load-catalogue', async () => {
+    const { catalogue: c, actions: offered, job } = await api.get('/api/admin/catalogue');
+    actions = offered;
+    // Une tache lancee d'un autre onglet, ou avant un rechargement, tourne
+    // toujours : on la reprend au vol.
+    if (job && !el('#catalogueTask').hasChildNodes()) watchCatalogue(job);
+    return `
+      ${tiles([
+        [count(c.cards), 'Cartes', 'noms distincts'],
+        [count(c.printings), 'Éditions', 'impressions, toutes langues'],
+        [count(c.token_links), 'Liaisons de jetons', 'carte → jeton engendré'],
+        [count(c.sets), 'Extensions', 'connues du catalogue'],
+        [count(c.combos), 'Combos à deux cartes', c.combos_synced_at
+          ? `source vérifiée le ${dateTime(c.combos_synced_at)}` : 'jamais synchronisés'],
+      ])}
+      <div class="section-head">
+        <h3 class="h4">Mettre à jour</h3>
+        <span class="small muted">${c.updated_at
+          ? `Dernière écriture : ${esc(dateTime(c.updated_at))}` : esc(c.error || '')}</span>
+      </div>
+      <div id="catalogueActions">${catalogueActions()}</div>`;
+  });
+
+  function watchCatalogue(job) {
+    running = job.status === 'running';
+    follow(el('#catalogueTask'), {
+      name: job.label,
+      first: job,
+      read: async () => (await api.get('/api/admin/catalogue/job')).job,
+      stop: () => api.post('/api/admin/catalogue/stop'),
+      over: (watched) => { running = false; if (watched) loadCatalogue(); },
+    });
   }
-  const _STALE_HINTS = {
-    stale:     'Cible les commandants dont le dernier scrape est le plus ancien (jamais scrapés en priorité).',
-    min_decks: 'Cible les commandants avec le moins de decks en base (jamais scrapés en priorité absolue, puis tri croissant).',
-    named:     'Scrape le seul commandant nommé. Un nom absent de la table est accepté : le scrape l’y inscrit.',
+
+  async function runAction(button) {
+    const action = actions.find((item) => item.key === button.dataset.key);
+    if (!(await MM.confirm({ title: `${action.label} ?`, text: action.description, confirmLabel: 'Lancer' }))) return;
+    try {
+      const { job } = await api.post('/api/admin/catalogue/run', { action: action.key });
+      MM.announce(`${job.label} : tâche lancée.`);
+      watchCatalogue(job);
+      el('#catalogueActions').innerHTML = catalogueActions();
+      // Le bouton vient d'etre desactive : la suite se lit dans le suivi.
+      const phase = el('#catalogueTask [data-slot="phase"]');
+      phase.focus();
+      phase.scrollIntoView({ block: 'center' });
+    } catch (error) { MM.toast.error(error.message); }
+  }
+
+  /* ── Comptes ──────────────────────────────────────────────────────────── */
+
+  let users = [];
+  const isAdmin = (account) => account.role === 'admin';
+
+  const USER_COLUMNS = [
+    { label: 'N°', tone: 'is-num', cell: (u) => u.id },
+    { label: 'Compte', lead: true, cell: (u) => `${esc(u.email)}${
+      u.display_name && u.display_name !== u.email
+        ? `<div class="small muted">${esc(u.display_name)}</div>` : ''}${
+      u.via_google ? '<div class="small muted">connexion par Google</div>' : ''}` },
+    { label: 'Rôle', cell: (u) => (isAdmin(u)
+      ? '<span class="badge badge--info">Administrateur</span>' : 'Membre') },
+    { label: 'État', cell: (u) => (u.is_active
+      ? '<span class="badge badge--ok">Actif</span>' : '<span class="badge badge--danger">Désactivé</span>') },
+    { label: 'Cartes', tone: 'is-num', cell: (u) => int(u.cards) },
+    { label: 'Decks', tone: 'is-num', cell: (u) => int(u.decks) },
+    { label: 'Dernière connexion', cell: (u) => (u.last_login_at ? ago(u.last_login_at) : 'jamais') },
+    // Personne ne se retire ses propres droits : le serveur le refuse, l'ecran
+    // ne le propose pas.
+    { label: 'Actions', tone: 'is-corner', cell: (u) => (u.id === user.id
+      ? '<span class="muted">votre compte</span>'
+      : `<button class="btn btn--sm" type="button" data-act="user" data-key="${u.id}"
+                 aria-haspopup="menu" aria-expanded="false"
+                 aria-label="Gérer le compte ${esc(u.email)}">Gérer</button>`) },
+  ];
+
+  const loadUsers = () => fill(el('#users'), 'load-users', async () => {
+    users = (await api.get('/api/admin/users')).users;
+    el('#userCount').textContent = plural(users.length, 'compte');
+    return table('Comptes', USER_COLUMNS, users);
+  });
+
+  function userMenu(button) {
+    const account = users.find((u) => u.id === Number(button.dataset.key));
+    const item = (act, icon, label, danger = false) => ({ act, icon, label, danger, card: String(account.id) });
+    MM.menu(button, {
+      title: account.email,
+      items: [
+        item('user-role', 'shield', isAdmin(account)
+          ? 'Retirer les droits d’administration' : 'Nommer administrateur'),
+        item('user-active', 'user', account.is_active ? 'Désactiver le compte' : 'Réactiver le compte'),
+        item('user-password', 'refresh', 'Créer un nouveau mot de passe'),
+        item('user-delete', 'trash', 'Supprimer le compte', true),
+      ],
+    });
+  }
+
+  /** Une action sur un compte : demander, faire, relire la liste. */
+  const onUser = (question, work) => async (button) => {
+    const account = users.find((u) => u.id === Number(button.dataset.card));
+    if (!(await MM.confirm(question(account)))) return;
+    try {
+      const done = await work(account);
+      await loadUsers();
+      if (done) MM.toast.ok(done);
+    } catch (error) { MM.toast.error(error.message); }
   };
 
-  /** Le mode « un commandant précis » demande un nom, pas un nombre. */
-  function updateStaleMode() {
-    const mode  = document.getElementById('staleMode').value;
-    const named = mode === 'named';
-    document.getElementById('staleNameField').style.display  = named ? '' : 'none';
-    document.getElementById('staleCountField').style.display = named ? 'none' : '';
-    const hint = document.getElementById('staleHint');
-    if (hint) hint.textContent = _STALE_HINTS[mode] || '';
-    updateStaleEstimate();
-  }
-  document.getElementById('staleMode').addEventListener('change', updateStaleMode);
-
-  document.getElementById('staleLaunchBtn').addEventListener('click', async () => {
-    const count    = parseInt(document.getElementById('staleCount').value, 10) || 1;
-    const limitPer = parseInt(document.getElementById('staleLimitPer').value, 10) || 200;
-    const headless = !document.getElementById('staleShowBrowser').checked;
-    const mode     = document.getElementById('staleMode').value || 'stale';
-    const name     = document.getElementById('staleName').value.trim();
-    if (mode === 'named' && !name) {
-      document.getElementById('staleName').focus();
-      document.getElementById('staleState').style.display = 'block';
-      showPanel('stale', 'Error');
-      document.getElementById('staleError').textContent =
-        'Indiquez le nom du commandant à scraper.';
-      return;
-    }
-    const btn = document.getElementById('staleLaunchBtn');
-    btn.disabled = true;
-    try {
-      const r = mode === 'named'
-        ? await fetch('/api/admin/scrape/commander'
-            + `?name=${encodeURIComponent(name)}&limit_per=${limitPer}&headless=${headless}`,
-            { method: 'POST' })
-        : await fetch(`/api/admin/scrape/stale?count=${count}&limit_per=${limitPer}`
-            + `&headless=${headless}&mode=${mode}`, { method: 'POST' });
-      if (!r.ok) throw new Error(await errorText(r));
-      pollJob((await r.json()).job_id, 'stale', reportStale);
-    } catch (e) {
-      btn.disabled = false;
-      document.getElementById('staleState').style.display = 'block';
-      showPanel('stale', 'Error');
-      document.getElementById('staleError').textContent = String(e);
-    }
-  });
-  document.getElementById('staleResetBtn').addEventListener('click', () => resetPanel('stale', 'staleLaunchBtn'));
-
-  // ── Recalcul complet des stats ────────────────────────────────────────
-  document.getElementById('fullRefreshBtn').addEventListener('click', async () => {
-    const btn = document.getElementById('fullRefreshBtn');
-    btn.disabled = true;
-    btn.textContent = 'Calcul en cours…';
-    try {
-      const r = await fetch('/api/admin/stats/refresh', { method: 'POST' });
-      if (!r.ok) throw new Error(await errorText(r));
-      await loadStats();
-      btn.textContent = 'Mis à jour !';
-    } catch (e) {
-      btn.textContent = 'Erreur';
-    }
-    setTimeout(() => { btn.disabled = false; btn.textContent = 'Recalcul complet des stats'; }, 3000);
+  const changeRole = onUser((u) => (isAdmin(u)
+    ? { title: 'Retirer les droits d’administration ?', confirmLabel: 'Retirer', danger: true,
+      text: `${u.email} redevient un compte ordinaire. Sa collection et ses decks ne changent pas.` }
+    : { title: 'Nommer administrateur ?', confirmLabel: 'Nommer',
+      text: `${u.email} pourra gérer les comptes, lancer les collectes et mettre à jour le catalogue.` }),
+  async (u) => {
+    await api.patch(`/api/admin/users/${u.id}`, { role: isAdmin(u) ? 'user' : 'admin' });
+    return `${u.email} ${isAdmin(u) ? 'n’est plus' : 'est maintenant'} administrateur.`;
   });
 
-  // ── ML Réentraînement ─────────────────────────────────────────────────
-  function reportMl(s) {
-    return `<div class="report-row"><span class="report-label">Étapes complétées</span><span class="report-val v-green">${(s?.steps_completed ?? 0)}</span></div>`;
-  }
-  const _mlStepIds = ['mlStepStats', 'mlStepTfidf', 'mlStepModels', 'mlStepReload', 'mlStepPublish'];
-  const _mlStepKeys = { mlStepStats: 'stats', mlStepTfidf: 'tfidf', mlStepModels: 'models', mlStepReload: 'reload',
-                        mlStepPublish: 'publish' };
-
-  function _mlUpdateBtn() {
-    const anyChecked = _mlStepIds.some(id => document.getElementById(id).checked);
-    document.getElementById('mlRetrainBtn').disabled = !anyChecked;
-  }
-  _mlStepIds.forEach(id => document.getElementById(id).addEventListener('change', _mlUpdateBtn));
-  document.getElementById('mlSelectAll').addEventListener('click', () => {
-    _mlStepIds.forEach(id => { document.getElementById(id).checked = true; });
-    _mlUpdateBtn();
-  });
-  document.getElementById('mlSelectNone').addEventListener('click', () => {
-    _mlStepIds.forEach(id => { document.getElementById(id).checked = false; });
-    _mlUpdateBtn();
+  const changeActive = onUser((u) => (u.is_active
+    ? { title: 'Désactiver ce compte ?', confirmLabel: 'Désactiver', danger: true,
+      text: `${u.email} ne pourra plus se connecter. Ses données sont conservées.` }
+    : { title: 'Réactiver ce compte ?', confirmLabel: 'Réactiver',
+      text: `${u.email} pourra de nouveau se connecter.` }),
+  async (u) => {
+    await api.patch(`/api/admin/users/${u.id}`, { is_active: !u.is_active });
+    return `Compte ${u.is_active ? 'désactivé' : 'réactivé'} : ${u.email}`;
   });
 
-  document.getElementById('mlRetrainBtn').addEventListener('click', async () => {
-    const steps = _mlStepIds
-      .filter(id => document.getElementById(id).checked)
-      .map(id => _mlStepKeys[id]);
-    if (!steps.length) return;
-    const btn = document.getElementById('mlRetrainBtn');
-    btn.disabled = true;
-    try {
-      const r = await fetch('/api/admin/ml/retrain', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ steps }),
-      });
-      if (!r.ok) throw new Error(await errorText(r));
-      pollJob((await r.json()).job_id, 'ml', reportMl);
-    } catch (e) {
-      btn.disabled = false;
-      document.getElementById('mlState').style.display = 'block';
-      showPanel('ml', 'Error');
-      document.getElementById('mlError').textContent = String(e);
-    }
-  });
-  document.getElementById('mlResetBtn').addEventListener('click', () => {
-    resetPanel('ml', 'mlRetrainBtn');
-    _mlUpdateBtn();
+  const newPassword = onUser((u) => ({
+    title: 'Créer un nouveau mot de passe ?', confirmLabel: 'Créer', danger: true,
+    text: `L’ancien mot de passe de ${u.email} cessera aussitôt de fonctionner. Le nouveau ne sera `
+      + 'affiché qu’une fois.',
+  }), async (u) => {
+    const { email, password } = await api.post(`/api/admin/users/${u.id}/password`);
+    handOver(`Nouveau mot de passe de ${email}`, password,
+      'Transmettez-le maintenant : il ne sera plus affiché.');
   });
 
-  // -- Catalogue Magic ---------------------------------------------------
-  //
-  // Trois actions, dont la disponibilite depend de la machine : c'est le
-  // serveur qui le dit, pas le navigateur. Une action indisponible reste
-  // affichee, avec son motif -- savoir qu'elle existe ailleurs vaut mieux que
-  // de la voir disparaitre sans explication.
-
-  let _catTimer = null;    // horloge du temps ecoule
-  let _catPoll = null;     // interrogation de l'avancement
-  let _catSeenLog = 0;
-
-  function _catNum(value) {
-    return value == null ? '\u2014' : Number(value).toLocaleString('fr-FR');
-  }
-
-  async function loadCatalogue() {
-    try {
-      const r = await fetch('/api/admin/catalogue');
-      if (!r.ok) throw new Error(await errorText(r));
-      const d = await r.json();
-      const c = d.catalogue || {};
-
-      [['catCards', c.cards], ['catPrintings', c.printings],
-       ['catTokens', c.token_links], ['catSets', c.sets]].forEach(([id, value]) => {
-        const el = document.getElementById(id);
-        el.textContent = _catNum(value);
-        el.classList.remove('loading');
-      });
-
-      // La date de derniere ecriture du catalogue : c'est elle qui dit si une
-      // mise a jour est utile.
-      const fresh = document.getElementById('catFresh');
-      fresh.textContent = c.updated_at
-        ? `derni\u00e8re \u00e9criture ${new Date(c.updated_at).toLocaleString('fr-FR')}`
-        : (c.error ? 'catalogue illisible' : '');
-
-      renderCatalogueActions(d.actions || []);
-
-      // Un travail lance depuis un autre onglet, ou avant un rechargement de
-      // page, continue de tourner : on le reprend au vol.
-      if (d.job && d.job.status === 'running') {
-        watchCatalogueJob(d.job);
-      } else if (d.job) {
-        renderCatalogueEnd(d.job);
-      }
-    } catch (e) {
-      document.getElementById('catActions').innerHTML =
-        `<div class="error-box">${esc(String(e))}</div>`;
-    }
-  }
-
-  function renderCatalogueActions(actions) {
-    document.getElementById('catActions').innerHTML = actions.map((action) => `
-      <div class="cat-action${action.available ? '' : ' is-off'}">
-        <div class="cat-action__main">
-          <div class="cat-action__title">${esc(action.label)}</div>
-          <div class="cat-action__desc">${esc(action.description)}</div>
-          ${action.available ? '' :
-            `<div class="cat-action__why">Indisponible ici : ${esc(action.reason)}</div>`}
+  /** Montre ce qui doit etre transmis, et l'y laisse jusqu'a ce qu'on le masque :
+   *  une fenetre se fermerait sur un appui a cote, et un mot de passe ne se lit
+   *  qu'une fois. */
+  let handedFrom = null;
+  function handOver(title, value, note) {
+    const box = el('#handOver');
+    handedFrom = document.activeElement;
+    box.innerHTML = `
+      <div class="panel__body stack">
+        <h2 class="h4">${esc(title)}</h2>
+        <p class="admin-code">${esc(value)}</p>
+        <p class="small muted">${note}</p>
+        <div class="cluster-2">
+          <button class="btn btn--primary" type="button" data-act="copy" data-value="${esc(value)}">Copier</button>
+          <button class="btn btn--ghost" type="button" data-act="hide-hand-over">Masquer</button>
         </div>
-        <button class="btn btn-blue btn-xs" data-cat-run="${esc(action.key)}"
-                ${action.available ? '' : 'disabled'}>Lancer</button>
-      </div>`).join('');
+      </div>`;
+    box.hidden = false;
+    box.focus();
+    box.scrollIntoView({ block: 'center' });
   }
 
-  document.getElementById('catActions').addEventListener('click', async (event) => {
-    const button = event.target.closest('[data-cat-run]');
-    if (!button || button.disabled) return;
-    button.disabled = true;
+  function hideHandOver() {
+    el('#handOver').hidden = true;
+    el('#handOver').innerHTML = '';
+    (handedFrom.isConnected ? handedFrom : el('#usersTitle')).focus();
+  }
+
+  async function copy(button) {
     try {
-      const r = await fetch('/api/admin/catalogue/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: button.dataset.catRun }),
-      });
-      if (!r.ok) throw new Error(await errorText(r));
-      watchCatalogueJob((await r.json()).job);
-    } catch (e) {
-      button.disabled = false;
-      document.getElementById('catState').style.display = 'block';
-      showPanel('cat', 'Error');
-      document.getElementById('catError').textContent = String(e);
+      await navigator.clipboard.writeText(button.dataset.value);
+      MM.toast.ok('Copié.');
+    } catch {
+      MM.toast.error('Copie impossible depuis ce navigateur : sélectionnez le texte et copiez-le.');
     }
-  });
-
-  function watchCatalogueJob(job) {
-    showPanel('cat', 'Running');
-    // Les trois actions ecrivent dans les memes tables : tant que l'une tourne,
-    // les autres sont hors de portee. Le serveur les refuse deja, mais un
-    // bouton qui repond « deja en cours » est un bouton qui n'aurait pas du
-    // etre cliquable.
-    document.querySelectorAll('[data-cat-run]').forEach((b) => { b.disabled = true; });
-    // Remet ce qu'un echec precedent avait retire du panneau.
-    const tourne = document.querySelector('#catRunning .spinner');
-    if (tourne) tourne.style.display = '';
-    document.getElementById('catError').style.display = 'none';
-    document.getElementById('catPhase').textContent = job.label;
-    const logEl = document.getElementById('catLog');
-    logEl.innerHTML = '';
-    _catSeenLog = 0;
-
-    const stopBtn = document.getElementById('catStopBtn');
-    stopBtn.style.display = '';
-    stopBtn.disabled = false;
-    stopBtn.textContent = 'Arr\u00eater';
-    stopBtn.onclick = async () => {
-      stopBtn.disabled = true;
-      stopBtn.textContent = 'Arr\u00eat en cours\u2026';
-      try { await fetch('/api/admin/catalogue/stop', { method: 'POST' }); } catch {}
-    };
-
-    // Le depart se compte depuis l'heure annoncee par le serveur, et non depuis
-    // l'ouverture de l'ecran : un travail repris au vol afficherait sinon 00:00.
-    const startMs = job.started_at ? new Date(job.started_at).getTime() : Date.now();
-    clearInterval(_catTimer);
-    _catTimer = setInterval(() => {
-      const s = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-      document.getElementById('catElapsed').textContent =
-        `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-    }, 1000);
-
-    clearInterval(_catPoll);
-    _catPoll = setInterval(async () => {
-      try {
-        const r = await fetch('/api/admin/catalogue/job');
-        const d = (await r.json()).job;
-        if (!d) return;
-
-        const logs = d.log || [];
-        for (let i = _catSeenLog; i < logs.length; i++) {
-          const line = document.createElement('div');
-          line.className = 'log-entry ' + _logClass(logs[i].msg || '');
-          line.innerHTML = `<span class="log-ts">${esc(logs[i].ts || '')}</span>${esc(logs[i].msg || '')}`;
-          logEl.appendChild(line);
-        }
-        if (logs.length > _catSeenLog) {
-          _catSeenLog = logs.length;
-          logEl.scrollTop = logEl.scrollHeight;
-        }
-
-        if (d.status !== 'running') {
-          clearInterval(_catPoll); _catPoll = null;
-          clearInterval(_catTimer); _catTimer = null;
-          renderCatalogueEnd(d);
-          loadCatalogue();
-        }
-      } catch { /* une interrogation perdue n'interrompt pas la suivante */ }
-    }, 1500);
   }
 
-  function renderCatalogueEnd(job) {
-    if (job.status === 'running') return;
-    if (job.status === 'error') {
-      // Le journal reste affiche, sous le message d'erreur. Le masquer laissait
-      // « Code de sortie 3 » pour seule explication d'un tirage arrete sur une
-      // dependance de vue, ligne parfaitement lisible juste au-dessus.
-      document.getElementById('catState').style.display = 'block';
-      document.getElementById('catRunning').style.display = 'block';
-      document.getElementById('catDone').style.display = 'none';
-      document.getElementById('catError').style.display = 'block';
-      document.getElementById('catStopBtn').style.display = 'none';
-      const fini = document.querySelector('#catRunning .spinner');
-      if (fini) fini.style.display = 'none';
-      document.getElementById('catPhase').textContent = `${job.label} \u2014 \u00e9chec`;
-      document.getElementById('catError').textContent = job.error || '\u00e9chec';
-      return;
-    }
-    showPanel('cat', 'Done');
-    const badge = document.querySelector('#catDone .done-badge');
-    badge.textContent = job.status === 'stopped' ? 'Arr\u00eat\u00e9' : 'Termin\u00e9';
-    badge.className = 'done-badge' + (job.status === 'stopped' ? ' stopped' : '');
-    document.getElementById('catReport').innerHTML =
-      `<div class="report-row"><span class="report-label">${esc(job.label)}</span>
-         <span class="report-val">${job.finished_at
-           ? new Date(job.finished_at).toLocaleTimeString('fr-FR') : ''}</span></div>`;
-  }
-
-  document.getElementById('catResetBtn').addEventListener('click', () => {
-    document.getElementById('catState').style.display = 'none';
-    loadCatalogue();
-  });
-
-  // ── Onglets ───────────────────────────────────────────────────────────
-  // Le panneau des comptes ne se charge qu'à sa première ouverture : inutile
-  // d'interroger la base tant que l'administrateur reste sur le scraping.
-  let _usersLoaded = false;
-  let _catalogueLoaded = false;
-  document.querySelectorAll('.tab').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const name = btn.dataset.tab;
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.tab-panel').forEach(p => { p.hidden = (p.id !== 'tab' + name); });
-      if (name === 'Catalogue' && !_catalogueLoaded) {
-        _catalogueLoaded = true;
-        loadCatalogue();
-      }
-      if (name === 'Users' && !_usersLoaded) {
-        _usersLoaded = true;
-        loadUsers();
-        loadInvitations();
-      }
-      if (name === 'Feedback') loadFeedback();
+  // L'adresse est recopiee pour confirmer, comme dans le profil : la suppression
+  // emporte la collection et les decks.
+  function deleteUser(button) {
+    const account = users.find((u) => u.id === Number(button.dataset.card));
+    const dialog = MM.modal({
+      title: 'Supprimer ce compte ?',
+      body: `
+        <form class="stack" id="deleteForm" novalidate>
+          <p class="muted"><b>${esc(account.email)}</b> sera définitivement supprimé, avec sa collection
+            (${plural(account.cards, 'carte')}), ses decks (${int(account.decks)}) et ses préférences.
+            Cette action est irréversible.</p>
+          <div class="field">
+            <label class="label" for="confirmEmail">Recopiez son adresse e-mail pour confirmer</label>
+            <input class="input" id="confirmEmail" type="email" autocomplete="off" spellcheck="false"
+                   aria-describedby="confirmEmailError">
+            <p class="admin-error" id="confirmEmailError" hidden></p>
+          </div>
+        </form>`,
+      footer: `
+        <button class="btn" type="button" data-close>Annuler</button>
+        <button class="btn btn--danger" form="deleteForm">Supprimer définitivement</button>`,
     });
+    const input = el('#confirmEmail', dialog.root);
+    const submit = el('[form="deleteForm"]', dialog.root);
+    input.addEventListener('input', () => fieldError(input));
+    el('#deleteForm', dialog.root).addEventListener('submit', (event) => {
+      event.preventDefault();
+      during(submit, 'Suppression…', async () => {
+        try {
+          await api.del(`/api/admin/users/${account.id}`, { confirm_email: input.value.trim() });
+        } catch (error) {
+          fieldError(input, error.message);
+          goTo(input, error.message);
+          return;
+        }
+        dialog.close();
+        MM.toast.ok(`Compte supprimé : ${account.email}`);
+        await loadUsers();
+        // Sa ligne a disparu, et le bouton d'ou l'on venait avec elle.
+        el('#usersTitle').focus();
+      });
+    });
+  }
+
+  /* ── Invitations ──────────────────────────────────────────────────────── */
+
+  let invitations = [];
+  const inviteLink = (token) => `${location.origin}/register?token=${encodeURIComponent(token)}`;
+  const expired = (invitation) => new Date(invitation.expires_at) < new Date();
+
+  const INVITATION_COLUMNS = [
+    { label: 'Lien', lead: true, cell: (i) => `<span class="admin-code">${esc(inviteLink(i.token))}</span>` },
+    { label: 'Créée par', tone: 'is-wide', cell: (i) => esc(i.created_by || '—') },
+    { label: 'État', tone: 'is-wide', cell: (i) => (i.used_at ? `Utilisée par ${esc(i.used_by || 'un compte supprimé')}`
+      : expired(i) ? '<span class="badge badge--danger">Expirée</span>'
+        : `<span class="badge badge--ok">Valide</span> jusqu’au ${MM.fmt.date(i.expires_at)}`) },
+    { label: 'Actions', tone: 'is-wide', cell: (i) => (i.used_at ? '—' : `<div class="cluster-2">
+      ${expired(i) ? '' : `<button class="btn btn--sm" type="button" data-act="copy"
+        data-value="${esc(inviteLink(i.token))}">Copier le lien</button>`}
+      <button class="btn btn--danger btn--sm" type="button" data-act="revoke"
+              data-key="${esc(i.token)}">${expired(i) ? 'Supprimer' : 'Révoquer'}</button></div>`) },
+  ];
+
+  const loadInvitations = () => fill(el('#invitations'), 'load-invitations', async () => {
+    invitations = (await api.get('/api/admin/invitations')).invitations;
+    return invitations.length ? table('Invitations', INVITATION_COLUMNS, invitations)
+      : MM.empty({ icon: 'user', title: 'Aucune invitation',
+        text: 'Créez un lien, puis transmettez-le à la personne que vous invitez.' });
   });
 
-  // ── Retours ───────────────────────────────────────────────────────────
-  // Le compteur de l'onglet se remplit des le chargement de la page, sans
-  // attendre qu'on l'ouvre : c'est lui qui signale qu'il y a quelque chose a
-  // lire. Le detail, lui, n'arrive qu'a l'ouverture.
-  function fbError(msg) {
-    const box = document.getElementById('fbError');
-    if (!msg) { box.style.display = 'none'; return; }
-    box.textContent = msg;
-    box.style.display = 'block';
+  async function invite() {
+    const { token } = await api.post('/api/admin/invitations');
+    handOver('Lien d’invitation créé', inviteLink(token), 'Il vaut sept jours et ne sert qu’une fois.');
+    await loadInvitations();
   }
 
-  function fbDate(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    return d.toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric',
-                                       hour: '2-digit', minute: '2-digit' });
-  }
-
-  function renderFeedback(items, pending) {
-    const badge = document.getElementById('fbBadge');
-    badge.textContent = pending ? String(pending) : '';
-    badge.hidden = !pending;
-
-    document.getElementById('fbCount').textContent =
-      items.length ? `${fmt(items.length)} message${items.length > 1 ? 's' : ''}` : '';
-
-    const host = document.getElementById('fbList');
-    if (!items.length) {
-      host.innerHTML = '<div class="fb-empty">Aucun retour pour le moment.</div>';
-      return;
-    }
-    host.innerHTML = items.map(f => `
-      <div class="fb-item${f.handled ? ' is-handled' : ''}">
-        <div class="fb-head">
-          <span class="fb-author">${esc(f.auteur || '')}</span>
-          <span class="fb-date">${esc(fbDate(f.created_at))}</span>
-          <span class="fb-actions">
-            <button class="btn btn-xs ${f.handled ? 'btn-ghost' : 'btn-teal'}"
-                    data-fb-handled="${f.id}" data-value="${f.handled ? '0' : '1'}"
-              >${f.handled ? 'Remettre en attente' : 'Marquer traité'}</button>
-            <button class="btn btn-red btn-xs" data-fb-del="${f.id}">Supprimer</button>
-          </span>
-        </div>
-        <div class="fb-msg">${esc(f.message || '')}</div>
-      </div>`).join('');
-  }
-
-  async function loadFeedback() {
-    fbError('');
+  async function revoke(button) {
+    const over = expired(invitations.find((i) => i.token === button.dataset.key));
+    if (!(await MM.confirm({
+      title: over ? 'Supprimer cette invitation ?' : 'Révoquer cette invitation ?',
+      text: over ? 'Elle a expiré : son lien ne fonctionne plus.' : 'Le lien cessera de fonctionner.',
+      confirmLabel: over ? 'Supprimer' : 'Révoquer', danger: true,
+    }))) return;
     try {
-      const data = await usrCall('GET', '/api/admin/feedback');
-      renderFeedback(data.feedback || [], data.pending || 0);
-    } catch (e) {
-      document.getElementById('fbList').innerHTML =
-        '<div class="fb-empty">Lecture impossible.</div>';
-      fbError(String(e.message || e));
-    }
+      await api.del(`/api/admin/invitations/${encodeURIComponent(button.dataset.key)}`);
+      MM.toast.ok(over ? 'Invitation supprimée.' : 'Invitation révoquée.');
+      // Le lien que l'on vient de creer restait a copier, une fois revoque.
+      const handed = el('#handOver [data-act="copy"]');
+      if (handed && handed.dataset.value === inviteLink(button.dataset.key)) hideHandOver();
+      await loadInvitations();
+      el('#invitationsTitle').focus();
+    } catch (error) { MM.toast.error(error.message); }
   }
 
-  document.getElementById('fbList').addEventListener('click', async (ev) => {
-    const traiter = ev.target.closest('button[data-fb-handled]');
-    const supprimer = ev.target.closest('button[data-fb-del]');
-    if (!traiter && !supprimer) return;
-    const btn = traiter || supprimer;
-    if (supprimer && !confirm('Supprimer ce retour ? Il ne sera pas récupérable.')) return;
-    btn.disabled = true;
-    fbError('');
+  /* ── Avis ─────────────────────────────────────────────────────────────── */
+
+  let feedback = [];
+
+  const loadFeedback = () => fill(el('#feedback'), 'load-feedback', async () => {
+    const data = await api.get('/api/admin/feedback');
+    feedback = data.feedback;
+    // Le compte de l'onglet se remplit des l'ouverture de la page : c'est lui
+    // qui signale qu'il y a quelque chose a lire.
+    el('#pending').hidden = !data.pending;
+    el('#pending').innerHTML = `${int(data.pending)}<span class="sr-only"> en attente</span>`;
+    el('#feedbackCount').textContent = feedback.length ? plural(feedback.length, 'message') : '';
+    if (!feedback.length) {
+      return MM.empty({ icon: 'chat', title: 'Aucun avis pour le moment',
+        text: 'Les messages envoyés depuis « Donner mon avis » apparaîtront ici.' });
+    }
+    return `<ul class="stack">${feedback.map((f) => {
+      const from = `${f.auteur}, ${dateTime(f.created_at)}`;
+      return `
+        <li class="panel"><div class="panel__body stack">
+          <div class="cluster-2">
+            <h3 class="h4">${esc(f.auteur)}</h3>
+            ${f.auteur === f.email ? '' : `<span class="small muted">${esc(f.email)}</span>`}
+            <span class="small muted">${esc(dateTime(f.created_at))}</span>
+            <span class="badge ${f.handled ? '' : 'badge--warn'}">${f.handled ? 'Traité' : 'En attente'}</span>
+          </div>
+          <p class="admin-message">${esc(f.message)}</p>
+          <div class="cluster-2">
+            <button class="btn btn--sm" type="button" data-act="handle" data-key="${f.id}"
+                    aria-label="${f.handled ? 'Remettre en attente' : 'Marquer comme traité'} : ${esc(from)}"
+              >${f.handled ? 'Remettre en attente' : 'Marquer comme traité'}</button>
+            <button class="btn btn--danger btn--sm" type="button" data-act="delete-feedback" data-key="${f.id}"
+                    aria-label="Supprimer : ${esc(from)}">Supprimer</button>
+          </div>
+        </div></li>`;
+    }).join('')}</ul>`;
+  });
+
+  async function handle(button) {
+    const item = feedback.find((f) => f.id === Number(button.dataset.key));
     try {
-      if (traiter) {
-        await usrCall('POST', `/api/admin/feedback/${traiter.dataset.fbHandled}/handled`,
-                      { handled: traiter.dataset.value === '1' });
-      } else {
-        await usrCall('DELETE', `/api/admin/feedback/${supprimer.dataset.fbDel}`);
-      }
+      await api.post(`/api/admin/feedback/${item.id}/handled`, { handled: !item.handled });
       await loadFeedback();
-    } catch (e) {
-      fbError(String(e.message || e));
-      btn.disabled = false;
-    }
+      MM.announce(item.handled ? 'Avis remis en attente.' : 'Avis traité.');
+    } catch (error) { MM.toast.error(error.message); }
+  }
+
+  async function deleteFeedback(button) {
+    if (!(await MM.confirm({ title: 'Supprimer cet avis ?', text: 'Il ne sera pas récupérable.',
+      confirmLabel: 'Supprimer', danger: true }))) return;
+    try {
+      await api.del(`/api/admin/feedback/${button.dataset.key}`);
+      MM.toast.ok('Avis supprimé.');
+      await loadFeedback();
+      el('#feedbackTitle').focus();
+    } catch (error) { MM.toast.error(error.message); }
+  }
+
+  /* ── Gestes ───────────────────────────────────────────────────────────── */
+
+  /** « Reessayer » : relire les chiffres prend parfois une minute, et le bouton
+   *  doit le dire. */
+  const again = (load) => (button) => during(button, 'Lecture en cours…', load);
+
+  const ACTS = {
+    'load-figures': again(loadFigures),
+    'load-commanders': again(loadCommanders),
+    'load-catalogue': again(loadCatalogue),
+    'load-users': again(loadUsers),
+    'load-invitations': again(loadInvitations),
+    'load-feedback': again(loadFeedback),
+
+    recount: (button) => during(button, 'Calcul en cours…', async () => {
+      const html = figures(await api.post('/api/admin/stats/refresh'));
+      el('#figures').innerHTML = html;
+      MM.toast.ok('Chiffres recalculés.');
+    }),
+    refresh: (button) => during(button, 'Lecture en cours…', async () => {
+      await Promise.all([loadFigures(), loadCommanders()]);
+      MM.announce('Chiffres et commandants relus.');
+    }),
+    sync: (button) => during(button, 'Synchronisation…', async () => {
+      const { added } = await api.post('/api/admin/commanders/sync');
+      MM.toast.ok(added ? `${plural(added, 'commandant ajouté', 'commandants ajoutés')}.`
+        : 'Aucun nouveau commandant : la liste est à jour.');
+      await Promise.all([loadFigures(), loadCommanders()]);
+    }),
+    sort(button) {
+      const { key } = button.dataset;
+      order = { key, down: order.key === key && !order.down };
+      renderCommanders();
+      MM.announce(`Tri par ${button.textContent.trim().toLowerCase()}, ordre ${
+        order.down ? 'décroissant' : 'croissant'}.`);
+    },
+    more() {
+      const from = shown;
+      shown += PAGE_SIZE;
+      renderCommanders();
+      // Au clavier, la lecture reprend a la premiere ligne ajoutee.
+      const next = els('#commanders tbody th')[from];
+      next.tabIndex = -1;
+      next.focus();
+    },
+    'reset-timing': (button) => during(button, 'Réinitialisation…', async () => {
+      await api.post(`/api/admin/scrape/timing/reset?mode=${button.dataset.key}`);
+      delete timing[button.dataset.key];
+      renderEstimates();
+      MM.toast.ok('Moyenne remise à zéro : l’estimation reviendra après la prochaine collecte.');
+    }),
+    'steps-all': () => checkSteps(true),
+    'steps-none': () => checkSteps(false),
+
+    run: runAction,
+
+    user: userMenu,
+    'user-role': changeRole,
+    'user-active': changeActive,
+    'user-password': newPassword,
+    'user-delete': deleteUser,
+    copy,
+    'hide-hand-over': hideHandOver,
+    invite: (button) => during(button, 'Création du lien…', invite),
+    revoke,
+
+    handle,
+    'delete-feedback': deleteFeedback,
+  };
+
+  el('#page').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (button && ACTS[button.dataset.act]) ACTS[button.dataset.act](button);
   });
 
-  // ── Utilisateurs ──────────────────────────────────────────────────────
-  let _users = [];
+  /* ── Onglets ──────────────────────────────────────────────────────────── */
 
-  function usrError(msg) {
-    const box = document.getElementById('usrError');
-    if (!msg) { box.style.display = 'none'; return; }
-    box.textContent = msg;
-    box.style.display = 'block';
-  }
+  // Rien ne se lit avant l'ouverture de son onglet : les chiffres et les
+  // commandants parcourent des millions de lignes.
+  const LOADS = {
+    collecte: () => { loadFigures(); loadCommanders(); loadTiming(); },
+    catalogue: loadCatalogue,
+    comptes: () => { loadUsers(); loadInvitations(); },
+    avis: loadFeedback,
+  };
+  const opened = new Set();
 
-  function usrSecret(html) {
-    const box = document.getElementById('usrSecret');
-    if (!html) { box.style.display = 'none'; return; }
-    box.innerHTML = html;
-    box.style.display = 'block';
-  }
-
-  /** Appelle l'API d'administration et remonte le message d'erreur du serveur. */
-  async function usrCall(method, url, body) {
-    const opts = { method };
-    if (body !== undefined) {
-      opts.headers = { 'Content-Type': 'application/json' };
-      opts.body = JSON.stringify(body);
-    }
-    const r = await fetch(url, opts);
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || `Erreur ${r.status}`);
-    return data;
-  }
-
-  function renderUsers() {
-    const body = document.getElementById('usrTableBody');
-    document.getElementById('usrCount').textContent =
-      `${_users.length} compte${_users.length > 1 ? 's' : ''}`;
-
-    if (!_users.length) {
-      body.innerHTML = '<tr class="empty-msg"><td colspan="8">Aucun compte.</td></tr>';
-      return;
-    }
-
-    body.innerHTML = _users.map(u => {
-      const self = (u.id === user.id);
-      const name = u.display_name && u.display_name !== u.email
-        ? `<div style="font-size:.68rem;color:var(--parch-600);">${esc(u.display_name)}</div>` : '';
-      const google = u.via_google
-        ? '<div style="font-size:.62rem;color:var(--parch-600);font-style:italic;">via Google</div>' : '';
-
-      // Un administrateur ne peut agir ni sur son rôle, ni sur son activation,
-      // ni sur son existence : le serveur le refuse, l'écran n'en propose pas.
-      const actions = self
-        ? '<span class="usr-self">votre compte</span>'
-        : `<button class="btn btn-purple btn-xs" data-act="role" data-id="${u.id}">
-             ${u.role === 'admin' ? 'Retirer admin' : 'Nommer admin'}</button>
-           <button class="btn btn-ghost btn-xs" data-act="active" data-id="${u.id}">
-             ${u.is_active ? 'Desactiver' : 'Reactiver'}</button>
-           <button class="btn btn-amber btn-xs" data-act="password" data-id="${u.id}">Mot de passe</button>
-           <button class="btn btn-red btn-xs" data-act="delete" data-id="${u.id}">Supprimer</button>`;
-
-      return `<tr>
-        <td style="color:var(--parch-600);font-family:var(--mono);font-size:.68rem;">${u.id}</td>
-        <td>${esc(u.email)}${name}${google}</td>
-        <td><span class="usr-role ${u.role === 'admin' ? 'is-admin' : 'is-user'}">${esc(u.role)}</span></td>
-        <td><span class="usr-state ${u.is_active ? 'on' : 'off'}">${u.is_active ? 'actif' : 'desactive'}</span></td>
-        <td class="n-num">${fmt(u.cards)}</td>
-        <td class="n-num">${fmt(u.decks)}</td>
-        <td style="font-size:.7rem;color:var(--parch-500);">${u.last_login_at ? relTime(u.last_login_at) : '—'}</td>
-        <td><div class="usr-actions">${actions}</div></td>
-      </tr>`;
-    }).join('');
-  }
-
-  async function loadUsers() {
-    try {
-      usrError('');
-      const d = await usrCall('GET', '/api/admin/users');
-      _users = d.users || [];
-      renderUsers();
-    } catch (e) {
-      document.getElementById('usrTableBody').innerHTML =
-        '<tr class="empty-msg"><td colspan="8">Chargement impossible.</td></tr>';
-      usrError(String(e.message || e));
-    }
-  }
-
-  document.getElementById('usrTableBody').addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('button[data-act]');
-    if (!btn) return;
-    const id = Number(btn.dataset.id);
-    const u  = _users.find(x => x.id === id);
-    if (!u) return;
-
-    usrError('');
-    usrSecret('');
-    btn.disabled = true;
-    try {
-      if (btn.dataset.act === 'role') {
-        const next = u.role === 'admin' ? 'user' : 'admin';
-        if (!confirm(`Passer ${u.email} en « ${next} » ?`)) return;
-        await usrCall('PATCH', `/api/admin/users/${id}`, { role: next });
-
-      } else if (btn.dataset.act === 'active') {
-        const next = !u.is_active;
-        if (!confirm(`${next ? 'Reactiver' : 'Desactiver'} ${u.email} ?\n\n`
-                   + (next ? 'Ce compte pourra de nouveau se connecter.'
-                           : 'Ce compte ne pourra plus se connecter. Ses donnees sont conservees.'))) return;
-        await usrCall('PATCH', `/api/admin/users/${id}`, { is_active: next });
-
-      } else if (btn.dataset.act === 'password') {
-        if (!confirm(`Engendrer un nouveau mot de passe pour ${u.email} ?\n\n`
-                   + 'L\'ancien cessera aussitot de fonctionner. Le nouveau ne sera affiche qu\'une fois.')) return;
-        const d = await usrCall('POST', `/api/admin/users/${id}/password`);
-        usrSecret(`Nouveau mot de passe pour <strong>${esc(d.email)}</strong> :<br>`
-                + `<code>${esc(d.password)}</code><br>`
-                + '<span style="font-size:.68rem;color:var(--parch-500);">'
-                + 'Transmettez-le maintenant : il ne sera plus affiche.</span>');
-
-      } else if (btn.dataset.act === 'delete') {
-        // Confirmation par recopie de l'adresse : la suppression emporte la
-        // collection, les decks et les preferences (cascade en base).
-        const typed = prompt(
-          `Supprimer definitivement ${u.email} ?\n\n`
-          + `Sa collection (${u.cards} cartes), ses ${u.decks} deck(s) et ses preferences `
-          + 'seront effaces. Cette action est irreversible.\n\n'
-          + 'Recopiez l\'adresse e-mail pour confirmer :');
-        if (typed === null) return;
-        await usrCall('DELETE', `/api/admin/users/${id}`, { confirm_email: typed });
-      }
-      await loadUsers();
-    } catch (e) {
-      usrError(String(e.message || e));
-    } finally {
-      btn.disabled = false;
-    }
+  const tabs = MM.tabs(el('#tabs'), {
+    panel: el('#view'),
+    onSelect(key) {
+      els('[data-view]').forEach((view) => { view.hidden = view.dataset.view !== key; });
+      history.replaceState(null, '', key === 'collecte' ? location.pathname : `#${key}`);
+      // Les avis arrivent pendant que l'ecran est ouvert.
+      if (opened.has(key) && key !== 'avis') return;
+      opened.add(key);
+      LOADS[key]();
+    },
   });
 
-  // ── Invitations ───────────────────────────────────────────────────────
-  function invLink(token) { return `${location.origin}/register?token=${token}`; }
-
-  function renderInvitations(invs) {
-    const body = document.getElementById('invTableBody');
-    if (!invs.length) {
-      body.innerHTML = '<tr class="empty-msg"><td colspan="4">Aucune invitation.</td></tr>';
-      return;
-    }
-    const now = Date.now();
-    body.innerHTML = invs.map(i => {
-      const expired = i.expires_at && new Date(i.expires_at).getTime() < now;
-      let state, action = '';
-      if (i.used_at) {
-        state = `<span style="color:var(--parch-500);">utilisee par ${esc(i.used_by || '—')}</span>`;
-      } else if (expired) {
-        state = '<span style="color:var(--red);">expiree</span>';
-        action = `<button class="btn btn-ghost btn-xs" data-inv="${esc(i.token)}">Supprimer</button>`;
-      } else {
-        state = `<span style="color:var(--green);">valide jusqu'au `
-              + `${new Date(i.expires_at).toLocaleDateString('fr-FR')}</span>`;
-        action = `<button class="btn btn-red btn-xs" data-inv="${esc(i.token)}">Revoquer</button>`;
-      }
-      return `<tr>
-        <td><span class="inv-link">${esc(invLink(i.token))}</span></td>
-        <td style="font-size:.7rem;color:var(--parch-500);">${esc(i.created_by || '—')}</td>
-        <td style="font-size:.7rem;">${state}</td>
-        <td style="text-align:right;">${action}</td>
-      </tr>`;
-    }).join('');
-  }
-
-  async function loadInvitations() {
-    try {
-      const d = await usrCall('GET', '/api/admin/invitations');
-      renderInvitations(d.invitations || []);
-    } catch (e) {
-      document.getElementById('invTableBody').innerHTML =
-        '<tr class="empty-msg"><td colspan="4">Chargement impossible.</td></tr>';
-    }
-  }
-
-  document.getElementById('invCreateBtn').addEventListener('click', async (ev) => {
-    const btn = ev.currentTarget;
-    btn.disabled = true;
-    usrError('');
-    try {
-      const d = await usrCall('POST', '/api/admin/invitations');
-      usrSecret(`Lien d'invitation cree, valable sept jours :<br>`
-              + `<code>${esc(d.link)}</code>`);
-      await loadInvitations();
-    } catch (e) {
-      usrError(String(e.message || e));
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  document.getElementById('invTableBody').addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('button[data-inv]');
-    if (!btn) return;
-    if (!confirm('Revoquer cette invitation ? Le lien cessera de fonctionner.')) return;
-    btn.disabled = true;
-    usrError('');
-    try {
-      await usrCall('DELETE', `/api/admin/invitations/${encodeURIComponent(btn.dataset.inv)}`);
-      await loadInvitations();
-    } catch (e) {
-      usrError(String(e.message || e));
-      btn.disabled = false;
-    }
-  });
-
-  // ── Init ──────────────────────────────────────────────────────────────
-  document.querySelector('th[data-col="last_scraped_at"]').classList.add('sort-active');
-  updateStaleMode();
-  await Promise.all([loadStats(), loadCommanders(), loadTiming(), loadFeedback()]);
-
+  renderMode();
+  tabs.select(location.hash.slice(1));
+  if (!opened.has('avis')) loadFeedback();
 })();
 </script>
 </body>

@@ -76,7 +76,7 @@ def _number(value) -> float:
     try:
         return float(str(value).replace(",", "."))
     except (TypeError, ValueError):
-        raise CriteriaError(f"« {value} » n'est pas un nombre.") from None
+        raise CriteriaError(f"« {value} » n’est pas un nombre.") from None
 
 
 def _numeric_column(column: str) -> str:

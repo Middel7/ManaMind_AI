@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import secrets
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Body, Depends
 from fastapi.responses import Response
 from sqlalchemy import Row, text
 from sqlalchemy.orm import Session
@@ -65,8 +65,8 @@ def api_admin_list_users(_admin: dict = Depends(require_admin)) -> Response:
                 FROM user_collection GROUP BY user_id
             ) c ON c.user_id = u.id
             LEFT JOIN (
-                SELECT user_id, COUNT(DISTINCT commander) AS decks
-                FROM user_deck_cards GROUP BY user_id
+                SELECT user_id, COUNT(*) AS decks
+                FROM user_moxfield_decks GROUP BY user_id
             ) d ON d.user_id = u.id
             ORDER BY u.id
         """)).fetchall()
@@ -88,27 +88,25 @@ def api_admin_list_users(_admin: dict = Depends(require_admin)) -> Response:
 
 
 @router.patch("/api/admin/users/{user_id}")
-async def api_admin_update_user(
-    user_id: int, request: Request, admin: dict = Depends(require_admin)
+def api_admin_update_user(
+    user_id: int,
+    role: str | None = Body(None),
+    is_active: bool | None = Body(None),
+    admin: dict = Depends(require_admin),
 ) -> Response:
     """Change le rôle et/ou l'état d'activation d'un compte."""
-    body = await request.json()
-    new_role = body.get("role")
-    new_active = body.get("is_active")
-
-    if new_role is None and new_active is None:
-        return _json_response({"error": "Rien à modifier"}, status_code=400)
-    if new_role is not None and new_role not in ROLES:
-        return _json_response(
-            {"error": f"Rôle inconnu : {new_role}"}, status_code=400)
+    if role is None and is_active is None:
+        return _json_response({"error": "Rien à modifier."}, status_code=400)
+    if role is not None and role not in ROLES:
+        return _json_response({"error": f"Rôle inconnu : {role}."}, status_code=400)
 
     # Se rétrograder ou se désactiver soi-même ferme la porte de l'intérieur.
     if user_id == admin["id"]:
-        if new_role is not None and new_role != "admin":
+        if role is not None and role != "admin":
             return _json_response(
-                {"error": "Vous ne pouvez pas retirer votre propre rôle d'administrateur."},
+                {"error": "Vous ne pouvez pas retirer votre propre rôle d’administrateur."},
                 status_code=400)
-        if new_active is False:
+        if is_active is False:
             return _json_response(
                 {"error": "Vous ne pouvez pas désactiver votre propre compte."},
                 status_code=400)
@@ -116,24 +114,24 @@ async def api_admin_update_user(
     with SessionLocal() as session:
         user = _fetch_user(session, user_id)
         if user is None:
-            return _json_response({"error": "Compte introuvable"}, status_code=404)
+            return _json_response({"error": "Ce compte n’existe plus."}, status_code=404)
 
         # Le site doit toujours conserver au moins un administrateur actif.
-        loses_admin = (new_role is not None and new_role != "admin") or new_active is False
+        loses_admin = (role is not None and role != "admin") or is_active is False
         if user.role == "admin" and user.is_active and loses_admin:
             if _count_other_active_admins(session, user_id) == 0:
                 return _json_response(
-                    {"error": "C'est le dernier administrateur actif : "
+                    {"error": "C’est le dernier administrateur actif : "
                               "nommez-en un autre avant de modifier ce compte."},
                     status_code=400)
 
         sets, params = [], {"id": user_id}
-        if new_role is not None:
+        if role is not None:
             sets.append("role = :role")
-            params["role"] = new_role
-        if new_active is not None:
+            params["role"] = role
+        if is_active is not None:
             sets.append("is_active = :active")
-            params["active"] = bool(new_active)
+            params["active"] = is_active
 
         row = session.execute(
             text(f"UPDATE users SET {', '.join(sets)} WHERE id = :id "
@@ -164,7 +162,7 @@ def api_admin_reset_password(
     with SessionLocal() as session:
         user = _fetch_user(session, user_id)
         if user is None:
-            return _json_response({"error": "Compte introuvable"}, status_code=404)
+            return _json_response({"error": "Ce compte n’existe plus."}, status_code=404)
 
         session.execute(
             text("UPDATE users SET password_hash = :pw WHERE id = :id"),
@@ -180,8 +178,10 @@ def api_admin_reset_password(
 
 
 @router.delete("/api/admin/users/{user_id}")
-async def api_admin_delete_user(
-    user_id: int, request: Request, admin: dict = Depends(require_admin)
+def api_admin_delete_user(
+    user_id: int,
+    confirm_email: str = Body("", embed=True),
+    admin: dict = Depends(require_admin),
 ) -> Response:
     """Supprime définitivement un compte et tout ce qui lui appartient.
 
@@ -195,23 +195,20 @@ async def api_admin_delete_user(
             {"error": "Vous ne pouvez pas supprimer votre propre compte."},
             status_code=400)
 
-    body = await request.json()
-    confirm = (body.get("confirm_email") or "").strip().lower()
-
     with SessionLocal() as session:
         user = _fetch_user(session, user_id)
         if user is None:
-            return _json_response({"error": "Compte introuvable"}, status_code=404)
+            return _json_response({"error": "Ce compte n’existe plus."}, status_code=404)
 
-        if confirm != user.email.lower():
+        if confirm_email.strip().lower() != user.email.lower():
             return _json_response(
-                {"error": "L'adresse saisie ne correspond pas à ce compte."},
+                {"error": "L’adresse saisie ne correspond pas à ce compte."},
                 status_code=400)
 
         if user.role == "admin" and user.is_active:
             if _count_other_active_admins(session, user_id) == 0:
                 return _json_response(
-                    {"error": "C'est le dernier administrateur actif : "
+                    {"error": "C’est le dernier administrateur actif : "
                               "nommez-en un autre avant de supprimer ce compte."},
                     status_code=400)
 
@@ -222,10 +219,8 @@ async def api_admin_delete_user(
 
 
 @router.post("/api/admin/invitations")
-def api_admin_create_invitation(
-    request: Request, admin: dict = Depends(require_admin)
-) -> Response:
-    """Cree un lien d'inscription valable sept jours et utilisable une fois."""
+def api_admin_create_invitation(admin: dict = Depends(require_admin)) -> Response:
+    """Crée un lien d'inscription valable sept jours et utilisable une fois."""
     token = secrets.token_urlsafe(32)
     with SessionLocal() as session:
         row = session.execute(text("""
@@ -235,18 +230,18 @@ def api_admin_create_invitation(
         """), {"token": token, "by": admin["id"]}).fetchone()
         session.commit()
 
-    base_url = str(request.base_url).rstrip("/")
+    # L'adresse complète se compose dans la page : derrière le serveur frontal,
+    # celle que voit l'application n'est pas celle du site.
     return _json_response({
         "ok": True,
         "token": row.token,
         "expires_at": row.expires_at.isoformat(),
-        "link": f"{base_url}/register?token={row.token}",
     })
 
 
 @router.get("/api/admin/invitations")
 def api_admin_list_invitations(_admin: dict = Depends(require_admin)) -> Response:
-    """Les cinquante dernieres invitations, utilisees ou non."""
+    """Les cinquante dernières invitations, utilisées ou non."""
     with SessionLocal() as session:
         rows = session.execute(text("""
             SELECT i.token, i.expires_at, i.used_at,
@@ -268,6 +263,7 @@ def api_admin_list_invitations(_admin: dict = Depends(require_admin)) -> Respons
             "used_by": r.used_by_email,
         } for r in rows]
     })
+
 
 @router.delete("/api/admin/invitations/{token}")
 def api_admin_revoke_invitation(

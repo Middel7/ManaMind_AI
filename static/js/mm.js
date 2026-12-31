@@ -63,6 +63,31 @@
     return '';
   }
 
+  /** Passe par la connexion et revient ici ensuite. L'ancre est gardee : c'est
+   *  elle qui designe l'onglet ouvert. */
+  let leaving = false;
+  function askLogin() {
+    leaving = true;
+    sessionStorage.removeItem('_mm_user');
+    location.href = '/login?next='
+      + encodeURIComponent(location.pathname + location.search + location.hash);
+  }
+
+  /* Ce qui change la collection, un deck ou les achats. Une page rendue telle
+     quelle par « Precedent » montre des quantites d'avant ces changements : la
+     marque, commune aux onglets du navigateur, lui dit de se relire. */
+  const CHANGES = new RegExp('^/api/(v2/(collection|decks|buylist|themes|cards/.+/printing)|precons'
+    + '|moxfield-decks|deck-rename|deck-card|opened-sets|import/confirm)');
+  const NEUTRAL = /^\/api\/v2\/decks\/last$/;
+  const STAMP_KEY = 'mm_changed';
+  const stamp = () => {
+    try { return localStorage.getItem(STAMP_KEY); } catch { return null; }
+  };
+
+  /** Une erreur que l'ecran peut distinguer : `status` est le code du serveur,
+   *  absent quand il n'a pas repondu. */
+  const refusal = (message, status) => Object.assign(new Error(message), { status });
+
   async function request(method, url, body) {
     const options = { method, headers: {}, credentials: 'same-origin' };
     if (body !== undefined) {
@@ -78,10 +103,8 @@
     }
 
     if (response.status === 401) {
-      sessionStorage.removeItem('_mm_user');
-      const next = encodeURIComponent(location.pathname + location.search);
-      location.href = '/login?next=' + next;
-      throw new Error('Session expirée');
+      askLogin();
+      throw refusal('Session expirée', 401);
     }
 
     let data = null;
@@ -90,15 +113,18 @@
       data = await response.json().catch(() => null);
     }
 
-    // 405 : la route existe dans le code mais pas dans le serveur qui tourne.
-    // Le message par defaut (« Method Not Allowed ») n'aide en rien.
+    // 405 : la page date d'avant la version du serveur, ou l'inverse.
     if (response.status === 405) {
-      throw new Error('Cette action n’est pas disponible sur le serveur en cours '
-        + "d'exécution. Redémarrez-le pour charger la dernière version.");
+      throw refusal('Cette action n’est plus disponible telle quelle. Rechargez la page.', 405);
     }
 
     if (!response.ok) {
-      throw new Error(errorText(data) || `Erreur ${response.status}`);
+      throw refusal(errorText(data) || (response.status >= 500
+        ? `Le serveur n’a pas pu répondre (erreur ${response.status}). Réessayez dans un instant.`
+        : `Demande refusée par le serveur (erreur ${response.status}).`), response.status);
+    }
+    if (method !== 'GET' && CHANGES.test(url) && !NEUTRAL.test(url)) {
+      try { localStorage.setItem(STAMP_KEY, String(Date.now())); } catch { /* sans stockage */ }
     }
     return data;
   }
@@ -140,9 +166,7 @@
     async load() {
       const data = await MM.api.get('/auth/me');
       if (!data || !data.authenticated) {
-        sessionStorage.removeItem(USER_KEY);
-        const next = encodeURIComponent(location.pathname + location.search);
-        location.href = '/login?next=' + next;
+        askLogin();
         return null;
       }
       sessionStorage.setItem(USER_KEY, JSON.stringify(data.user));
@@ -193,13 +217,23 @@
       return `${rounded.toLocaleString('fr-FR', { maximumFractionDigits: digits })} %`;
     },
 
+    /** Part des decks qui jouent une carte. Sous 1 %, un arrondi a zero
+     *  laisserait croire que personne ne la joue. */
+    rate(value) {
+      if (!value) return 'dans aucun deck';
+      return value < 1 ? 'moins de 1 % des decks' : `${nfInt.format(Math.round(value))} % des decks`;
+    },
+
     /** "il y a 3 jours", "aujourd'hui", "il y a 2 mois" */
     since(iso) {
       if (!iso) return null;
       const then = new Date(iso);
       if (isNaN(then)) return null;
-      const days = Math.floor((Date.now() - then.getTime()) / 86400000);
-      if (days <= 0) return "aujourd'hui";
+      // Des jours du calendrier, et non des tranches de 24 heures : a midi, hier
+      // soir se lisait « aujourd’hui ».
+      const day = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
+      const days = Math.round((day(new Date()) - day(then)) / 86400000);
+      if (days <= 0) return 'aujourd’hui';
       if (days === 1) return 'hier';
       if (days < 30) return `il y a ${days} jours`;
       const months = Math.floor(days / 30);
@@ -215,17 +249,35 @@
       return value.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
     },
 
+    /** « de » devant un nom propre, elide devant une voyelle : « d’Atraxa ». */
+    of: (name) => (/^[aeiouàâäéèêëîïôöûüœæ]/i.test(name) ? `d’${name}` : `de ${name}`),
+
     /** Accorde un nom commun sur son nombre. */
     plural: (count, one, many) => `${nfInt.format(count)} ${count > 1 ? (many || one + 's') : one}`,
 
     finish(value) {
-      return { foil: 'Foil', etched: 'Gravé' }[value] || null;
+      return { foil: 'Foil', etched: 'Gravée' }[value] || null;
     },
 
     rarity(value) {
       return {
         common: 'Commune', uncommon: 'Peu commune',
         rare: 'Rare', mythic: 'Mythique', special: 'Spéciale', bonus: 'Bonus',
+      }[value] || value || '';
+    },
+
+    /** Couleur de Magic, ecrite en entier. */
+    color(value) {
+      return { W: 'blanc', U: 'bleu', B: 'noir', R: 'rouge', G: 'vert',
+               C: 'incolore' }[value] || value || '';
+    },
+
+    /** Type de carte, tel qu'il s'imprime en francais. */
+    type(value) {
+      return {
+        Creature: 'Créature', Land: 'Terrain', Artifact: 'Artefact',
+        Enchantment: 'Enchantement', Instant: 'Éphémère', Sorcery: 'Rituel',
+        Planeswalker: 'Planeswalker', Battle: 'Bataille',
       }[value] || value || '';
     },
   };
@@ -289,8 +341,10 @@
 
     pips(colors) {
       const list = (colors && colors.length) ? colors : ['C'];
-      return `<span class="pips">${list
-        .map((c) => `<span class="pip pip--${esc(c)}" title="${esc(c)}"></span>`)
+      const names = list.map((c) => MM.fmt.color(c)).join(', ');
+      return `<span class="pips" role="img" aria-label="Identité de couleur : ${esc(names)}"
+        title="${esc(names)}">${list
+        .map((c) => `<span class="pip pip--${esc(c)}"></span>`)
         .join('')}</span>`;
     },
   };
@@ -300,32 +354,153 @@
   function toastHost() {
     let host = el('.toasts');
     if (!host) {
-      host = node('<div class="toasts" role="status" aria-live="polite"></div>');
+      // Sans role d'annonce : c'est MM.announce qui parle, une seule fois.
+      host = node('<div class="toasts" role="region" aria-label="Notifications" data-mm-live></div>');
       document.body.appendChild(host);
     }
     return host;
   }
 
-  MM.toast = function (message, kind = 'info', ms = 3600) {
+  /** Dit un message aux lecteurs d'ecran sans rien afficher : un compte qui
+   *  change, des resultats filtres, un chargement qui aboutit. */
+  MM.announce = function (message, { urgent = false } = {}) {
+    const host = liveHost(urgent);
+    // Deux messages du meme instant se disent l'un apres l'autre : une
+    // confirmation suivie d'un compte se perdait, remplacee avant d'etre lue.
+    host._mmPending = [...(host._mmPending || []), message];
+    clearTimeout(host._mmTimer);
+    // Vide d'abord : deux fois de suite le meme texte ne serait dit qu'une fois.
+    host.textContent = '';
+    host._mmTimer = setTimeout(() => {
+      host.textContent = host._mmPending.join(' ');
+      host._mmPending = [];
+      // Un message perime ne doit pas se relire en parcourant la fin de page.
+      host._mmTimer = setTimeout(() => { host.textContent = ''; }, 8000);
+    }, 60);
+  };
+
+  /** Les deux zones d'annonce, posees des l'ouverture de la page : un lecteur
+   *  d'ecran ignore souvent une zone creee en meme temps que son texte. */
+  function liveHost(urgent) {
+    const id = urgent ? 'mmAlert' : 'mmLive';
+    let host = el(`#${id}`);
+    if (!host) {
+      host = node(`<div class="sr-only" id="${id}" role="${urgent ? 'alert' : 'status'}" data-mm-live></div>`);
+      document.body.appendChild(host);
+    }
+    return host;
+  }
+
+  /** Une erreur (ms a 0) reste jusqu'a ce qu'on la ferme : cinq secondes ne
+   *  suffisent pas a lire une phrase a la loupe ou en synthese vocale. Le
+   *  message suivant la chasse : la reussite d'un second essai s'affichait sous
+   *  l'echec du premier. */
+  MM.toast = function (message, kind = 'info', ms = 5000) {
+    const now = performance.now();
+    els('.toast', toastHost()).forEach((other) => {
+      // Deux echecs du meme instant n'ont pas la meme cause : ils se lisent tous
+      // les deux, sauf s'ils disent la meme chose.
+      const together = now - other._mmSince < 1000;
+      if (other._mmText === message || (other.matches('.toast--error') && !together)) other.remove();
+    });
     const item = node(`<div class="toast toast--${esc(kind)}">
-        <span class="toast__mark"></span><span>${esc(message)}</span>
+        <span class="toast__mark"></span><span class="grow">${esc(message)}</span>
+        <button class="btn btn--ghost btn--icon btn--sm" type="button"
+                aria-label="Fermer la notification">${MM.icons.close}</button>
       </div>`);
-    toastHost().appendChild(item);
-    setTimeout(() => {
+    item._mmSince = now;
+    item._mmText = message;
+    let timer = null;
+    const leave = () => {
       item.classList.add('toast--leaving');
       setTimeout(() => item.remove(), 250);
-    }, ms);
+    };
+    const arm = () => { if (ms) timer = setTimeout(leave, ms); };
+    el('button', item).addEventListener('click', leave);
+    ['pointerenter', 'focusin'].forEach((type) => item.addEventListener(type, () => clearTimeout(timer)));
+    ['pointerleave', 'focusout'].forEach((type) => item.addEventListener(type, arm));
+    toastHost().appendChild(item);
+    arm();
+    // Une erreur interrompt la lecture en cours ; une confirmation attend.
+    MM.announce(message, { urgent: kind === 'error' });
     return item;
   };
 
   MM.toast.ok = (message) => MM.toast(message, 'ok');
-  MM.toast.error = (message) => MM.toast(message, 'error', 5200);
+  MM.toast.error = (message) => MM.toast(message, 'error', 0);
+
+  /* ══ Double appui ══════════════════════════════════════════════════════ */
+
+  /* Une ligne retiree fait remonter la suivante, une fenetre se referme sur la
+     barre d'onglets : le second temps d'un double appui tombait sur ce qui venait
+     de prendre la place, retirait une autre carte ou changeait de page. Il ne
+     compte que s'il vise encore la meme chose, redessinee ou non. */
+  const DOUBLE_MS = 500;     // la duree d'un double-clic sous Windows
+  const PRESSABLE = 'a, button, input, select, textarea, label, summary, [data-pick]';
+  const PRESS_KEY = 'mm_press';
+  let press = lastPress();   // le dernier appui : ce qu'il visait, quand et ou
+  let stray = false;         // l'appui en cours vise autre chose que le precedent
+  let presses = 0;           // ceux que cette page a vus
+
+  /** Celui de la page d'avant : elle s'est ouverte sous le doigt. */
+  function lastPress() {
+    try {
+      const [at, x, y] = JSON.parse(sessionStorage.getItem(PRESS_KEY));
+      return { at: at - performance.timeOrigin, x, y };
+    } catch { return null; }
+  }
+
+  window.addEventListener('pagehide', () => {
+    if (!press) return;
+    try {
+      sessionStorage.setItem(PRESS_KEY,
+        JSON.stringify([press.at + performance.timeOrigin, press.x, press.y]));
+    } catch { /* sans stockage */ }
+  });
+
+  /** Ce qui reste d'un element quand la page l'a redessine. */
+  function pressed(item) {
+    const { busy, ...data } = item.dataset;
+    const card = item.closest('.mtg-card');
+    return JSON.stringify([item.tagName, item.id, data, item.title,
+      item.getAttribute('aria-label') || item.textContent.trim().slice(0, 80),
+      card && [card.dataset.name, card.dataset.id]]);
+  }
+
+  window.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button || !(event.target instanceof HTMLElement
+        || event.target instanceof SVGElement)) return;
+    presses += 1;
+    const item = event.target.closest(PRESSABLE) || event.target;
+    const near = press && event.timeStamp - press.at < DOUBLE_MS
+      && Math.hypot(event.clientX - press.x, event.clientY - press.y)
+        < (event.pointerType === 'mouse' ? 8 : 24);
+    stray = Boolean(near && item !== press.item && pressed(item) !== press.what);
+    if (stray) return;
+    press = { item, what: pressed(item), at: event.timeStamp, x: event.clientX, y: event.clientY };
+  }, true);
+
+  /** La page vient de changer sous le doigt, parfois bien apres l'appui : le meme
+   *  delai repart. */
+  function settle() { if (press) press.at = performance.now(); }
+
+  // Un doigt qui fait defiler la page n'a rien vise.
+  window.addEventListener('pointercancel', () => { press = null; }, true);
+
+  // `detail` compte les clics d'affilee ; il est nul au clavier ou depuis un
+  // script. Un second clic sans premier : celui-ci est tombe sur la page d'avant.
+  window.addEventListener('click', (event) => {
+    if (!event.detail || !(stray || (event.detail > 1 && presses < 2))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 
   /* ══ Modale ════════════════════════════════════════════════════════════ */
 
   /* Ce qu'un Tab peut atteindre a l'interieur d'une modale ou d'un tiroir. */
-  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]),'
-    + ' select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const FOCUSABLE = ['a[href]', 'button:not([disabled])', 'input:not([disabled])',
+    'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]']
+    .map((selector) => `${selector}:not([tabindex="-1"])`).join(', ');
 
   function focusables(root) {
     return els(FOCUSABLE, root).filter((item) => item.offsetParent !== null
@@ -340,21 +515,46 @@
    *
    * @returns {Function} a appeler pour tout rendre en l'etat
    */
+  const traps = [];
+
+  /** L'element qui en remplace un autre apres un nouveau dessin : meme id, ou
+   *  memes data-* dans la vignette de la meme carte. Null s'il n'y en a pas. */
+  function twin(old) {
+    // La page montre souvent la meme carte derriere une fenetre, hors d'atteinte.
+    const scope = traps[traps.length - 1] || document;
+    const card = old.closest('.mtg-card');
+    const name = card && card.dataset.name;
+    // Le bouton actionne porte encore sa marque d'attente ; son remplacant, non.
+    const same = Object.entries(old.dataset).filter(([key]) => key !== 'busy').map(([key, value]) =>
+      `[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${
+        CSS.escape(value)}"]`).join('');
+    const root = name ? els('.mtg-card', scope).find((item) => item.dataset.name === name) : scope;
+    return (old.id && document.getElementById(old.id))
+      || (root && same && el(`${same}:not(:disabled)`, root))
+      || (root && name && el('.mtg-card__name', root)) || null;
+  }
+
   function trapFocus(container) {
     const previous = document.activeElement;
+    traps.push(container);
 
     function onTab(event) {
-      if (event.key !== 'Tab') return;
+      // Une fenetre ouverte par-dessus garde la main sur Tab.
+      if (event.key !== 'Tab' || traps[traps.length - 1] !== container) return;
       const list = focusables(container);
       if (!list.length) { event.preventDefault(); return; }
       const first = list[0];
       const last = list[list.length - 1];
-      // document.activeElement suffit : la cible de l'evenement peut etre le
-      // conteneur lui-meme quand il porte tabindex="-1".
-      if (event.shiftKey && document.activeElement === first) {
+      const active = document.activeElement;
+      // Dehors : un contenu redessine a rendu le focus au corps du document.
+      // Sur la boite elle-meme (tabindex="-1") : elle n'est pas dans la liste,
+      // et Maj+Tab en sortait par le haut.
+      const outside = !container.contains(active);
+      const onBox = !outside && !list.includes(active) && active.contains(first);
+      if (event.shiftKey && (outside || onBox || active === first)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (outside || active === last)) {
         event.preventDefault();
         first.focus();
       }
@@ -365,7 +565,18 @@
     // element qu'on quitte ne sert a rien et rouvre parfois ce qu'on ferme.
     return function release(rendre = true) {
       document.removeEventListener('keydown', onTab, true);
-      if (rendre && previous && previous.isConnected && previous.focus) previous.focus();
+      traps.splice(traps.indexOf(container), 1);
+      if (!rendre) return;
+      // Le declencheur a pu etre redessine pendant que la fenetre etait ouverte.
+      const back = previous && previous !== document.body
+        && (previous.isConnected ? previous : twin(previous));
+      if (back) back.focus();
+      // Il a disparu avec sa liste : la page reprend la main plutot que de
+      // renvoyer Tab tout en haut du document.
+      else if (el('#page')) {
+        el('#page').setAttribute('tabindex', '-1');
+        el('#page').focus({ preventScroll: true });
+      }
     };
   }
 
@@ -383,8 +594,29 @@
   }
 
   let modalSeq = 0;
+  // Les fenetres ouvertes, la plus recente en dernier : Echap ne ferme que
+  // celle-la. Chacune ecoutait la touche pour elle, et une fiche ouverte depuis
+  // une autre fenetre les fermait toutes les deux.
+  const modals = [];
 
-  MM.modal = function ({ title, body, footer, wide = false, onClose }) {
+  /* aria-modal ne suffit pas a tous les lecteurs d'ecran : la page sous la
+     fenetre devient inerte. Le coin du zoom reste actif, il regle aussi les
+     cartes d'une fiche. Une marque evite de lever un inert pose ailleurs. */
+  function freezeBehind() {
+    const top = modals[modals.length - 1];
+    Array.from(document.body.children).forEach((item) => {
+      if (item.matches('script, #mmCorner, [data-mm-live]')) return;
+      if (top && item !== top) {
+        if (!item.inert) { item.inert = true; item.dataset.mmFrozen = ''; }
+      } else if ('mmFrozen' in item.dataset) {
+        item.inert = false;
+        delete item.dataset.mmFrozen;
+      }
+    });
+  }
+
+  MM.modal = function ({ title, body, footer, wide = false, focusBox = false, onClose }) {
+    if (openMenu) openMenu.close(true);
     const titleId = `mmModalTitle${(modalSeq += 1)}`;
     const overlay = node(`
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="${titleId}">
@@ -418,26 +650,44 @@
       if (ferme) return;
       ferme = true;
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('popstate', close);
+      modals.splice(modals.indexOf(overlay), 1);
       overlay.remove();
+      // Avant de rendre le focus : un element inerte ne le prend pas.
+      freezeBehind();
       libererFond();
       if (release) release();
       if (onClose) onClose();
     }
 
-    function onKey(event) { if (event.key === 'Escape') close(); }
+    // defaultPrevented : une liste de completion ouverte dans la fenetre prend
+    // Echap pour elle ; la fenetre attend le suivant.
+    function onKey(event) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (modals[modals.length - 1] === overlay) close();
+    }
 
+    // Le second clic d'un double clic tombe sur le voile : il refermait la
+    // fenetre que le premier venait d'ouvrir.
     overlay.addEventListener('click', (event) => {
-      if (event.target === overlay || event.target.closest('[data-close]')) close();
+      if ((event.target === overlay && event.detail < 2)
+          || event.target.closest('[data-close]')) close();
     });
     document.addEventListener('keydown', onKey);
+    // « Precedent » change l'ecran dessous : la fenetre parlait encore de
+    // l'ancien, et les filtres restaient ouverts sur une vue qui n'en a pas.
+    window.addEventListener('popstate', close);
     document.body.appendChild(overlay);
+    modals.push(overlay);
     bloquerFond();
     release = trapFocus(overlay);
+    freezeBehind();
 
     // Un champ de saisie d'abord, sinon la boite elle-meme : le lecteur
     // d'ecran annonce alors le titre de la fenetre plutot que de rester sur la
-    // page qu'elle recouvre.
-    const focusable = overlay.querySelector('input, select, textarea')
+    // page qu'elle recouvre. `focusBox` va droit a la boite : viser un champ
+    // ouvrirait le clavier d'un telephone sur une fenetre qu'on ne fait que lire.
+    const focusable = (!focusBox && overlay.querySelector('input, select, textarea'))
       || el('.modal__box', overlay);
     if (focusable) focusable.focus();
 
@@ -464,12 +714,12 @@
     });
   };
 
-  // Fenetre de retour, ouverte par le bouton du coin bas droit. Le message part
-  // avec le compte connecte : rien a saisir d'autre que le texte, et l'ecran
-  // d'administration sait de qui il vient.
+  // Fenetre de retour, ouverte depuis le profil. Le message part avec le compte
+  // connecte : rien a saisir d'autre que le texte, et l'ecran d'administration
+  // sait de qui il vient.
   MM.feedbackForm = function () {
     const dialog = MM.modal({
-      title: 'Aidez-moi à améliorer ManaMind',
+      title: 'Donner mon avis',
       body: `
         <div class="stack">
           <p class="muted small">Ce qui vous manque, ce qui vous gêne, ce que vous
@@ -478,7 +728,7 @@
             <span class="sr-only">Votre message</span>
             <textarea class="textarea textarea--prose" id="mmFeedbackText" rows="6"
               maxlength="4000"
-              placeholder="Par exemple : j'aimerais pouvoir trier ma collection par extension."></textarea>
+              placeholder="Par exemple : j’aimerais pouvoir trier ma collection par extension."></textarea>
           </label>
         </div>`,
       footer: `
@@ -492,7 +742,7 @@
 
     bouton.addEventListener('click', async () => {
       const message = champ.value.trim();
-      if (!message) { champ.focus(); return MM.toast.error("Écrivez quelque chose avant d'envoyer."); }
+      if (!message) { champ.focus(); return MM.toast.error('Écrivez quelque chose avant d’envoyer.'); }
       // Le bouton se verrouille le temps de l'envoi : un double clic creerait
       // deux fois le meme retour.
       bouton.disabled = true;
@@ -509,7 +759,7 @@
 
   /* ══ Icones ════════════════════════════════════════════════════════════ */
 
-  const svg = (paths, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  const svg = (paths, extra = '') => `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" ${extra}>${paths}</svg>`;
 
   MM.icons = {
@@ -547,80 +797,110 @@
     coin: svg('<circle cx="12" cy="12" r="9"/><path d="M15 9.5A3 3 0 0 0 9 11c0 2.5 6 1.5 6 4a3 3 0 0 1-6-1.5"/>'),
     chat: svg('<path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2Z"/>'),
     layers: svg('<path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/>'),
+    help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.4 9.3a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.1-2.6 3.7"/><path d="M12 17v.1"/>'),
+    absent: svg('<circle cx="12" cy="12" r="8.5" stroke-dasharray="3.2 3.5"/>'),
+    more: svg('<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></g>'),
+    filter: svg('<path d="M4 6h16M7 12h10M10 18h4"/>'),
+    cart: svg('<path d="M3 4h2.2l2.3 11h10L20 8H6.2"/><circle cx="9" cy="19.4" r="1.3"/><circle cx="16.4" cy="19.4" r="1.3"/>'),
+    compass: svg('<circle cx="12" cy="12" r="9"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1Z"/>'),
   };
 
   /* ══ Coquille de navigation ════════════════════════════════════════════ */
 
+  /* Cinq destinations, puis ce qui aide a decouvrir. Un outil n'est pas une
+     entree de menu : c'est une vue de la rubrique qu'il concerne (SECTIONS),
+     affichee en tete de page. Le menu en alignait onze, dont plusieurs
+     menaient a deux facons de faire la meme chose. */
   const NAV_GROUPS = [
     {
       items: [
         { key: 'home', label: 'Accueil', href: '/', icon: 'home' },
         { key: 'collection', label: 'Ma collection', href: '/collection', icon: 'collection' },
         { key: 'decks', label: 'Mes decks', href: '/decks', icon: 'decks' },
+        { key: 'improve', label: 'Améliorer', href: '/analyse', icon: 'chart' },
+        { key: 'buy', label: 'Mes achats', href: '/collection/buylist', icon: 'cart' },
       ],
     },
     {
-      label: 'Gérer ma collection',
+      label: 'Découvrir',
       items: [
-        { key: 'add', label: 'Ajouter des cartes à ma collection',
-          href: '/collection/ajout', icon: 'plus' },
-        { key: 'import',
-          label: 'Importer une liste de cartes pour ma collection ou une decklist',
-          href: '/collection/import', icon: 'upload' },
-        { key: 'buylist', label: 'Ma buylist : les cartes à acheter pour mes decks',
-          href: '/collection/buylist', icon: 'coin' },
-        // Les extensions ouvertes se choisissent depuis la collection, par un
-        // bouton en tete de page : le menu n'en porte plus l'entree.
-        // En essai : reserve a l'administrateur, comme ses donnees.
-        { key: 'themes', label: 'Mes collections à thème',
-          href: '/collection/themes', icon: 'collection', admin: true },
-      ],
-    },
-    {
-      label: 'Analyser',
-      items: [
-        // « Avec les cartes de ma collection » n'est plus un outil a part : c'est
-        // le choix « Mes cartes » des cartes a ajouter.
-        { key: 'analyze', label: 'Améliorer mon deck',
-          href: '/decks/analyse', icon: 'chart' },
-        { key: 'build', label: 'Construire un deck avec mes cartes disponibles',
-          href: '/collection/commandants', icon: 'crown' },
-        { key: 'card', label: 'Trouver un commandant pour une carte',
-          href: '/cartes/commandant', icon: 'search' },
-        { key: 'moves', label: 'Cartes à changer de deck',
-          href: '/decks/deplacements', icon: 'move' },
-        { key: 'swap', label: 'Trouver un nouveau commandant pour mon deck',
-          href: '/decks/commandant', icon: 'swap' },
+        { key: 'build', label: 'Construire avec ma collection',
+          href: '/collection/commandants', icon: 'sparkle' },
+        { key: 'commander', label: 'Trouver un commandant',
+          href: '/cartes/commandant', icon: 'crown' },
+        { key: 'unused', label: 'Explorer mes cartes inutilisées',
+          href: '/collection/inutilisees', icon: 'compass' },
       ],
     },
   ];
 
-  // Le rond central de la barre d'onglets menait a l'ajout de cartes. Il mene
-  // desormais a l'analyse : ajouter une carte se fait depuis « Ma collection »,
-  // qui porte son propre bouton, tandis qu'ameliorer un deck n'avait aucun
-  // acces direct sur telephone. Le libelle reprend celui de la barre laterale.
+  /** Les vues d'une rubrique, en tete de ses pages. `admin` : reservee. */
+  const SECTIONS = {
+    collection: {
+      label: 'Ma collection',
+      items: [
+        { key: 'browse', label: 'Consulter', href: '/collection' },
+        { key: 'add', label: 'Ajouter des cartes', href: '/collection/ajout' },
+        { key: 'import', label: 'Importer', href: '/collection/import' },
+        { key: 'themes', label: 'Collections à thème', href: '/collection/themes', admin: true },
+      ],
+    },
+    decks: {
+      label: 'Mes decks',
+      items: [
+        { key: 'browse', label: 'Consulter', href: '/decks' },
+        { key: 'new', label: 'Créer', href: '/decks/nouveau' },
+        { key: 'import', label: 'Importer', href: '/collection/import?type=deck' },
+        { key: 'precons', label: 'Decks préconstruits', href: '/decks/precons' },
+      ],
+    },
+    improve: {
+      label: 'Améliorer un deck',
+      items: [
+        { key: 'analyse', label: 'Diagnostic', href: '/analyse#analyse' },
+        { key: 'ajouter', label: 'Cartes à ajouter', href: '/analyse#ajouter' },
+        { key: 'retirer', label: 'Cartes à retirer', href: '/analyse#retirer' },
+        { key: 'nouveautes', label: 'Nouveautés', href: '/analyse#nouveautes' },
+        { key: 'deplacements', label: 'Optimiser entre mes decks', href: '/decks/deplacements' },
+      ],
+    },
+    commander: {
+      label: 'Trouver un commandant',
+      items: [
+        { key: 'card', label: 'Pour une carte', href: '/cartes/commandant' },
+        { key: 'collection', label: 'Avec ma collection', href: '/collection/commandants' },
+        { key: 'swap', label: 'Pour remplacer un commandant', href: '/decks/commandant' },
+      ],
+    },
+  };
+
+  /* Sur telephone, l'amelioration d'un deck occupe la place centrale : c'est
+     ce que l'application fait de plus que ranger des cartes. Le profil a rejoint
+     l'en-tete, ou son avatar se reconnait. */
   const TABS = [
     { key: 'home', label: 'Accueil', href: '/', icon: 'home' },
     { key: 'collection', label: 'Collection', href: '/collection', icon: 'collection' },
-    { key: 'analyze', label: 'Améliorer', href: '/decks/analyse', icon: 'chart', primary: true },
+    { key: 'improve', label: 'Améliorer', href: '/analyse', icon: 'chart', primary: true },
     { key: 'decks', label: 'Decks', href: '/decks', icon: 'decks' },
-    { key: 'profile', label: 'Profil', href: '/profil', icon: 'user' },
+    { key: 'buy', label: 'Achats', href: '/collection/buylist', icon: 'cart' },
   ];
+
+  const isAdmin = (user) => Boolean(user && user.role === 'admin');
+
+  /** « page » quand l'entree est la page ouverte, « true » quand on est dans
+   *  une de ses vues : un lecteur d'ecran fait la difference. */
+  const current = (href, active) => (!active ? ''
+    : `aria-current="${href === location.pathname ? 'page' : 'true'}"`);
 
   function renderSidebar(active, user) {
     const groups = NAV_GROUPS.map((group) => `
       <div class="nav__group">
         ${group.label ? `<div class="nav__label">${esc(group.label)}</div>` : ''}
-        ${group.items.filter((item) => !item.admin || (user && user.role === 'admin'))
-          .map((item) => `
-          <a class="nav__item" href="${item.href}"
-             ${item.key === active ? 'aria-current="page"' : ''}>
+        ${group.items.map((item) => `
+          <a class="nav__item" href="${item.href}" ${current(item.href, item.key === active)}>
             ${MM.icons[item.icon]}<span>${esc(item.label)}</span>
           </a>`).join('')}
       </div>`).join('');
-
-    const initials = (user && (user.display_name || user.email) || '?')
-      .trim().slice(0, 2).toUpperCase();
 
     return `
       <a class="brand" href="/">
@@ -630,46 +910,75 @@
       </a>
       <nav class="nav" aria-label="Navigation principale">${groups}</nav>
       <div class="sidebar__foot">
-        ${user && user.role === 'admin'
-          ? `<a class="nav__item" href="/admin">${MM.icons.shield}<span>Administration</span></a>`
-          : ''}
-        <button class="nav__item" id="mmLogout" type="button">
-          ${MM.icons.logout}<span>Déconnexion</span>
-        </button>
-        <a class="user-chip" href="/profil">
-          <span class="avatar" id="mmAvatar">${esc(initials)}</span>
+        <a class="user-chip" href="/profil" ${current('/profil', active === 'profile')}>
+          <span class="avatar" data-avatar>${esc(initials(user))}</span>
           <span class="grow truncate">
             <span class="small strong truncate" style="display:block">
               ${esc((user && (user.display_name || user.email)) || '')}
             </span>
-            <span class="xs dim">Voir mon profil</span>
+            <span class="xs dim">Mon profil</span>
           </span>
         </a>
+        ${isAdmin(user)
+          ? `<a class="nav__item" href="/admin" ${current('/admin', active === 'admin')}
+               >${MM.icons.shield}<span>Administration</span></a>`
+          : ''}
+        <button class="nav__item" id="mmLogout" type="button">
+          ${MM.icons.logout}<span>Déconnexion</span>
+        </button>
         <a class="sidebar__legal xs dim" href="/mentions-legales">Mentions légales</a>
       </div>`;
   }
 
+  const initials = (user) => ((user && (user.display_name || user.email)) || '?')
+    .trim().slice(0, 2).toUpperCase();
+
   function renderTabs(active) {
-    return TABS.map((tab) => {
-      if (tab.primary) {
-        // L'icone vient de l'onglet, et non plus du seul « plus » : ce rond ne
-        // designe plus une seule action, c'est la place centrale de la barre.
-        return `<a class="tab tab--primary" href="${tab.href}"
-                   aria-label="${esc(tab.label)}"
-                   ${tab.key === active ? 'aria-current="page"' : ''}>
-                  <span>${MM.icons[tab.icon]}</span><em>${esc(tab.label)}</em>
-                </a>`;
-      }
-      return `<a class="tab" href="${tab.href}" ${tab.key === active ? 'aria-current="page"' : ''}>
-                ${MM.icons[tab.icon]}<span>${esc(tab.label)}</span>
-              </a>`;
-    }).join('');
+    return TABS.map((tab) => `
+      <a class="tab ${tab.primary ? 'tab--primary' : ''}" href="${tab.href}"
+         ${current(tab.href, tab.key === active)}>
+        <span class="tab__icon">${MM.icons[tab.icon]}</span>
+        <span class="tab__label">${esc(tab.label)}</span>
+      </a>`).join('');
   }
 
-  /**
-   * Construit la coquille autour de #page et charge la session.
-   * @returns {Promise<object|null>} l'utilisateur connecte
-   */
+  /** Les vues de la rubrique, en tete de page. La page peut intercepter le
+   *  clic d'une vue qu'elle porte elle-meme : `data-sub` la nomme. */
+  function renderSubnav(section, active, user) {
+    const { label, items } = SECTIONS[section];
+    return `
+      <nav class="subnav" id="mmSubnav" aria-label="${esc(label)}">
+        ${items.filter((item) => !item.admin || isAdmin(user)).map((item) => `
+          <a class="subnav__item" href="${item.href}" data-sub="${item.key}"
+             ${item.key === active ? 'aria-current="page"' : ''}>${esc(item.label)}</a>`).join('')}
+      </nav>`;
+  }
+
+  /** Designe la vue affichee, sur les ecrans qui en portent plusieurs. */
+  MM.setSubnav = function (key) {
+    els('#mmSubnav .subnav__item').forEach((item) => {
+      if (item.dataset.sub === key) {
+        item.setAttribute('aria-current', 'page');
+        showInRow(item);
+      } else item.removeAttribute('aria-current');
+    });
+  };
+
+  /** Amene un element dans la partie visible de sa rangee, sans toucher au
+   *  defilement vertical de la page, que scrollIntoView emporterait. */
+  function showInRow(item) {
+    const row = item.parentElement;
+    const left = item.offsetLeft - row.offsetLeft;
+    if (left < row.scrollLeft || left + item.offsetWidth > row.scrollLeft + row.clientWidth) {
+      row.scrollLeft = left - (row.clientWidth - item.offsetWidth) / 2;
+    }
+  }
+
+  function showCurrentView() {
+    const item = el('#mmSubnav [aria-current]');
+    if (item) showInRow(item);
+  }
+
   /**
    * Filet pose une fois par page : une illustration de carte qui n'arrive pas
    * est redemandee a Scryfall, qui la sert a partir de l'identifiant de
@@ -718,7 +1027,21 @@
     }, true);
   }
 
-  MM.boot = async function ({ title = '', nav = '', actions = '', back = null } = {}) {
+  /**
+   * Construit la coquille autour de #page et charge la session.
+   *
+   * @param {object} options
+   *   title   nom de l'ecran, pour l'onglet et pour les lecteurs d'ecran
+   *   nav     entree active du menu (cle de NAV_GROUPS, « profile » ou « admin »)
+   *   section rubrique dont les vues s'affichent en tete ; celle de `nav` par
+   *           defaut, « commander » pour une page de « Construire avec ma collection »
+   *   sub     vue active de cette rubrique
+   *   actions boutons d'ecran, en HTML
+   *   back    page dont on vient, pour le bouton « Retour »
+   * @returns {Promise<object|null>} l'utilisateur connecte
+   */
+  MM.boot = async function ({ title = '', nav = '', section = nav, sub = '',
+                              actions = '', back = null } = {}) {
     const page = el('#page');
     if (!page) throw new Error('MM.boot : #page introuvable');
 
@@ -729,69 +1052,79 @@
     // savoir quelle version on regarde.
     MM.showVersion();
 
-    // La barre du haut n'affiche plus le titre de l'ecran : il repetait
-    // l'entree de menu active et le titre de la page juste en dessous. Il ne
-    // sert plus qu'a nommer l'onglet du navigateur, si la page ne l'a pas fait.
     if (title && !document.title) document.title = `ManaMind — ${title}`;
 
     const user = MM.session.cached();
 
     const shell = node(`
       <div class="app">
-        <aside class="sidebar" id="mmSidebar"></aside>
+        <aside class="sidebar" id="mmSidebar" aria-label="Menu"></aside>
         <div class="main">
           <header class="topbar">
-            <button class="btn btn--ghost topbar__burger" id="mmBurger"
-                    aria-label="Ouvrir la navigation">
+            <button class="btn btn--ghost topbar__burger" id="mmBurger" type="button">
               ${MM.icons.menu}<span>Menu</span></button>
+            <a class="topbar__profile" href="/profil" aria-label="Mon profil"
+               ${current('/profil', nav === 'profile')}>
+              <span class="avatar" data-avatar>${esc(initials(user))}</span></a>
           </header>
         </div>
-      </div>
-      `);
+      </div>`);
 
     document.body.insertBefore(shell, page);
     el('.main', shell).appendChild(page);
     page.classList.add('content');
+    page.setAttribute('role', 'main');
+    page.setAttribute('tabindex', '-1');
+    liveHost(false);
+    liveHost(true);
 
-    // Le retour et les actions d'ecran vivaient dans la barre du haut, ce qui
-    // obligeait a la garder sur les pages qui en ont. Places dans le contenu,
-    // ils permettent a la barre de disparaitre partout sur grand ecran.
+    // Au clavier, chaque page commencait par une dizaine de liens de menu.
+    document.body.insertAdjacentHTML('afterbegin',
+      '<a class="skip-link" href="#page">Aller au contenu</a>');
+    // Suivre l'ancre ajoutait une entree d'historique : l'analyse d'un deck
+    // changeait de vue, l'import perdait son etape, et « Retour » ne defaisait
+    // que l'ancre.
+    el('.skip-link').addEventListener('click', (event) => {
+      event.preventDefault();
+      page.focus();
+    });
+
+    // Le retour et les actions d'ecran vivent dans le contenu, ce qui permet a
+    // la barre du haut de disparaitre partout sur grand ecran.
     if (back || actions) {
       page.insertAdjacentHTML('afterbegin', `
         <div class="page-head">
-          ${back ? `<a class="btn btn--ghost btn--icon" href="${esc(back)}"
+          ${back ? `<a class="btn btn--ghost btn--icon" href="${esc(back)}" id="mmBack"
                        aria-label="Retour">${MM.icons.back}</a>` : ''}
           <div class="topbar__actions" id="mmTopActions">${actions}</div>
         </div>`);
     }
-
-    // Coin bas droit : l'appel a retour et le lien de soutien, sur toutes les
-    // pages sans exception — l'accueil les portait a moitie, ce qui rendait
-    // leur presence imprevisible d'un ecran a l'autre.
-    // Le lien est nu, sans script ni image tierce : la page n'emet aucune
-    // requete vers Ko-fi tant qu'on ne clique pas.
-    // Deux libelles par pastille : le long, au coin bas droit d'un grand ecran,
-    // ou la place ne manque pas ; le court, dans la barre du haut d'un
-    // telephone, qui doit loger le menu, ces deux pastilles et le numero de
-    // version. Une icone seule n'y disait rien de ce qu'elle declenchait.
-    const dock = node('<div class="dock"></div>');
-    dock.appendChild(node(`
-      <button class="support-tag" type="button" id="mmFeedback"
-              aria-label="Help me improve" title="Help me improve"
-              >${MM.icons.chat}<span class="support-tag__long">Help me improve</span
-              ><span class="support-tag__short">Feedback</span></button>`));
-    dock.appendChild(node(`
-      <a class="support-tag support-tag--kofi" href="https://ko-fi.com/middel7"
-         target="_blank" rel="noopener noreferrer"
-         aria-label="Support the project — buy me a coffee"
-         title="Support the project — buy me a coffee"
-         >${MM.icons.coin}<span class="support-tag__long"
-           >Support the project &mdash; buy me a coffee</span
-         ><span class="support-tag__short">Contribuer</span></a>`));
-    el('#mmFeedback', dock).addEventListener('click', () => MM.feedbackForm());
-    // Son point de chute definitif depend de la largeur : voir placerDock(),
-    // plus bas, qui le monte dans la barre du haut sur petit ecran.
-    document.body.appendChild(dock);
+    // Revenir par le bouton de la page rend la liste telle qu'on l'a quittee,
+    // filtres et position compris, au lieu de la rouvrir a neuf.
+    const backLink = el('#mmBack', page);
+    if (backLink) {
+      backLink.addEventListener('click', (event) => {
+        let from = null;
+        try { from = new URL(document.referrer); } catch { /* arrivee directe */ }
+        if (from && from.origin === location.origin && from.pathname === backLink.pathname
+            && history.length > 1) {
+          event.preventDefault();
+          history.back();
+        }
+      });
+    }
+    if (SECTIONS[section]) {
+      page.insertAdjacentHTML('afterbegin', renderSubnav(section, sub, user));
+      showCurrentView();
+      // La police du site, plus large que celle d'attente, pousse la vue
+      // designee hors de la rangee.
+      document.fonts.ready.then(showCurrentView);
+    }
+    // Un titre de niveau 1 par page : c'est par lui qu'un lecteur d'ecran sait
+    // ou il est. Les ecrans qui n'en montrent pas en gardent un invisible.
+    if (title && !el('h1', page)) {
+      page.insertAdjacentHTML('afterbegin', `<h1 class="sr-only">${esc(title)}</h1>`);
+    }
 
     const bottombar = node(`<nav class="bottombar" aria-label="Navigation">${renderTabs(nav)}</nav>`);
     document.body.appendChild(bottombar);
@@ -819,18 +1152,6 @@
       else sidebar.removeAttribute('inert');
     }
 
-    // Les deux pastilles — retour et soutien — vivent dans la barre du haut sur
-    // petit ecran, et flottent au coin bas droit au-dela. Elles changent donc de
-    // parent, et non seulement de position : la barre du haut disparait
-    // au-dessus de 860 px, une pastille qui y serait restee disparaitrait avec
-    // elle. Le noeud est deplace, pas recree — ses ecouteurs le suivent.
-    const topbar = el('.topbar', shell);
-    function placerDock() {
-      const hote = petitEcran.matches ? topbar : document.body;
-      if (dock.parentElement !== hote) hote.appendChild(dock);
-    }
-    placerDock();
-
     const closeDrawer = (rendreLeFocus = true) => {
       if (sidebar.dataset.open !== 'true') return;
       sidebar.dataset.open = 'false';
@@ -844,14 +1165,12 @@
       }
       ajusterInert();
       burger.setAttribute('aria-expanded', 'false');
-      burger.setAttribute('aria-label', 'Ouvrir la navigation');
     };
 
     const openDrawer = () => {
       sidebar.dataset.open = 'true';
       ajusterInert();
       burger.setAttribute('aria-expanded', 'true');
-      burger.setAttribute('aria-label', 'Fermer la navigation');
       scrim = node('<div class="scrim"></div>');
       scrim.addEventListener('click', () => closeDrawer());
       document.body.appendChild(scrim);
@@ -871,7 +1190,7 @@
     // Suivre un lien ferme le tiroir : sur un lien qui ramene a la page
     // courante, il serait sinon reste ouvert par-dessus.
     sidebar.addEventListener('click', (event) => {
-      if (event.target.closest('a[href], button')) closeDrawer(false);
+      if (event.target.closest('a[href], button:not(.zoom__btn)')) closeDrawer(false);
     });
 
     petitEcran.addEventListener('change', () => {
@@ -879,7 +1198,6 @@
       // lieu d'etre, et son voile resterait sur un ecran qui n'en veut plus.
       if (!petitEcran.matches) closeDrawer(false);
       ajusterInert();
-      placerDock();
     });
     ajusterInert();
 
@@ -892,14 +1210,339 @@
     bindLogout();
 
     // Verification reseau : rafraichit l'affichage si la session a change
-    const fresh = await MM.session.load();
+    let fresh = null;
+    try {
+      fresh = await MM.session.load();
+    } catch (error) {
+      if (leaving) return null;
+      // La session en memoire suffit a ouvrir la page : chaque route verifie la
+      // vraie. Sans elle, il n'y a rien a montrer, et il faut le dire plutot
+      // que de rester sur des formes grises.
+      if (user) return user;
+      els(':scope > :not(#mmSubnav, h1.sr-only)', page).forEach((item) => item.remove());
+      page.insertAdjacentHTML('beforeend', MM.failure(error.message));
+      el('[data-act="retry"]', page).addEventListener('click', () => location.reload());
+      return null;
+    }
     if (fresh && (!user || fresh.display_name !== user.display_name || fresh.role !== user.role)) {
       sidebar.innerHTML = renderSidebar(nav, fresh);
+      els('[data-avatar]').forEach((avatar) => { avatar.textContent = initials(fresh); });
+      if (SECTIONS[section]) {
+        const active = el('#mmSubnav [aria-current]');
+        el('#mmSubnav').outerHTML = renderSubnav(section, active ? active.dataset.sub : sub, fresh);
+        showCurrentView();
+      }
       bindLogout();
       MM.cardZoom.mount(sidebar);
     }
-    if (fresh) MM.decorateAvatar(fresh);
+    if (fresh) MM.decorateAvatar();
     return fresh;
+  };
+
+  /** Nomme l'ecran d'apres ce qu'il montre — un deck, un commandant — une fois
+   *  ses donnees arrivees. */
+  MM.setTitle = function (title) {
+    document.title = `ManaMind — ${title}`;
+    const heading = el('#page > h1.sr-only');
+    if (heading) heading.textContent = title;
+  };
+
+  /* ══ Filtres ═══════════════════════════════════════════════════════════ */
+
+  /**
+   * Filtres d'une liste : en place sur grand ecran, dans une feuille au bas de
+   * l'ecran sur telephone, ou ils repoussaient la liste hors de vue.
+   *
+   * La page garde ses groupes de filtres et leurs ecoutes : ce composant les
+   * deplace dans la feuille et les remet en place. Il ajoute ce que chaque
+   * ecran n'avait pas ou refaisait a sa facon — le nombre de filtres actifs,
+   * leur rappel en pastilles qu'on retire une a une, la remise a zero, et le
+   * nombre de resultats avant de refermer.
+   *
+   * @param {object} options
+   *   panel   {HTMLElement} les groupes de filtres, dans la page
+   *   trigger {HTMLElement} le bouton « Filtres », deja dans la page
+   *   recap   {HTMLElement} ou rappeler les filtres actifs
+   *   list    {HTMLElement} la liste filtree, ramenee en vue si elle a change
+   *   fold    {boolean}     sur grand ecran, le bouton replie le panneau
+   *   title   {string}      titre de la feuille
+   *   active  {() => Array<{label: string, clear: Function}>}
+   *   reset   {() => void}  leve tous les filtres
+   *   count   {() => number|null} resultats, ou null tant qu'on l'ignore
+   *   unit    {string[]}    ce que l'on filtre, au singulier et au pluriel
+   * @returns {{refresh: Function}} a appeler apres chaque changement
+   */
+  MM.filters = function ({ panel, trigger, recap, list = null, fold = false,
+                           title = 'Filtres', active, reset, count = () => null,
+                           unit = ['carte', 'cartes'] }) {
+    const small = window.matchMedia('(max-width: 860px)');
+    const anchor = document.createComment('filtres');
+    let sheet = null;
+    let changed = false;
+    let shownChips = null;
+
+    panel.classList.add('filters-panel');
+    trigger.classList.add('filters-open');
+    trigger.classList.toggle('filters-open--small', !fold);
+    trigger.innerHTML = `${MM.icons.filter}<span>Filtres</span>
+      <span class="filters-open__count" hidden></span>`;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (fold) panel.hidden = true;
+    recap.classList.add('filters-recap');
+
+    function openSheet() {
+      changed = false;
+      panel.before(anchor);
+      panel.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      sheet = MM.modal({
+        title, body: panel, focusBox: true,
+        footer: `<button class="btn" type="button" data-filters-reset>Réinitialiser</button>
+          <button class="btn btn--primary" type="button" data-close data-filters-show></button>`,
+        onClose() {
+          sheet = null;
+          anchor.replaceWith(panel);
+          panel.hidden = fold;
+          trigger.setAttribute('aria-expanded', 'false');
+          // La liste a change sous la feuille : on en montre le debut. Sinon,
+          // la page n'a pas bouge.
+          if (changed && list && list.getBoundingClientRect().top < 0) {
+            list.scrollIntoView({ block: 'start' });
+          }
+        },
+      });
+      el('[data-filters-reset]', sheet.root).addEventListener('click', reset);
+      refresh();
+      changed = false;
+    }
+
+    trigger.addEventListener('click', () => {
+      if (small.matches) { openSheet(); return; }
+      if (!fold) return;
+      panel.hidden = !panel.hidden;
+      trigger.setAttribute('aria-expanded', String(!panel.hidden));
+    });
+
+    // Le bouton « Filtres » n'existe pas sur grand ecran : la lecture reprend
+    // alors au premier reglage, plutot que d'etre renvoyee en haut de page.
+    const leaveRecap = () => (trigger.offsetParent ? trigger
+      : el('button, select, input', panel) || trigger).focus();
+
+    recap.addEventListener('click', (event) => {
+      if (event.target.closest('[data-filters-reset]')) {
+        reset();
+        leaveRecap();
+        return;
+      }
+      const chip = event.target.closest('[data-clear]');
+      if (!chip) return;
+      const at = Number(chip.dataset.clear);
+      const found = active()[at];
+      if (found) found.clear();
+      // La pastille cliquee n'existe plus : le focus passe a sa voisine.
+      const next = els('[data-clear]', recap);
+      if (next.length) next[Math.min(at, next.length - 1)].focus();
+      else leaveRecap();
+    });
+
+    // Elargir la fenetre rend les filtres a la page : la feuille n'a plus lieu
+    // d'etre.
+    small.addEventListener('change', () => { if (!small.matches && sheet) sheet.close(); });
+
+    function refresh() {
+      changed = true;
+      const filters = active();
+      const badge = el('.filters-open__count', trigger);
+      badge.hidden = !filters.length;
+      badge.textContent = filters.length;
+      trigger.setAttribute('aria-label', filters.length
+        ? `Filtres, ${MM.fmt.plural(filters.length, 'actif', 'actifs')}` : 'Filtres');
+
+      recap.hidden = !filters.length;
+      const chips = filters.map((filter, index) => `
+        <button class="chip" type="button" data-clear="${index}"
+                aria-label="Retirer le filtre ${esc(filter.label)}"
+          >${esc(filter.label)}${MM.icons.close}</button>`).join('')
+        + (filters.length > 1 ? `<button class="btn btn--ghost btn--sm" type="button"
+             data-filters-reset>Tout effacer</button>` : '');
+      // Identique, le rappel n'est pas reecrit : la pastille qui a le focus le
+      // perdait a l'arrivee de la liste.
+      if (chips !== shownChips) recap.innerHTML = chips;
+      shownChips = chips;
+
+      if (!sheet) return;
+      const total = count();
+      el('[data-filters-show]', sheet.root).textContent = total == null
+        ? 'Afficher les résultats'
+        : (total ? `Afficher ${MM.fmt.plural(total, ...unit)}` : 'Aucun résultat');
+    }
+
+    refresh();
+    changed = false;
+    return { refresh };
+  };
+
+  /* ══ Onglets ═══════════════════════════════════════════════════════════ */
+
+  /**
+   * Rangee d'onglets : les fleches passent de l'un a l'autre, Tab va droit au
+   * contenu, et le panneau dit quel onglet le commande.
+   *
+   *   <div class="view-tabs" role="tablist" aria-label="Vues">
+   *     <button class="view-tab" type="button" data-tab="owned">Possedees</button>
+   *   </div>
+   *
+   * @param {HTMLElement} host la rangee ; chaque onglet porte data-tab
+   * @param {object} options
+   *   panel    {HTMLElement} ce que montrent les onglets
+   *   onSelect {(key: string) => void}
+   * @returns {{select: Function}} select(key, { focus }) change d'onglet
+   */
+  MM.tabs = function (host, { panel, onSelect }) {
+    const tabs = () => els('[data-tab]', host);
+    host.setAttribute('role', 'tablist');
+    tabs().forEach((tab) => {
+      tab.setAttribute('role', 'tab');
+      if (!tab.id) tab.id = `tab-${tab.dataset.tab}`;
+      if (panel) {
+        if (!panel.id) panel.id = 'tabPanel';
+        tab.setAttribute('aria-controls', panel.id);
+      }
+    });
+    if (panel) panel.setAttribute('role', 'tabpanel');
+
+    function select(key, { focus = false } = {}) {
+      const chosen = tabs().find((tab) => tab.dataset.tab === key) || tabs()[0];
+      tabs().forEach((tab) => {
+        tab.setAttribute('aria-selected', String(tab === chosen));
+        tab.tabIndex = tab === chosen ? 0 : -1;
+      });
+      showInRow(chosen);
+      if (panel) panel.setAttribute('aria-labelledby', chosen.id);
+      if (focus) chosen.focus();
+      onSelect(chosen.dataset.tab);
+    }
+
+    host.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-tab]');
+      if (tab) select(tab.dataset.tab);
+    });
+    host.addEventListener('keydown', (event) => {
+      const list = tabs();
+      const at = list.indexOf(document.activeElement);
+      const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: -1 }[event.key];
+      if (at < 0 || next === undefined) return;
+      event.preventDefault();
+      select(list[(next + list.length) % list.length].dataset.tab, { focus: true });
+    });
+    return { select };
+  };
+
+  /* Le clavier virtuel recouvre le bas de l'ecran sans reduire la fenetre : une
+     feuille calee en bas y perdait son bouton. La hauteur qu'il mange est
+     donnee aux styles. Un zoom a deux doigts reduit aussi la zone visible, sans
+     rien recouvrir : il est ecarte. */
+  if (window.visualViewport) {
+    const view = window.visualViewport;
+    const follow = () => {
+      const hidden = view.scale > 1.01 ? 0
+        : Math.max(0, window.innerHeight - view.height - view.offsetTop);
+      document.documentElement.style.setProperty('--keyboard', `${Math.round(hidden)}px`);
+    };
+    view.addEventListener('resize', follow);
+    view.addEventListener('scroll', follow);
+  }
+
+  /* ══ Adresse d'un ecran ════════════════════════════════════════════════ */
+
+  /**
+   * Les reglages d'un ecran, lus et ecrits dans son adresse : un retour, un
+   * rechargement ou un lien partage retrouvent la meme liste.
+   *
+   *   const DEFAULTS = { sort: 'name', colors: [] };
+   *   const state = MM.urlState.read(DEFAULTS);
+   *   MM.urlState.write(state, DEFAULTS);   // apres chaque changement
+   *
+   * Une valeur vide ou egale a son defaut n'encombre pas l'adresse. L'ancre et
+   * les parametres que l'ecran ne declare pas sont laisses tels quels.
+   */
+  MM.urlState = {
+    read(defaults) {
+      const params = new URLSearchParams(location.search);
+      return Object.fromEntries(Object.entries(defaults).map(([key, initial]) => {
+        const raw = params.get(key);
+        if (Array.isArray(initial)) {
+          return [key, raw === null ? [...initial] : raw.split(',').filter(Boolean)];
+        }
+        return [key, raw === null ? initial : raw];
+      }));
+    },
+    write(values, defaults) {
+      const url = new URL(location.href);
+      Object.entries(defaults).forEach(([key, initial]) => {
+        const shown = [].concat(values[key] ?? '').join(',');
+        if (shown && shown !== [].concat(initial).join(',')) url.searchParams.set(key, shown);
+        else url.searchParams.delete(key);
+      });
+      history.replaceState(history.state, '', url);
+    },
+  };
+
+  /* ══ Position de lecture ═══════════════════════════════════════════════ */
+
+  const REFRESHED_KEY = 'mm_refreshed';
+  /** Retient la position de l'ecran, s'il en a une a retrouver (MM.place). */
+  let keepPlace = () => null;
+
+  /* « Precedent » rend souvent la page telle qu'on l'a quittee, sans la
+     recharger : ses filtres et sa position sont justes, ses quantites datent
+     d'avant ce qui a ete change ailleurs. On ne la relit que dans ce cas, et a
+     la meme place. */
+  let seen = stamp();
+  window.addEventListener('pagehide', () => { seen = stamp(); });
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted || stamp() === seen) return;
+    const key = keepPlace();
+    try { if (key) sessionStorage.setItem(REFRESHED_KEY, key); } catch { /* sans stockage */ }
+    location.reload();
+  });
+
+  /**
+   * Retrouve une liste telle qu'on l'a quittee quand on y revient par
+   * « Precedent ». Le navigateur ne le peut pas : au moment ou il replace la
+   * page, la liste n'est pas encore chargee.
+   *
+   *   const place = MM.place(() => ({ count: state.offset }));
+   *   ... charger place.saved?.count elements ...
+   *   place.restore();
+   *
+   * @param {() => object} extra ce que la page veut retrouver en plus de la position
+   */
+  MM.place = function (extra = () => ({})) {
+    const key = () => `mm_place:${location.pathname}${location.search}`;
+    let saved = null;
+    const entry = performance.getEntriesByType('navigation')[0];
+    let back = Boolean(entry && entry.type === 'back_forward');
+    try {
+      back = back || sessionStorage.getItem(REFRESHED_KEY) === key();
+      sessionStorage.removeItem(REFRESHED_KEY);
+      if (back) saved = JSON.parse(sessionStorage.getItem(key()));
+    } catch { /* stockage refuse ou illisible : la page s'ouvre en haut */ }
+    keepPlace = () => {
+      try {
+        sessionStorage.setItem(key(), JSON.stringify({ ...extra(), y: window.scrollY }));
+        return key();
+      } catch { return null; /* sans stockage, la page s'ouvre en haut */ }
+    };
+    window.addEventListener('pagehide', keepPlace);
+    return {
+      // Ne vaut que pour la premiere liste : la suivante repart d'une page.
+      get saved() { return saved; },
+      restore() {
+        if (saved && saved.y) window.scrollTo(0, saved.y);
+        saved = null;
+      },
+    };
   };
 
   /** Numero de version, en haut a droite : dit d'un coup d'oeil si la page
@@ -908,7 +1551,7 @@
   function corner() {
     let host = el('#mmCorner');
     if (!host) {
-      host = node('<div class="corner" id="mmCorner"></div>');
+      host = node('<div class="corner" id="mmCorner" role="region" aria-label="Affichage"></div>');
       document.body.appendChild(host);
     }
     return host;
@@ -1009,10 +1652,11 @@
   MM.decorateAvatar = async function () {
     try {
       const data = await MM.api.get('/api/profile');
-      const avatar = el('#mmAvatar');
       const art = data.profile && data.profile.avatar_scryfall_id;
-      if (avatar && art) {
-        avatar.innerHTML = `<img src="${MM.scryfallArt(art)}" alt="">`;
+      if (art) {
+        els('[data-avatar]').forEach((avatar) => {
+          avatar.innerHTML = `<img src="${esc(MM.scryfallArt(art))}" alt="">`;
+        });
       }
       MM.profile = data.profile;
     } catch { /* l'avatar en initiales reste valable */ }
@@ -1074,10 +1718,12 @@
       results.forEach((card, index) => {
         const image = card.image_small || card.image_normal;
         const button = node(`
-          <button type="button" class="autocomplete__item" role="option"
+          <button type="button" class="autocomplete__item" role="option" tabindex="-1"
                   id="${listId}o${index}" data-index="${index}" aria-selected="false">
             ${image ? `<img src="${esc(image)}" alt="" loading="lazy">` : ''}
-            <span class="grow truncate">${esc(card.name || card.card_name)}</span>
+            <span class="grow truncate">${esc(card.name || card.card_name)}${
+              card.printed_name && card.printed_name !== card.name
+                ? ` <span class="dim">${esc(card.printed_name)}</span>` : ''}</span>
             ${card.set_code ? `<span class="xs dim">${esc(String(card.set_code).toUpperCase())}</span>` : ''}
           </button>`);
         button.addEventListener('click', () => {
@@ -1088,6 +1734,8 @@
         list.appendChild(button);
       });
       wrap.appendChild(list);
+      // Le rappel des recherches a pu designer sa propre liste entre-temps.
+      input.setAttribute('aria-controls', listId);
       input.setAttribute('aria-expanded', 'true');
     }
 
@@ -1141,7 +1789,10 @@
         MM.recall.save(items[cursor].name || items[cursor].card_name);
         onPick(items[cursor]);
         close();
-      } else if (event.key === 'Escape') close();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      } else if (event.key === 'Tab') close();
     });
 
     document.addEventListener('click', (event) => {
@@ -1163,6 +1814,7 @@
   const RECALL_FIELDS = 'input[type="search"], input[data-recall]';
   let recallList = null;
   let recallInput = null;
+  let recallCursor = -1;
 
   MM.recall = {
     terms: (() => {
@@ -1184,10 +1836,12 @@
           // Arrivee apres le clic, sur un appareil neuf : le champ encore
           // vise montre la liste qu'il n'avait pas pu montrer.
           const input = recallField(document.activeElement);
-          if (input && !recallList) showRecall(input);
+          if (input && !recallList) showRecall(input, true);
         })
         .catch(() => { /* la copie locale reste */ });
     },
+
+    hide: () => hideRecall(),
 
     save(term) {
       const value = String(term || '').replace(/\s+/g, ' ').trim();
@@ -1202,9 +1856,26 @@
 
   function hideRecall() {
     if (recallList) recallList.remove();
-    if (recallInput) recallInput.setAttribute('aria-expanded', 'false');
+    if (recallInput) {
+      recallInput.setAttribute('aria-expanded', 'false');
+      recallInput.removeAttribute('aria-activedescendant');
+    }
     recallList = null;
     recallInput = null;
+    recallCursor = -1;
+  }
+
+  /** Fleches haut et bas : le focus reste dans le champ, comme pour la
+   *  completion d'une carte. */
+  function moveRecall(step) {
+    const options = els('.autocomplete__item', recallList);
+    recallCursor = recallCursor < 0 && step < 0
+      ? options.length - 1
+      : (recallCursor + step + options.length) % options.length;
+    options.forEach((option, index) =>
+      option.setAttribute('aria-selected', String(index === recallCursor)));
+    options[recallCursor].scrollIntoView({ block: 'nearest' });
+    recallInput.setAttribute('aria-activedescendant', options[recallCursor].id);
   }
 
   /** typed : appel venu de la frappe, qui ferme la liste des qu'il y a du
@@ -1222,10 +1893,12 @@
     wrap.classList.add('autocomplete');
     recallInput = input;
     recallList = node(`
-      <div class="autocomplete__list recall" role="listbox" aria-label="Recherches récentes">
-        <p class="recall__head">Recherches récentes</p>
-        ${terms.map((term) => `
-          <button type="button" class="autocomplete__item" role="option"
+      <div class="autocomplete__list recall" role="listbox" id="mmRecall"
+           aria-label="Recherches récentes">
+        <p class="recall__head" role="presentation">Recherches récentes</p>
+        ${terms.map((term, index) => `
+          <button type="button" class="autocomplete__item" role="option" tabindex="-1"
+                  id="mmRecallO${index}" aria-selected="false"
                   data-recall-term="${esc(term)}" title="Relancer « ${esc(term)} »">
             <span class="recall__icon">${MM.icons.history}</span>
             <span class="grow truncate">${esc(term)}</span>
@@ -1247,6 +1920,10 @@
       MM.recall.save(term);
     });
     wrap.appendChild(recallList);
+    // Un champ de recherche simple n'annonce pas de liste : il lui faut ce role.
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', 'mmRecall');
     input.setAttribute('aria-expanded', 'true');
   }
 
@@ -1278,7 +1955,25 @@
   document.addEventListener('keydown', (event) => {
     const input = recallField(event.target);
     if (!input) return;
-    if (event.key === 'Escape') hideRecall();
+    if (recallList && recallInput === input) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        moveRecall(event.key === 'ArrowDown' ? 1 : -1);
+        return;
+      }
+      if (event.key === 'Enter' && recallCursor >= 0) {
+        // Avant la page, qui lancerait sa recherche sur l'ancien texte.
+        event.preventDefault();
+        event.stopPropagation();
+        els('.autocomplete__item', recallList)[recallCursor].click();
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        hideRecall();
+        return;
+      }
+    }
     if (event.key === 'Enter' && event.isTrusted) MM.recall.save(input.value);
   }, true);
   document.addEventListener('change', (event) => {
@@ -1306,219 +2001,783 @@
       : MM.market.buy(name)),
   };
 
-  /* ══ Rendu de cartes ═══════════════════════════════════════════════════ */
-
-  /* ══ Vignette de carte ═════════════════════════════════════════════════
+  /* ══ Disponibilite ═════════════════════════════════════════════════════
    *
-   * Une seule vignette pour tout le projet : meme taille, memes informations,
-   * memes gestes. Chaque ecran n'y ajoute que ses propres boutons.
+   * Le statut d'une carte se decide une seule fois, cote serveur
+   * (src/manamind/disponibilite.py). Ce bloc lui donne ses mots, son
+   * pictogramme et sa couleur, les memes sur tous les ecrans.
    *
-   * Gestes uniformes, partout :
-   *   - un clic sur l'illustration ou sur le nom ouvre la fiche de la carte ;
-   *   - « Acheter » et « Vendre » sont toujours proposes ;
-   *   - « + » et « − » reglent le deck courant sur un ecran de deck, la
-   *     collection ailleurs — un libelle le dit sous les boutons.
+   * Deux regles :
+   *   - une reponse sans statut n'affiche rien : ecrire « Non possedee » la ou
+   *     l'on n'en sait rien serait une fausse information ;
+   *   - la couleur ne porte jamais le sens a elle seule : chaque repere a son
+   *     pictogramme et son libelle.
    */
 
-  /** Deck vise par les reglages des vignettes. Pose par les ecrans de deck. */
-  MM.deckContext = null;
+  const AVAILABILITY = {
+    free: { label: 'Disponible', icon: 'check', tone: 'ok',
+      hint: 'Il vous en reste au moins un exemplaire qu’aucun deck n’utilise.' },
+    taken: { label: 'Déjà utilisée', icon: 'layers', tone: 'info',
+      hint: 'Vous la possédez, mais vos decks utilisent tous vos exemplaires.' },
+    assumed: { label: 'À vérifier', icon: 'help', tone: 'warn',
+      hint: 'Supposée disponible : elle sort en commune ou peu commune dans une extension '
+        + 'que vous avez ouverte. Elle n’est pas enregistrée dans votre collection.' },
+    missing: { label: 'Non possédée', icon: 'absent', tone: 'muted',
+      hint: 'Aucun exemplaire dans votre collection.' },
+    unknown: { label: 'Collection non renseignée', icon: 'info', tone: 'muted',
+      hint: 'Votre collection est vide : impossible de dire si vous possédez cette carte.' },
+    deck: { label: 'Dans ce deck', icon: 'decks', tone: 'deck',
+      hint: 'Cette carte est dans le deck que vous consultez.' },
+    partial: { label: 'Exemplaires insuffisants', icon: 'warning', tone: 'warn',
+      hint: 'Vous en possédez moins que ce que ce deck en demande.' },
+    edition: { label: 'Édition à préciser', icon: 'warning', tone: 'warn',
+      hint: 'Vous possédez cette carte, mais son édition n’est pas enregistrée. '
+        + 'L’illustration et le prix montrés sont ceux d’une autre édition.' },
+  };
 
-  /** Ce qu'une API peut nommer de dix facons, ramene a un seul jeu de champs. */
+  /** Ce qu'une API peut nommer de plusieurs facons, ramene a un seul jeu de
+   *  champs. `price` distingue l'absence d'information (undefined : l'ecran
+   *  n'en parle pas) d'une carte sans cote (null : l'ecran le dit). */
   function cardFacts(item) {
-    const owned = item.owned ?? item.quantity ?? item.copies_owned ?? 0;
-    const used = item.used
+    const owned = Number(item.owned ?? item.quantity ?? item.copies_owned ?? 0) || 0;
+    const used = Number(item.used
       ?? (item.in_decks ? item.in_decks.length : undefined)
-      ?? item.copies_used ?? 0;
+      ?? item.copies_used ?? 0) || 0;
+    const priced = 'unit_price' in item || 'low_price' in item;
     return {
       name: item.card_name || item.name || '',
-      owned: Number(owned) || 0,
-      used: Number(used) || 0,
-      free: item.free != null ? Number(item.free) : Math.max(0, (Number(owned) || 0) - (Number(used) || 0)),
-      price: item.unit_price != null ? item.unit_price : (item.low_price ?? null),
+      owned,
+      used,
+      free: item.free != null ? Number(item.free) : Math.max(0, owned - used),
+      status: AVAILABILITY[item.status] ? item.status : null,
+      price: item.unit_price ?? item.low_price ?? (priced ? null : undefined),
       decks: item.in_decks || [],
     };
   }
+
+  /* Personne n'enregistre ses cent vingt Plaines : annoncer qu'il en manque cent
+     a ses decks n'apprend rien et noie les vrais manques. */
+  const BASIC_LAND = /^(snow-covered )?(plains|island|swamp|mountain|forest|wastes)$/i;
+
+  /** « 3 possedees · 2 utilisees · 1 disponible » */
+  function countSentence({ name, owned, used, free }) {
+    const s = (count) => (count > 1 ? 's' : '');
+    const taken = Math.min(used, owned);
+    const parts = [
+      `${MM.fmt.int(owned)} possédée${s(owned)}`,
+      `${MM.fmt.int(taken)} utilisée${s(taken)}`,
+      `${MM.fmt.int(free)} disponible${s(free)}`,
+    ];
+    // Un seul exemplaire cite par deux decks : c'est ce qui manque qu'il faut
+    // savoir, pas un nombre d'utilisations superieur a ce que l'on possede.
+    if (used > owned && !BASIC_LAND.test(name)) {
+      parts.push(`il en manque ${MM.fmt.int(used - owned)} à vos decks`);
+    }
+    return parts.join(' · ');
+  }
+
+  MM.availability = {
+    kinds: AVAILABILITY,
+
+    /**
+     * Ce qu'il faut dire d'une carte sur l'ecran courant.
+     *
+     * @param {object} item  carte servie par l'API, avec son statut
+     * @param {number} deckQty exemplaires dans le deck affiche. Une carte du
+     *   deck y est engagee par definition : dire qu'elle est « utilisee » ne
+     *   servirait a rien. On dit si l'exemplaire est vraiment la pour ce deck,
+     *   pris par un autre, ou s'il en manque.
+     * @returns {{kind: string, label: string, hint: string}|null}
+     */
+    of(item, { deckQty = 0 } = {}) {
+      const facts = cardFacts(item);
+      const { owned, used, free, status } = facts;
+      if (!status || status === 'unknown') return null;
+      const say = (kind, label, hint) => ({
+        kind, label: label || AVAILABILITY[kind].label, hint: hint || AVAILABILITY[kind].hint });
+
+      if (status === 'missing') return say('missing');
+      if (status === 'assumed') return say('assumed', 'À vérifier · supposée');
+
+      const sentence = countSentence(facts);
+      if (deckQty > 0) {
+        const left = owned - Math.max(0, used - deckQty);
+        if (left >= deckQty) return say('free', 'Possédée', sentence);
+        if (BASIC_LAND.test(facts.name)) return null;
+        if (owned >= deckQty) return say('taken', 'Déjà utilisée ailleurs', sentence);
+        return say('partial', `${MM.fmt.int(owned)} possédée${owned > 1 ? 's' : ''} sur `
+          + MM.fmt.int(deckQty), sentence);
+      }
+      if (status === 'taken') {
+        return say('taken', owned > 1 ? `${MM.fmt.int(owned)} déjà utilisées` : null, sentence);
+      }
+      const count = `${MM.fmt.int(free)} disponible${free > 1 ? 's' : ''}`;
+      if (used) return say('free', `${count} sur ${MM.fmt.int(owned)}`, sentence);
+      return say('free', owned > 1 ? count : null, sentence);
+    },
+
+    /** Un repere : pictogramme et libelle. */
+    chip(kind, { label, hint } = {}) {
+      const def = AVAILABILITY[kind];
+      if (!def) return '';
+      return `<span class="avail avail--${def.tone}" title="${esc(hint || def.hint)}"
+        >${MM.icons[def.icon]}<span>${esc(label || def.label)}</span></span>`;
+    },
+
+    /** Le repere d'une carte, ou rien quand le serveur n'en dit rien. */
+    html(item, options) {
+      const found = this.of(item, options);
+      return found ? this.chip(found.kind, found) : '';
+    },
+
+    /** La phrase complete, pour la fiche d'une carte. */
+    sentence(item) {
+      const facts = cardFacts(item);
+      if (facts.owned) return countSentence(facts);
+      return facts.status ? AVAILABILITY[facts.status].hint : '';
+    },
+
+    /** Legende de lecture : les memes reperes, expliques une fois par ecran. */
+    legend(kinds = ['free', 'taken', 'assumed', 'missing']) {
+      return `
+        <div class="legend">
+          ${kinds.map((kind) => `
+            <span class="legend__item">${this.chip(kind)}
+              <span>${esc(AVAILABILITY[kind].hint)}</span></span>`).join('')}
+        </div>`;
+    },
+
+    /** Une collection vide ne dit rien de ce que l'utilisateur possede : on le
+     *  dit une fois, en tete d'ecran, plutot que sur chaque vignette. */
+    emptyNote(cards) {
+      if (!cards.length || !cards.every((card) => card.status === 'unknown')) return '';
+      return `<p class="note"><b>Votre collection n’est pas renseignée.</b>
+        Impossible de dire quelles cartes vous possédez déjà.
+        <a class="accent" href="/collection/import">Importer mes cartes</a></p>`;
+    },
+  };
+
+  /* ══ Menu contextuel ═══════════════════════════════════════════════════ */
+
+  let openMenu = null;
+
+  /**
+   * Ouvre un menu d'actions sous son bouton, ou en feuille inferieure sur
+   * petit ecran.
+   *
+   * Le menu s'insere dans `host` — la vignette — et non au bout du document :
+   * ses clics remontent aux ecoutes de la page, qui lisent data-act et
+   * data-card sans avoir a savoir d'ou ils viennent. La couche superieure du
+   * navigateur (popover) le sort des zones rognees et passe au-dessus des
+   * modales sans jouer des z-index.
+   *
+   * @param {HTMLElement} trigger bouton qui l'ouvre, et qui reprend le focus
+   * @param {object} options
+   *   title {string} ce sur quoi portent les actions
+   *   items {Array}  { label, icon, hint, href, external, act, card, danger }
+   *   host  {HTMLElement} element qui recoit le menu
+   */
+  MM.menu = function (trigger, { title = '', items = [], host = trigger.parentElement } = {}) {
+    if (openMenu) {
+      const same = openMenu.trigger === trigger;
+      openMenu.close(same);
+      if (same) return;
+    }
+    if (!items.length) return;
+
+    const entry = (item) => {
+      const inside = `${MM.icons[item.icon] || '<span></span>'}
+        <span class="menu__text">${esc(item.label)}${item.hint
+          ? ` <span class="menu__hint">${esc(item.hint)}</span>` : ''}</span>
+        ${item.external ? `${MM.icons.external}<span class="sr-only">(nouvel onglet)</span>` : ''}`;
+      const attrs = `class="menu__item ${item.danger ? 'menu__item--danger' : ''}"
+        role="menuitem" tabindex="-1"`;
+      return item.href
+        ? `<a ${attrs} href="${esc(item.href)}"
+              ${item.external ? 'target="_blank" rel="noopener"' : ''}>${inside}</a>`
+        : `<button ${attrs} type="button" data-card="${esc(item.card || '')}"
+              ${item.detail ? `data-card-detail="${esc(item.card)}"`
+                : `data-act="${esc(item.act || '')}"`}>${inside}</button>`;
+    };
+
+    const menu = node(`
+      <div class="menu" popover="manual">
+        <div class="menu__box">
+          <div class="menu__head">
+            <p class="menu__title">${esc(title)}</p>
+            <button class="btn btn--ghost btn--icon" type="button" data-menu-close
+                    aria-label="Fermer le menu">${MM.icons.close}</button>
+          </div>
+          <div class="menu__list" role="menu" aria-label="${esc(title || 'Actions')}">
+            ${items.map(entry).join('')}
+          </div>
+        </div>
+      </div>`);
+    const box = el('.menu__box', menu);
+    const sheet = window.matchMedia('(max-width: 860px)').matches;
+
+    els('.menu[hidden]').forEach((closed) => closed.remove());
+    if (sheet) {
+      // Sur telephone, la page derriere la feuille ne doit pas se parcourir.
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+      box.setAttribute('aria-label', title || 'Actions');
+    }
+    host.appendChild(menu);
+    if (menu.showPopover) menu.showPopover();
+    trigger.setAttribute('aria-expanded', 'true');
+    // Le defilement d'une page continue un instant apres le geste : seul un
+    // vrai deplacement du bouton referme le menu cale dessous.
+    const openedAt = trigger.getBoundingClientRect().top;
+
+    if (sheet) {
+      bloquerFond();
+    } else {
+      // Sous le bouton, cale sur son bord droit ; au-dessus quand la place
+      // manque. Les bords de la fenetre gardent 8 px de marge.
+      const at = trigger.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = box;
+      const left = Math.min(Math.max(at.right - width, 8), window.innerWidth - width - 8);
+      const below = at.bottom + 4;
+      const top = below + height + 8 <= window.innerHeight
+        ? below : Math.max(8, at.top - height - 4);
+      box.style.left = `${left}px`;
+      box.style.top = `${top}px`;
+    }
+
+    const options = els('[role="menuitem"]', menu);
+    const move = (index) => options[(index + options.length) % options.length].focus();
+
+    function close(giveFocusBack) {
+      if (openMenu !== handle) return;
+      openMenu = null;
+      window.removeEventListener('resize', onLeave);
+      window.removeEventListener('popstate', onLeave);
+      if (sheet) libererFond();
+      else {
+        document.removeEventListener('pointerdown', onOutside, true);
+        window.removeEventListener('scroll', onLeave, true);
+      }
+      trigger.setAttribute('aria-expanded', 'false');
+      if (giveFocusBack && trigger.isConnected) trigger.focus();
+      // Masque, et retire a la prochaine ouverture : une page qui attend la
+      // reponse du serveur remonte encore du bouton choisi a sa vignette.
+      if (menu.isConnected && menu.hidePopover) menu.hidePopover();
+      menu.hidden = true;
+    }
+    function onLeave(event) {
+      if (event.type === 'scroll' && (menu.contains(event.target)
+          || Math.abs(trigger.getBoundingClientRect().top - openedAt) < 8)) return;
+      close(false);
+    }
+    function onOutside(event) {
+      if (box.contains(event.target) || trigger.contains(event.target)) return;
+      close(false);
+    }
+
+    menu.addEventListener('keydown', (event) => {
+      const at = options.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown') move(at + 1);
+      else if (event.key === 'ArrowUp') move(at < 0 ? -1 : at - 1);
+      else if (event.key === 'Home') move(0);
+      else if (event.key === 'End') move(-1);
+      else if (event.key === 'Escape') close(true);
+      // Tab quitte le menu en repartant de son bouton : le navigateur
+      // poursuit alors vers l'element suivant de la page.
+      else if (event.key === 'Tab') { close(true); return; }
+      else return;
+      event.preventDefault();
+      // Une modale ouverte dessous fermerait sur la meme touche.
+      event.stopPropagation();
+    });
+    // Fermer apres coup : retirer le menu pendant que le clic remonte
+    // priverait la page de la vignette d'ou il vient.
+    menu.addEventListener('click', (event) => {
+      if (event.target === menu
+          || event.target.closest('[role="menuitem"], [data-menu-close]')) {
+        setTimeout(() => close(true), 0);
+      }
+    });
+    window.addEventListener('resize', onLeave);
+    window.addEventListener('popstate', onLeave);
+    if (!sheet) {
+      document.addEventListener('pointerdown', onOutside, true);
+      window.addEventListener('scroll', onLeave, true);
+    }
+
+    const handle = { trigger, close };
+    openMenu = handle;
+    move(0);
+  };
+
+  /* ══ Reglage de quantite ═══════════════════════════════════════════════ */
+
+  /* « + » et « − » reglent tantot la collection, tantot un deck. Le confondre
+     fausse l'une ou l'autre : la cible est donc ecrite au-dessus des boutons,
+     avec son pictogramme et sa teinte — neutre pour la collection, doree pour
+     le deck — et pas seulement dite aux lecteurs d'ecran. */
+  const TARGETS = {
+    coll: { label: 'Ma collection', icon: 'collection', from: 'de votre collection',
+            to: 'à votre collection' },
+    deck: { label: 'Ce deck', icon: 'decks', from: 'de ce deck', to: 'à ce deck' },
+  };
+
+  /**
+   * Reglage « − n + », etiquete de ce qu'il modifie.
+   * @param {'coll'|'deck'} target
+   * @param {object} options { name, value, itemId, label, min } — `label` nomme
+   *   la cible quand l'ecran en regle plusieurs : le nom d'un deck, par exemple ;
+   *   `min` est le nombre sous lequel « − » ne descend pas
+   */
+  MM.quantity = function (target, { name, value = 0, itemId = null, label = '', min = 0 }) {
+    const aim = TARGETS[target];
+    const shown = label || aim.label;
+    const from = label ? `de « ${label} »` : aim.from;
+    const to = label ? `à « ${label} »` : aim.to;
+    const button = (way, icon, text) => `
+      <button type="button" data-mm="${target}-${way}" data-card="${esc(name)}"
+              ${itemId ? `data-item="${esc(itemId)}"` : ''}
+              ${way === 'dec' && !(value > min) ? 'disabled' : ''}
+              aria-label="${esc(text)}">${MM.icons[icon]}</button>`;
+    return `<div class="qty qty--${target}" role="group" aria-label="${esc(shown)} : ${esc(name)}"
+      ><span class="qty__label">${MM.icons[aim.icon]}<span>${esc(shown)}</span></span
+      ><span class="stepper">${button('dec', 'minus', `Retirer un exemplaire de ${name} ${from}`)
+      }<span class="stepper__value">${MM.fmt.int(value)}</span>${
+        button('inc', 'plus', `Ajouter un exemplaire de ${name} ${to}`)}</span></div>`;
+  };
+
+  /* ══ Vignette de carte ═════════════════════════════════════════════════
+   *
+   * Une seule vignette pour tout le projet, declinee selon ce que l'ecran
+   * permet d'en faire. Chaque variante a une action dominante ; le reste est
+   * dans le menu « … ».
+   *
+   *   collection  le reglage « Ma collection »
+   *   deck        le reglage « Ce deck »
+   *   analysis    « Ajouter au deck » ou « Retirer du deck », puis le reglage
+   *   buy         « Acheter »
+   *   discover    l'exploration : trouver un commandant pour la carte
+   *
+   * Partout, un clic sur l'illustration ou sur le nom ouvre la fiche.
+   */
+
+  const VARIANTS = {
+    collection: { target: 'coll', menu: ['buy', 'sell', 'commander'] },
+    deck: { target: 'deck', menu: ['buy', 'sell', 'commander'] },
+    analysis: { target: 'deck', menu: ['buylist', 'buy', 'sell', 'commander'] },
+    buy: { primary: 'buy', menu: ['manage', 'sell', 'commander'] },
+    discover: { primary: 'commander', menu: ['manage', 'buy', 'sell'] },
+  };
+
+  /** Actions communes, nommees par leur cle dans `primary`, `menu` et `without`. */
+  const ACTIONS = {
+    buy: ({ name }) => ({ label: 'Acheter', hint: 'sur Cardmarket', icon: 'cart',
+      href: MM.market.buy(name), external: true }),
+    // On ne vend que ce que l'on a. Sans information, l'action reste offerte.
+    sell: ({ name, mine }) => (mine === false ? null : {
+      label: 'Vendre', hint: 'sur RELIC-TRADE', icon: 'coin',
+      href: MM.market.sell(name), external: true }),
+    // La ou la vignette ne regle pas la collection, sa fiche le fait : edition
+    // par edition, a l'ajout comme au retrait.
+    manage: ({ name, mine }) => ({
+      label: mine ? 'Gérer mes exemplaires' : 'Ajouter à ma collection',
+      icon: 'collection', detail: true, card: name }),
+    commander: ({ name }) => ({ label: 'Trouver un commandant', icon: 'crown',
+      href: `/cartes/commandant?card=${encodeURIComponent(name)}` }),
+    // Ne se propose que la ou l'ecran sait si la carte est deja dans la liste.
+    buylist: ({ options }) => (options.buylist == null ? null : {
+      label: options.buylist ? 'Retirer de mes achats' : 'Ajouter à mes achats',
+      icon: options.buylist ? 'check' : 'cart', act: 'buylist' }),
+  };
+
+  /** Deck vise par les reglages « Ce deck ». Pose par les ecrans de deck. */
+  MM.deckContext = null;
+
+  /* Chaque vignette garde de quoi se redessiner : apres un reglage, toutes les
+     vignettes de la meme carte montrent les nouveaux comptes, sans recharger
+     la liste ni perdre la position de lecture. */
+  const tiles = new Map();
+  let tileSeq = 0;
+
+  /** La cle du serveur (disponibilite.cle) : sans accents, sans casse, face
+   *  avant. « A » et « A // B » designent la meme carte : comparer deux noms
+   *  par egalite en manquait quinze sur les decks d'une seule collection. */
+  const cardKey = (name) => String(name || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .split(' // ')[0].split(' / ')[0].trim();
+  MM.cardKey = cardKey;
+
+  function tileAction(entry, action) {
+    const { name, owned, status } = entry.facts;
+    // Une carte supposee n'est pas enregistree : elle ne se vend ni ne se gere.
+    // Une collection vide, elle, n'apprend rien.
+    const mine = status && status !== 'unknown' ? owned > 0 : undefined;
+    const made = typeof action === 'string'
+      ? ACTIONS[action]({ name, mine, options: entry.options }) : action;
+    return made && { card: name, ...made };
+  }
+
+  function tileMenu(entry) {
+    const { options, facts, variant } = entry;
+    const own = [...(options.menu || [])];
+    // Une action deja en tete du menu, ou en bouton, ne s'y repete pas.
+    const hidden = new Set([...(options.without || []), options.primary, variant.primary, ...own]);
+    if (entry.item.printing_unknown) {
+      own.unshift({ label: 'Préciser l’édition', icon: 'edit', detail: true, card: facts.name });
+    }
+    return [...own, ...variant.menu.filter((key) => !hidden.has(key))]
+      .map((action) => tileAction(entry, action)).filter(Boolean);
+  }
+
+  /* Les parties d'une vignette. Chacune rend son HTML, ou une chaine vide :
+     c'est ce qui permet de n'en redessiner qu'une apres un reglage. */
+  const TILE_PARTS = {
+    badges({ item, options }) {
+      const badges = [];
+      if (item.game_changer) {
+        badges.push(`<span class="badge badge--warn" title="Carte de la liste officielle des `
+          + 'Game Changers, prise en compte par le bracket">Game Changer</span>');
+      }
+      if (options.flag) {
+        badges.push(`<span class="badge badge--ok"
+          ${options.flagTitle ? `title="${esc(options.flagTitle)}"` : ''}
+          >${esc(options.flag)}</span>`);
+      }
+      return badges.join('');
+    },
+
+    meta({ item, options, facts }) {
+      const finish = MM.fmt.finish(item.finish);
+      const parts = [];
+      // Sans edition connue, le code affiche serait celui de l'illustration
+      // montree par defaut : on dit ce qui manque plutot qu'une fausse edition.
+      if (item.printing_unknown) parts.push(MM.availability.chip('edition'));
+      else if (item.set_code) parts.push(`<span>${esc(String(item.set_code).toUpperCase())}</span>`);
+      if (finish) parts.push(`<span class="accent">${esc(finish)}</span>`);
+      if (options.note) parts.push(`<span class="mtg-card__note">${options.note}</span>`);
+      if (facts.price !== undefined) {
+        parts.push(facts.price === null
+          ? '<span class="mtg-card__price dim">sans prix</span>'
+          : `<span class="mtg-card__price">${MM.fmt.eur(facts.price)}</span>`);
+      }
+      return parts.join('');
+    },
+
+    status({ item, options }) {
+      const deckQty = options.deckQty || 0;
+      return (deckQty > 0 && options.variant !== 'deck' ? MM.availability.chip('deck') : '')
+        + MM.availability.html(item, { deckQty });
+    },
+
+    reason({ options, facts }) {
+      if (!options.reason && !options.why) return '';
+      return `${options.reason ? `<span>${esc(options.reason)}</span>` : ''}${options.why
+        ? `<button class="mtg-card__why" type="button" data-act="why"
+                   data-card="${esc(facts.name)}">Pourquoi cette carte ?</button>` : ''}`;
+    },
+
+    control(entry) {
+      const { item, options, facts, variant } = entry;
+      const primary = options.primary
+        || ((options.without || []).includes(variant.primary) ? null : variant.primary);
+      if (!primary && !variant.target) return '';
+      if (primary) {
+        const action = tileAction(entry, primary);
+        const inside = `${MM.icons[action.icon] || ''}<span>${esc(action.label)}</span>`;
+        return action.href
+          ? `<a class="btn btn--sm btn--block btn--outline" href="${esc(action.href)}"
+                ${action.external ? 'target="_blank" rel="noopener"' : ''}
+                aria-label="${esc(action.label)} : ${esc(facts.name)}${
+                  action.external ? ' (nouvel onglet)' : ''}">${inside}</a>`
+          : `<button class="btn btn--sm btn--block btn--outline ${action.done ? 'is-done' : ''}"
+                type="button" data-act="${esc(action.act)}" data-card="${esc(facts.name)}"
+                aria-label="${esc(action.label)} : ${esc(facts.name)}">${inside}</button>`;
+      }
+
+      if (variant.target === 'coll') {
+        // Une ligne de collection n'est qu'une partie des exemplaires quand la
+        // carte existe en plusieurs editions : le reglage le dit.
+        const line = item.id != null && item.quantity != null;
+        const partial = line && facts.owned > item.quantity;
+        return MM.quantity('coll', {
+          name: facts.name, itemId: item.id, value: line ? item.quantity : facts.owned,
+          label: partial ? 'Cette édition' : '' });
+      }
+
+      const deckQty = options.deckQty || 0;
+      const button = (way, icon, label, kind) => `
+        <button class="btn btn--sm btn--block ${kind}" type="button" data-mm="deck-${way}"
+                data-card="${esc(facts.name)}" aria-label="${esc(label)} : ${esc(facts.name)}"
+          >${MM.icons[icon]}<span>${esc(label)}</span></button>`;
+      if (options.move === 'add' && !deckQty) {
+        return button('inc', 'plus', 'Ajouter au deck', 'btn--outline');
+      }
+      if (options.move === 'cut' && deckQty <= 1) {
+        return deckQty
+          ? button('dec', 'minus', 'Retirer du deck', 'btn--danger')
+          : button('inc', 'refresh', 'Remettre dans le deck', '');
+      }
+      return MM.quantity('deck', { name: facts.name, value: deckQty, min: options.deckMin });
+    },
+  };
 
   /**
    * Vignette de carte, unique pour tout le projet.
    *
    * @param {object} item     carte, sous n'importe quelle forme d'API
    * @param {object} options
-   *   context {'deck'|'collection'|null} ce que reglent « + » et « − »
-   *   deckQty {number}   exemplaires dans le deck courant, pour le reglage deck
-   *   actions {Array}    boutons propres a l'ecran : { label, act, variant, title, done }
-   *   note    {string}   mention de l'ecran (frequence, score, motif…)
+   *   variant {string}   collection, deck, analysis, buy ou discover
+   *   deckQty {number}   exemplaires dans le deck courant
+   *   deckMin {number}   ce que le deck en garde au moins : un, pour son commandant
+   *   move    {string}   « add » ou « cut » : l'analyse propose l'un ou l'autre
+   *   note    {string}   mention courte de l'ecran, HTML deja echappe
+   *   reason  {string}   justification courte, en texte
+   *   why     {boolean}  proposer « Pourquoi cette carte ? » (data-act="why")
+   *   flag, flagTitle    repere pose sur l'illustration
    *   muted   {boolean}  vignette grisee
-   *   market  {boolean}  proposer l'achat et la vente (vrai par defaut)
-   *   buylist {boolean|null} remplace « Vendre » par l'ajout a la buylist ;
-   *                       vrai si la carte y est deja. null (par defaut) garde
-   *                       « Vendre » : vendre une carte qu'on veut acquerir n'a
-   *                       pas de sens, l'ecran qui en propose le sait.
-   *   commander {boolean} proposer la recherche de commandant (vrai par defaut ;
-   *                       faux sur l'ecran qui la rend deja, ou le lien
-   *                       ramenerait a la page ouverte)
+   *   primary {string|object} remplace l'action dominante de la variante
+   *   menu    {Array}    actions propres a l'ecran, en tete du menu
+   *   without {Array}    actions communes a ne pas proposer ici
+   *   buylist {boolean|null} la carte est-elle dans les achats ; null : inconnu
+   *   data    {object}   attributs data-* poses sur la vignette
+   *
+   * Une action s'ecrit { label, act, icon, hint, href, external, danger } ;
+   * `act` revient a la page dans data-act, avec le nom dans data-card.
    */
   MM.cardTile = function (item, options = {}) {
-    const { context = 'collection', deckQty = null, actions = [],
-            note = '', muted = false, market = true, commander = true,
-            buylist = null } = options;
-    const facts = cardFacts(item);
-    const finish = MM.fmt.finish(item.finish);
+    if (!VARIANTS[options.variant]) {
+      // Un ecran qui oublie sa variante reglerait la collection au lieu du deck.
+      throw new Error(`Vignette sans variante connue : ${options.variant}`);
+    }
+    const variant = VARIANTS[options.variant];
+    const entry = { item, variant, facts: cardFacts(item), html: {},
+      // Un reglage de deck part de zero quand la page ne dit rien : c'est ce
+      // compte que la reponse du serveur vient ensuite remplacer.
+      options: { ...options, ...(variant.target === 'deck'
+        ? { deckQty: options.deckQty ?? 0 } : {}) } };
+    const id = (tileSeq += 1);
+    entry.key = cardKey(entry.facts.name);
+    tiles.set(id, entry);
+    if (tiles.size > 4000) purgeTiles();
 
-    // Le nombre de decks ne se pose plus sur l'illustration : la ligne sous la
-    // carte dit deja ce qui est possede et ce qui reste libre.
-    const badges = [];
-    if (item.game_changer) {
-      badges.push('<span class="badge badge--warn" title="Carte à fort impact">GC</span>');
-    }
-    if (item.printing_unknown) {
-      badges.push(`<span class="badge badge--warn"
-        title="L'illustration montrée est celle d'une autre édition : ouvrez la fiche pour préciser la vôtre"
-        >Édition à préciser</span>`);
-    }
-    if (options.flag) {
-      badges.push(`<span class="badge badge--ok"
-        ${options.flagTitle ? `title="${esc(options.flagTitle)}"` : ''}
-        >${esc(options.flag)}</span>`);
-    }
-
-    // Reglage : le deck quand on est sur un ecran de deck, la collection sinon.
-    // Le reglage ne se nomme plus sous les boutons — « en collection » repetait
-    // la ligne juste au-dessus, qui dit deja ce qui est possede et ce qui reste
-    // libre. L'intitule survit dans les aria-label, ou il sert vraiment.
-    const stepper = (kind, value, hint) => `
-      <span class="mtg-card__ops">
-        <span class="stepper">
-          <button data-mm="${kind}-dec" data-card="${esc(facts.name)}"
-                  ${item.id ? `data-item="${esc(item.id)}"` : ''}
-                  aria-label="Retirer un exemplaire ${hint}">−</button>
-          <span class="stepper__value">${MM.fmt.int(value)}</span>
-          <button data-mm="${kind}-inc" data-card="${esc(facts.name)}"
-                  ${item.id ? `data-item="${esc(item.id)}"` : ''}
-                  aria-label="Ajouter un exemplaire ${hint}">+</button>
-        </span>
-      </span>`;
+    const { name } = entry.facts;
+    const part = (key, tag = 'div') => {
+      entry.html[key] = TILE_PARTS[key](entry);
+      return `<${tag} class="mtg-card__${key}" data-part="${key}">${entry.html[key]}</${tag}>`;
+    };
+    const data = Object.entries(options.data || {})
+      .map(([key, value]) => `data-${key}="${esc(value)}"`).join(' ');
 
     return `
-      <article class="mtg-card ${muted ? 'mtg-card--muted' : ''}"
-               data-id="${esc(item.id ?? '')}" data-name="${esc(facts.name)}">
-        <div class="mtg-card__frame" title="Voir ${esc(facts.name)} en grand">
-          ${MM.img.frame({ ...item, card_name: facts.name })}
-          ${badges.length ? `<div class="mtg-card__badges">${badges.join('')}</div>` : ''}
+      <article class="mtg-card ${options.muted ? 'mtg-card--muted' : ''}" data-tile="${id}"
+               data-id="${esc(item.id ?? '')}" data-name="${esc(name)}" ${data}>
+        <div class="mtg-card__frame" title="Ouvrir la fiche de ${esc(name)}">
+          ${MM.img.frame({ ...item, card_name: name })}
+          ${part('badges')}
         </div>
         <div class="mtg-card__foot">
-          <span class="mtg-card__name" title="${esc(facts.name)}">${esc(facts.name)}</span>
-
-          <span class="mtg-card__meta">
-            ${item.set_code ? `<span>${esc(item.set_code)}</span>` : ''}
-            ${finish ? `<span class="accent">${esc(finish)}</span>` : ''}
-            ${note ? `<span class="dim">${note}</span>` : ''}
-            ${facts.price != null
-              ? `<span class="mtg-card__price">${MM.fmt.eur(facts.price)}</span>` : ''}
-          </span>
-
-          <span class="mtg-card__owned">
-            ${facts.owned
-              ? `<span title="${facts.owned} exemplaire${facts.owned > 1 ? 's' : ''} en collection"
-                  ><span class="strong">${MM.fmt.int(facts.owned)}</span> en collection</span>
-                 <span class="${facts.free ? 'accent' : 'dim'}"
-                       title="${facts.free
-                         ? `${facts.free} qu'aucun deck n'utilise`
-                         : 'tous les exemplaires sont engagés dans des decks'}"
-                   >${facts.free ? `${MM.fmt.int(facts.free)} libre${facts.free > 1 ? 's' : ''}`
-                                 : 'aucune libre'}</span>`
-              : '<span class="dim">absente de la collection</span>'}
-          </span>
-
-          ${context === 'deck'
-            ? stepper('deck', deckQty ?? 0, 'de ce deck')
-            : (context === 'collection'
-              ? stepper('coll', facts.owned, 'de ma collection')
-              : '')}
-
-          <span class="mtg-card__bottom">
-          ${market ? `
-            <span class="mtg-card__market">
-              <a class="btn btn--sm" target="_blank" rel="noopener"
-                 href="${esc(MM.market.buy(facts.name))}"
-                 title="Voir les offres d'achat de ${esc(facts.name)} sur Cardmarket"
-                >Acheter</a>
-              ${buylist === null ? `
-                <a class="btn btn--sm" target="_blank" rel="noopener"
-                   href="${esc(MM.market.sell(facts.name))}"
-                   title="Proposer ${esc(facts.name)} à la vente sur RELIC-TRADE"
-                  >Vendre</a>` : `
-                <button class="btn btn--sm ${buylist ? 'is-done' : ''}" type="button"
-                        data-act="buylist" data-card="${esc(facts.name)}"
-                        aria-pressed="${buylist ? 'true' : 'false'}"
-                        title="${buylist
-                          ? `Retirer ${esc(facts.name)} de votre buylist`
-                          : `Ajouter ${esc(facts.name)} à votre buylist`}"
-                  >${buylist ? 'Dans ma buylist' : 'Ajouter à ma buylist'}</button>`}
-            </span>` : ''}
-
-          ${commander ? `
-            <a class="btn btn--sm mtg-card__commander"
-               href="/cartes/commandant?card=${encodeURIComponent(facts.name)}"
-               title="Chercher les commandants dont les decks jouent ${esc(facts.name)}"
-              >Dans quel commandant ?</a>` : ''}
-
-          ${actions.length ? `
-            <span class="mtg-card__actions">
-              ${actions.map((action) => `
-                <button class="btn btn--sm ${action.variant ? `btn--${action.variant}` : ''}
-                               ${action.done ? 'is-done' : ''}"
-                        data-act="${esc(action.act)}" data-card="${esc(facts.name)}"
-                        ${action.title ? `title="${esc(action.title)}"` : ''}
-                  >${esc(action.label)}</button>`).join('')}
-            </span>` : ''}
-          </span>
+          <div class="mtg-card__head">
+            <button class="mtg-card__name" type="button" title="${esc(name)}"
+              ><span class="clamp-2">${esc(name)}</span></button>
+            ${tileMenu(entry).length ? `
+              <button class="mtg-card__more" type="button" data-tile-menu
+                      aria-haspopup="menu" aria-expanded="false"
+                      aria-label="Autres actions pour ${esc(name)}">${MM.icons.more}</button>` : ''}
+          </div>
+          ${part('meta')}
+          ${part('status')}
+          ${part('reason', 'p')}
+          ${part('control')}
         </div>
       </article>`;
   };
 
-  /* Reglages de quantite : une seule ecoute pour tout le projet. La page qui
-     affiche les vignettes n'a qu'a se rafraichir sur l'evenement emis. */
+  /** Oublie les vignettes qui ne sont plus a l'ecran. Les mille dernieres sont
+   *  gardees : une page peut les avoir rendues sans les avoir encore posees. */
+  function purgeTiles() {
+    const alive = new Set(els('[data-tile]').map((tile) => Number(tile.dataset.tile)));
+    tiles.forEach((_, id) => {
+      if (id < tileSeq - 1000 && !alive.has(id)) tiles.delete(id);
+    });
+  }
+
+  function redrawTile(id, entry) {
+    const article = el(`[data-tile="${id}"]`);
+    if (!article) return;
+    entry.facts = cardFacts(entry.item);
+    const active = article.contains(document.activeElement) ? document.activeElement : null;
+    const gesture = active && active.dataset.mm;
+    Object.keys(TILE_PARTS).forEach((key) => {
+      const html = TILE_PARTS[key](entry);
+      if (entry.html[key] === html) return;
+      entry.html[key] = html;
+      el(`[data-part="${key}"]`, article).innerHTML = html;
+    });
+    article.classList.toggle('mtg-card--muted', Boolean(entry.options.muted));
+    // Au clavier, le bouton presse vient d'etre redessine : le focus revient
+    // sur son remplacant, sinon Tab repartirait du haut de la page.
+    if (active && !active.isConnected) {
+      const next = (gesture && el(`[data-mm="${gesture}"]:not(:disabled)`, article))
+        || el('[data-part="control"] :is(a, button):not(:disabled)', article)
+        || el('.mtg-card__name', article);
+      if (next) next.focus();
+    }
+  }
+
+  /**
+   * Redessine une partie d'ecran sans perdre le focus : au clavier, un filtre
+   * ou un reglage qui reconstruit la liste renvoyait en haut de la page.
+   *
+   *   MM.keepFocus(() => { host.innerHTML = liste(); });
+   *
+   * Le focus revient sur l'element qui porte le meme id ou les memes data-*,
+   * dans la vignette de la meme carte s'il y en avait une.
+   *
+   * @param {() => void} draw
+   * @param {Element} old l'element actionne, quand il a pu perdre le focus avant
+   *   le dessin : un champ desactive le temps d'un enregistrement le rend aussitot
+   */
+  MM.keepFocus = function (draw, old = document.activeElement) {
+    const result = draw();
+    // Un menu part avec la vignette qui le porte. Au telephone, personne ne
+    // rendait alors son defilement a la page.
+    if (openMenu && !openMenu.trigger.isConnected) openMenu.close(false);
+    // Le focus parti ailleurs entre-temps n'est pas repris.
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (old && old !== document.body && !old.isConnected && lost) {
+      const next = twin(old);
+      if (next) next.focus({ preventScroll: true });
+    }
+    return result;
+  };
+
+  /** Change la carte ou les options d'une vignette deja affichee.
+   *  @param {HTMLElement} target la vignette, ou un element qu'elle contient */
+  MM.updateTile = function (target, { item, options } = {}) {
+    const article = target && target.closest('[data-tile]');
+    const entry = article && tiles.get(Number(article.dataset.tile));
+    if (!entry) return;
+    Object.assign(entry.item, item);
+    Object.assign(entry.options, options);
+    redrawTile(Number(article.dataset.tile), entry);
+  };
+
+  const FACT_FIELDS = ['owned', 'used', 'free', 'opened', 'unknown_printing', 'deck_count',
+    'status'];
+
+  /** Reporte la reponse d'un reglage sur toutes les vignettes de la carte. */
+  function spreadFacts(name, result, target, itemId) {
+    const key = cardKey(name);
+    const facts = {};
+    FACT_FIELDS.forEach((field) => { if (field in result) facts[field] = result[field]; });
+    tiles.forEach((entry, id) => {
+      if (entry.key !== key) return;
+      Object.assign(entry.item, facts);
+      if (target === 'deck' && entry.options.deckQty != null) {
+        entry.options.deckQty = result.deck_quantity;
+        entry.item.deck_quantity = result.deck_quantity;
+      }
+      if (target === 'coll' && itemId && Number(entry.item.id) === itemId) {
+        entry.item.quantity = result.quantity;
+      }
+      redrawTile(id, entry);
+    });
+  }
+
+  document.addEventListener('click', (event) => {
+    const trigger = event.target.closest('[data-tile-menu]');
+    if (!trigger) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const article = trigger.closest('[data-tile]');
+    const entry = article && tiles.get(Number(article.dataset.tile));
+    if (entry) MM.menu(trigger, { title: entry.facts.name, items: tileMenu(entry), host: article });
+  }, true);
+
+  // La ligne de collection que le dernier reglage d'une carte a touchee : « − »
+  // puis « + » changeait un exemplaire d'edition.
+  const touched = new Map();
+  // Les cartes que « + » vient de faire entrer par leur seul nom : leur exemplaire
+  // n'a encore ni edition, ni etat, ni note, et se retire sans question.
+  const fresh = new Set();
+
+  /* Reglages de quantite : une seule ecoute pour tout le projet. Les vignettes
+     de la carte se mettent a jour d'elles-memes ; la page n'ecoute l'evenement
+     emis que pour ce qui lui est propre, un total ou un ordre de liste. */
   document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-mm]');
     if (!button) return;
     event.preventDefault();
     event.stopPropagation();
+    // Un bouton desactive perd le focus : pendant l'envoi, il reste actif et
+    // les appuis suivants sont ignores. De meme juste apres un ajout ou un
+    // retrait : le bouton vient de ceder la place a un autre, et le second
+    // temps d'un double-clic ajoutait un exemplaire de trop, ou defaisait le
+    // geste.
+    const article = button.closest('[data-tile]');
+    if (button.dataset.busy || (article && performance.now() < article._mmReady)) return;
 
-    const [scope, direction] = button.dataset.mm.split('-');
+    const [target, way] = button.dataset.mm.split('-');
     const name = button.dataset.card;
-    const delta = direction === 'inc' ? 1 : -1;
-    const value = button.parentElement.querySelector('.stepper__value');
-    button.disabled = true;
+    const delta = way === 'inc' ? 1 : -1;
+    const itemId = button.dataset.item ? Number(button.dataset.item) : null;
+    button.dataset.busy = '1';
 
     try {
-      if (scope === 'coll') {
-        const res = await MM.api.post('/api/v2/collection/adjust', {
+      // Le dernier exemplaire emporte sa ligne : edition, etat, note, rangement.
+      if (target === 'coll' && delta < 0 && (itemId || !fresh.has(name))
+          && el('.stepper__value', button.closest('.stepper')).textContent.trim() === '1'
+          && !await MM.confirm({
+            title: 'Retirer cette carte ?', confirmLabel: 'Retirer', danger: true,
+            text: `C’est votre dernier exemplaire de ${name}${itemId ? ' dans cette édition' : ''}. `
+              + 'Il sera supprimé de votre collection, avec son état, sa note et son rangement.',
+          })) return;
+      let result;
+      if (target === 'coll') {
+        result = await MM.api.post('/api/v2/collection/adjust', {
           card_name: name, delta,
           // La ligne visee, quand la vignette en designe une : une carte peut
           // exister en plusieurs editions dans la collection.
-          id: button.dataset.item ? Number(button.dataset.item) : undefined,
+          id: itemId || undefined,
+          line: touched.get(name),
         });
-        if (value) value.textContent = MM.fmt.int(res.quantity);
+        touched.set(name, result.line);
+        if (delta > 0 && result.owned === 1) fresh.add(name);
       } else {
         const deck = MM.deckContext;
         if (!deck) throw new Error('Aucun deck sélectionné.');
-        await MM.api.post(delta > 0 ? '/api/deck-card/add' : '/api/deck-card/remove',
+        result = await MM.api.post(delta > 0 ? '/api/deck-card/add' : '/api/deck-card/remove',
           { deck_id: deck.deck_id, commander: deck.commander, card_name: name });
-        if (value) value.textContent = MM.fmt.int(Math.max(0, Number(value.textContent) + delta));
       }
+      const count = target === 'coll' ? result.quantity : result.deck_quantity;
+      // Un reglage hors vignette — une ligne de liste — met a jour son nombre.
+      const stepper = button.closest('.stepper');
+      if (stepper && !button.closest('[data-tile]')) {
+        el('.stepper__value', stepper).textContent = MM.fmt.int(count);
+        const less = el('[data-mm$="-dec"]', stepper);
+        // Un bouton qui s'eteint sous le doigt perd le focus : son voisin le reprend.
+        if (!(count > 0) && less === document.activeElement) {
+          el('[data-mm$="-inc"]', stepper).focus({ preventScroll: true });
+        }
+        less.disabled = !(count > 0);
+      }
+      // 500 ms : la duree d'un double-clic sous Windows.
+      if (article && !stepper) article._mmReady = performance.now() + 500;
+      spreadFacts(name, result, target, itemId);
+      // `count` est celui de l'edition reglee ; la collection peut en avoir d'autres.
+      MM.announce(target === 'coll'
+        ? `${name} : ${MM.fmt.int(result.owned ?? count)} dans votre collection.`
+        : `${name} : ${MM.fmt.int(count)} dans ce deck.`);
       document.dispatchEvent(new CustomEvent('mm:card-change', {
-        detail: { card_name: name, scope, delta,
-                  id: button.dataset.item ? Number(button.dataset.item) : null },
+        detail: { card_name: name, scope: target, delta, id: itemId, count, result },
       }));
     } catch (error) {
       MM.toast.error(error.message);
     } finally {
-      button.disabled = false;
+      delete button.dataset.busy;
     }
   }, true);
 
-  /** Squelettes de chargement pour une grille de cartes. */
   /** Langues d'un exemplaire, avec les codes de Scryfall. */
   const LANGUAGES = {
     en: 'Anglais', fr: 'Français', de: 'Allemand', it: 'Italien',
@@ -1527,8 +2786,10 @@
   };
   // Les collections a theme proposent les memes langues que les exemplaires.
   MM.languages = Object.entries(LANGUAGES);
-  const FINISH_LABELS = { nonfoil: 'Non foil', foil: 'Foil', etched: 'Gravé' };
-  const CONDITIONS = ['NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
+  const FINISH_LABELS = { nonfoil: 'Normale', foil: 'Foil', etched: 'Gravée' };
+  // Les sigles sont ceux du marche ; seuls, ils ne parlent qu'aux vendeurs.
+  const CONDITIONS = { NM: 'NM — quasi neuve', EX: 'EX — excellente', GD: 'GD — bonne',
+                       LP: 'LP — peu jouée', PL: 'PL — jouée', PO: 'PO — abîmée' };
 
   /**
    * Fenetre de detail d'une carte : son texte, les exemplaires que l'on en
@@ -1565,6 +2826,7 @@
   };
 
   MM.cardDetail = async function (name, options = {}) {
+    fresh.delete(name);   // sa fiche permet d'en preciser l'edition et l'etat
     const dialog = MM.modal({
       title: name, wide: 'xl',
       body: '<p class="muted">Chargement…</p>',
@@ -1638,14 +2900,19 @@
       const shown = (line && line.image_normal ? line : null)
         || chosen || usualCheapest || usual[0] || cheapest || printings[0] || {};
 
+      // Exemplaires dans le deck affiche, quand la fiche s'ouvre depuis lui.
+      const deck = MM.deckContext;
+      const inDeck = deck && data.decks.find((d) => d.deck_id === deck.deck_id);
+      const here = inDeck ? inDeck.quantity || 1 : 0;
+
       const stats = [];
       if (card.power != null) stats.push(`${esc(card.power)}/${esc(card.toughness)}`);
       if (card.loyalty != null) stats.push(`Loyauté ${esc(card.loyalty)}`);
       if (card.defense != null) stats.push(`Défense ${esc(card.defense)}`);
 
       const tags = [];
-      if (card.legal_commander) tags.push('<span class="badge">Peut être commandant</span>');
-      if (card.game_changer) tags.push('<span class="badge badge--warn">Game changer</span>');
+      if (card.can_lead) tags.push('<span class="badge">Peut être commandant</span>');
+      if (card.game_changer) tags.push('<span class="badge badge--warn">Game Changer</span>');
       if (card.popularity_rank) {
         tags.push(`<span class="badge badge--info"
           title="Rang de popularité dans les decks publics, du plus joué au moins joué"
@@ -1679,15 +2946,18 @@
                     ? `${esc(entry.set_name || entry.set_code)}
                        <span class="dim">${esc(entry.set_code)}${entry.collector_number
                          ? ` #${esc(entry.collector_number)}` : ''}</span>`
-                    : '<span class="badge badge--warn">Édition à préciser</span>'}</p>
+                    : MM.availability.chip('edition')}</p>
                   <div class="cluster card-detail__fields">
-                    <select class="select" data-field="finish" aria-label="Finition">
+                    <select class="select" id="mmCopy${entry.id}-finish" data-field="finish"
+                      aria-label="Finition">
                       ${choices(finishes, entry.finish, FINISH_LABELS)}</select>
-                    <select class="select" data-field="language" aria-label="Langue">
+                    <select class="select" id="mmCopy${entry.id}-language" data-field="language"
+                      aria-label="Langue">
                       ${choices(languages, entry.language, LANGUAGES)}</select>
-                    <select class="select" data-field="condition" aria-label="État">
+                    <select class="select" id="mmCopy${entry.id}-condition" data-field="condition"
+                      aria-label="État">
                       <option value="" ${entry.condition ? '' : 'selected'}>État non précisé</option>
-                      ${choices(CONDITIONS, entry.condition, {})}</select>
+                      ${choices(Object.keys(CONDITIONS), entry.condition, CONDITIONS)}</select>
                   </div>
                 </div>
                 <div class="row__aside">
@@ -1718,8 +2988,8 @@
           <span class="grow"></span>
           <button class="btn btn--sm btn--ghost" type="button" data-pick-cancel>Annuler</button>
         </div>` : `
-        <p class="xs dim card-detail__hint">Un clic sur une édition la montre partout où cette
-          carte n’est pas un exemplaire de votre collection : decks, analyses, buylist.
+        <p class="xs dim card-detail__hint">L’édition choisie se montre partout où cette
+          carte n’est pas un exemplaire de votre collection : decks, analyses, achats.
           ${preferred ? `<button class="btn btn--sm btn--ghost" type="button" data-pref-reset
             >Revenir au choix automatique</button>` : ''}</p>`;
 
@@ -1747,20 +3017,31 @@
             ${tags.length ? `<div class="card-detail__tags">${tags.join('')}</div>` : ''}
 
             <div class="card-detail__mine">
-              <span>${data.owned
-                ? `<span class="strong">${MM.fmt.plural(data.owned, 'exemplaire')}</span> en collection`
-                : '<span class="dim">Absente de votre collection</span>'}</span>
-              ${data.decks.length ? `<span class="dim">·</span>
-                <span>Jouée dans ${data.decks.map((d) =>
-                  `<a href="/decks/${encodeURIComponent(d.deck_id)}">${esc(d.name)}</a>`)
-                  .join(', ')}</span>` : ''}
+              <p class="cluster-2">
+                ${here ? MM.availability.chip('deck') : ''}
+                ${MM.availability.html(data, { deckQty: here })}
+                ${data.unknown_printing ? MM.availability.chip('edition', {
+                  label: data.unknown_printing > 1
+                    ? `Édition à préciser sur ${MM.fmt.int(data.unknown_printing)} exemplaires`
+                    : 'Édition à préciser' }) : ''}</p>
+              <p>${esc(MM.availability.sentence(data))}</p>
+              ${data.decks.length ? `
+                <p>Jouée dans ${data.decks.map((d) =>
+                  `<a href="/decks/${encodeURIComponent(d.deck_id)}">${esc(d.name)}</a>${
+                    d.quantity > 1 ? ` (×${MM.fmt.int(d.quantity)})` : ''}`)
+                  .join(', ')}</p>` : ''}
             </div>
 
             <div class="card-detail__market">
               <a class="btn btn--sm" target="_blank" rel="noopener"
-                 href="${esc(MM.market.buy(card.name))}">Acheter</a>
+                 href="${esc(MM.market.buy(card.name))}"
+                >Acheter<span class="sr-only"> sur Cardmarket (nouvel onglet)</span></a>
               <a class="btn btn--sm" target="_blank" rel="noopener"
-                 href="${esc(MM.market.sell(card.name))}">Vendre</a>
+                 href="${esc(MM.market.sell(card.name))}"
+                >Vendre<span class="sr-only"> sur RELIC-TRADE (nouvel onglet)</span></a>
+              <a class="btn btn--sm"
+                 href="/cartes/commandant?card=${encodeURIComponent(card.name)}"
+                >Trouver un commandant</a>
             </div>
           </div>
         </div>
@@ -1779,27 +3060,27 @@
       function tile(p) {
         const count = owned.get(editionKey(p.set_code, p.collector_number)) || 0;
         const marks = [];
-        if (count) marks.push(`<span class="badge badge--ok">possédée ×${MM.fmt.int(count)}</span>`);
-        if (p.scryfall_id === preferred) marks.push('<span class="badge badge--info">affichée</span>');
+        if (count) marks.push(`<span class="badge badge--ok">Possédée ×${MM.fmt.int(count)}</span>`);
+        if (p.scryfall_id === preferred) marks.push('<span class="badge badge--info">Affichée</span>');
         else if (p === cheapest && !count) {
-          marks.push('<span class="badge badge--info" title="Prix de référence du projet">moins chère</span>');
+          marks.push('<span class="badge badge--info" title="Prix de référence du projet">La moins chère</span>');
         }
+        const edition = p.set_name || p.set_code || '—';
+        const gesture = line ? 'Choisir cette édition pour votre exemplaire'
+          : 'Montrer cette carte dans cette édition sur les autres écrans';
         return `
         <article class="mtg-card ${p === cheapest ? 'is-cheapest' : ''} ${count ? 'is-mine' : ''}"
-                 data-pick="${esc(p.scryfall_id)}"
-                 title="${line
-                   ? 'Enregistrer cette édition pour votre exemplaire'
-                   : 'Montrer cette carte dans cette édition sur les autres écrans'}">
-          <div class="mtg-card__frame">
+                 data-pick="${esc(p.scryfall_id)}" title="${gesture}">
+          <div class="mtg-card__frame" data-no-detail>
             ${MM.img.frame({
               card_name: card.name,
               image_normal: p.image_normal, image_small: p.image_small,
             })}
           </div>
           <div class="mtg-card__foot">
-            <span class="mtg-card__name" data-no-detail
-                  title="${esc(p.set_name || p.set_code || '')}"
-              >${esc(p.set_name || p.set_code || '—')}</span>
+            <button class="mtg-card__name" type="button" data-no-detail
+                    data-edition="${esc(p.scryfall_id)}" aria-label="${gesture} : ${esc(edition)}"
+              ><span class="clamp-2">${esc(edition)}</span></button>
             <span class="mtg-card__meta">
               <span>${esc(p.set_code || '')}${p.collector_number
                 ? ` #${esc(p.collector_number)}` : ''}</span>
@@ -1818,7 +3099,8 @@
               <button class="btn btn--sm btn--ghost" type="button"
                       data-add="${esc(p.scryfall_id)}"
                       title="Ajouter un exemplaire de cette édition à votre collection"
-                >Ajouter</button>
+                      aria-label="Ajouter à ma collection : ${esc(edition)}"
+                >${MM.icons.plus}<span>Ma collection</span></button>
             </span>
           </div>
         </article>`;
@@ -1866,21 +3148,31 @@
     }
 
     /** Redessine sans perdre la position de lecture : la liste des editions
-     *  defile a part, et la fenetre elle-meme peut defiler. */
-    function redraw() {
+     *  defile a part, et la fenetre elle-meme peut defiler.
+     *  @param {Element} from le controle actionne, qui reprend le focus */
+    function redraw(from) {
       const grid = el('.editions', dialog.body);
       const gridTop = grid ? grid.scrollTop : 0;
       const bodyTop = dialog.body.scrollTop;
-      render();
+      MM.keepFocus(render, from);
+      // Le controle a pu disparaitre avec son geste (« Annuler ») : la fenetre
+      // garde le focus, sans quoi Tab repartirait de son premier bouton.
+      if (dialog.root.isConnected && document.activeElement === document.body) {
+        el('.modal__box', dialog.root).focus({ preventScroll: true });
+      }
       const fresh = el('.editions', dialog.body);
       if (fresh) fresh.scrollTop = gridTop;
       dialog.body.scrollTop = bodyTop;
+      settle();
     }
 
     /** Relit la fiche apres un changement, et previent l'ecran en dessous. */
-    async function refresh() {
+    async function refresh(from) {
       await load();
-      redraw();
+      redraw(from);
+      // Sans quoi la vignette disait encore « Non possedee » d'une carte qu'on
+      // vient d'ajouter, et l'ajout semblait perdu.
+      spreadFacts(data.card.name, data);
       document.dispatchEvent(new CustomEvent('mm:card-change', {
         detail: { card_name: data.card.name, scope: 'printing', delta: 0, id: null },
       }));
@@ -1893,7 +3185,7 @@
       if (art) {
         byArt = art.checked;
         try { localStorage.setItem('mm.editions.flat', byArt ? '0' : '1'); } catch { /* stockage refuse */ }
-        redraw();
+        redraw(art);
         return;
       }
       const qty = event.target.closest('[data-pick-qty]');
@@ -1910,38 +3202,65 @@
           ? 'Exemplaire regroupé avec ceux qui avaient déjà cette description.'
           : 'Exemplaire mis à jour.');
         if (picking === lineId) picking = result.id;
-        await refresh();
+        await refresh(field);
       } catch (error) {
         MM.toast.error(error.message);
         field.disabled = false;
       }
     });
 
-    dialog.body.addEventListener('click', async (event) => {
+    // Chaque edition porte deux gestes : l'ajouter, ou la choisir. Le second temps
+    // d'un double appui sur le premier ajoutait un exemplaire de plus. Le delai part
+    // de l'appui, et non de la reponse : quatre ajouts voulus en comptent quatre.
+    let writing = false;
+    let ready = 0;
+    async function write(gesture) {
+      if (writing || performance.now() < ready) return;
+      writing = true;
+      ready = performance.now() + DOUBLE_MS;
+      try {
+        await gesture();
+      } catch (error) {
+        MM.toast.error(error.message);
+      } finally {
+        writing = false;
+      }
+    }
+
+    dialog.body.addEventListener('click', (event) => {
       const change = event.target.closest('[data-change]');
       if (change) {
         const id = Number(change.dataset.change);
         if (picking === id) picking = null; else startPicking(id);
-        redraw();
+        redraw(change);
         const guide = el('.card-detail__pick', dialog.body);
-        if (guide) guide.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (guide) {
+          guide.scrollIntoView({ block: 'nearest',
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
         return;
       }
 
-      if (event.target.closest('[data-pick-cancel]')) {
+      const cancel = event.target.closest('[data-pick-cancel]');
+      if (cancel) {
+        const line = picking;
         picking = null;
-        redraw();
+        redraw(cancel);
+        // Le bouton qui avait ouvert ce choix.
+        const opener = el(`[data-change="${line}"]`, dialog.body);
+        if (opener) opener.focus({ preventScroll: true });
         return;
       }
 
       if (event.target.closest('[data-pick-qty]')) return;
 
-      if (event.target.closest('[data-pref-reset]')) {
-        try {
+      const reset = event.target.closest('[data-pref-reset]');
+      if (reset) {
+        write(async () => {
           await MM.api.del(`/api/v2/cards/${encodeURIComponent(data.card.name)}/printing`);
           MM.toast.ok('L’édition affichée est de nouveau choisie automatiquement.');
-          await refresh();
-        } catch (error) { MM.toast.error(error.message); }
+          await refresh(reset);
+        });
         return;
       }
 
@@ -1949,8 +3268,7 @@
       if (add) {
         const printing = data.printings.find((p) => p.scryfall_id === add.dataset.add);
         if (!printing) return;
-        add.disabled = true;
-        try {
+        write(async () => {
           await MM.api.post('/api/v2/collection/items', {
             card_name: data.card.name, quantity: 1,
             set_code: printing.set_code, collector_number: printing.collector_number,
@@ -1958,18 +3276,15 @@
             finish: printing.finishes.includes('nonfoil') ? 'nonfoil' : printing.finishes[0],
           });
           MM.toast.ok(`Exemplaire ${printing.set_code} ajouté à votre collection.`);
-          await refresh();
-        } catch (error) {
-          MM.toast.error(error.message);
-          add.disabled = false;
-        }
+          await refresh(add);
+        });
         return;
       }
 
       const picked = event.target.closest('[data-pick]');
       if (!picked) return;
       const printing = picked.dataset.pick;
-      try {
+      write(async () => {
         if (picking) {
           await MM.api.post(`/api/v2/collection/items/${picking}/printing`,
             { scryfall_id: printing, quantity: pickQty });
@@ -1981,10 +3296,8 @@
             { scryfall_id: printing });
           MM.toast.ok('Édition affichée enregistrée.');
         }
-        await refresh();
-      } catch (error) {
-        MM.toast.error(error.message);
-      }
+        await refresh(el('[data-edition]', picked));
+      });
     });
   };
 
@@ -2012,6 +3325,7 @@
     MM.cardDetail(name, { itemId });
   }, true);
 
+  /** Squelettes de chargement pour une grille de cartes. */
   MM.cardSkeletons = function (count = 12) {
     return Array.from({ length: count }, () => `
       <div class="mtg-card">
@@ -2027,7 +3341,7 @@
    * La recherche part sur Entree, pas a chaque frappe : les resultats
    * s'affichent assez grands pour reconnaitre une carte a son illustration
    * avant de l'ajouter. La fenetre ne se ferme pas apres un ajout — on enchaine
-   * les cartes — et rend la main au champ, son texte selectionne.
+   * les cartes — et, a la souris ou au clavier, rend la main au champ.
    *
    * Le deck vise est celui de MM.deckContext ; l'ecran qui l'ouvre se met a
    * jour en ecoutant « mm:card-change ».
@@ -2040,6 +3354,7 @@
    *     contenu du deck peut arriver apres l'ouverture de la fenetre
    *   basics  {boolean} proposer d'emblee les terrains de base, qu'on ajoute
    *     et retire par dizaines sans avoir a les chercher
+   *   onClose {()=>void} une fois la fenetre refermee
    * @returns {object} la fenetre { root, body, close }
    */
   /** Les terrains de base, Wastes compris pour les decks incolores. */
@@ -2048,7 +3363,7 @@
   MM.addCardDialog = function ({ title = 'Ajouter une carte au deck',
                                  deckQty = () => 0,
                                  ready = () => Promise.resolve(),
-                                 basics = false } = {}) {
+                                 basics = false, onClose = null } = {}) {
     const dialog = MM.modal({
       title,
       wide: true,
@@ -2066,7 +3381,10 @@
                </div>
                <div id="mmAddResults"></div>
              </div>`,
-      onClose: () => document.removeEventListener('mm:card-change', onChange),
+      onClose() {
+        document.removeEventListener('mm:card-change', onChange);
+        if (onClose) onClose();
+      },
     });
 
     const input = el('#mmAddCard', dialog.root);
@@ -2078,16 +3396,21 @@
         .then(([resolved]) => {
           basicHost.innerHTML = BASIC_LANDS.map((name) => MM.cardTile(
             { ...(resolved[name] || {}), card_name: name },
-            { context: 'deck', deckQty: deckQty(name), market: false,
-              commander: false })).join('');
+            // Un terrain de base se trouve partout : ni l'acheter, ni le vendre,
+            // ni lui chercher un commandant n'a de sens.
+            { variant: 'deck', deckQty: deckQty(name),
+              without: ['buy', 'sell', 'commander'] })).join('');
         })
         .catch(() => { basicHost.innerHTML = ''; });
     }
 
+    let asked = 0;   // une reponse en retard ne remplace pas la bonne
     async function search() {
+      const mine = (asked += 1);
       const term = input.value.trim();
       if (term.length < 2) {
         host.innerHTML = '<p class="muted small">Saisissez au moins deux caractères.</p>';
+        MM.announce('Saisissez au moins deux caractères.');
         return;
       }
       host.innerHTML = `<div class="card-grid">${MM.cardSkeletons(8)}</div>`;
@@ -2096,7 +3419,10 @@
           MM.api.get(`/api/v2/cards/suggest?q=${encodeURIComponent(term)}&limit=20`),
           ready(),
         ]);
+        if (mine !== asked) return;
         const found = data.cards || [];
+        MM.announce(found.length ? MM.fmt.plural(found.length, 'carte trouvée', 'cartes trouvées')
+          : 'Aucune carte trouvée');
         if (!found.length) {
           host.innerHTML = MM.empty({
             icon: 'search', title: 'Aucune carte trouvée',
@@ -2104,22 +3430,27 @@
           return;
         }
         host.innerHTML = `<div class="card-grid">${found.map((card) => MM.cardTile(card, {
-          context: 'deck',
+          variant: 'deck',
           deckQty: deckQty(card.card_name || card.name || ''),
           note: card.printed_name && card.printed_name !== card.name
             ? esc(card.printed_name) : '',
         })).join('')}</div>`;
       } catch (err) {
+        if (mine !== asked) return;
         host.innerHTML = MM.empty({
           icon: 'warning', title: 'Recherche impossible', text: err.message });
+        MM.announce(`Recherche impossible. ${err.message}`);
       }
     }
 
     // Apres un ajout, le champ reprend la main, son texte selectionne : le nom
-    // suivant se tape sans avoir a effacer le precedent.
-    function onChange(event) {
-      if (event.detail.scope !== 'deck') return;
-      input.focus();
+    // suivant se tape sans avoir a effacer le precedent. Sans faire defiler : le
+    // « + » suivant tombait sur une autre carte. Un terrain de base s'ajoute
+    // plusieurs fois de suite, et au doigt le clavier recouvrirait la liste.
+    function onChange({ detail }) {
+      if (detail.scope !== 'deck' || BASIC_LANDS.includes(detail.card_name)
+          || matchMedia('(pointer: coarse)').matches) return;
+      input.focus({ preventScroll: true });
       input.select();
     }
     document.addEventListener('mm:card-change', onChange);
@@ -2134,18 +3465,13 @@
     return dialog;
   };
 
-  /**
-   * Resout un lot de noms de cartes (illustration, rarete, prix, possession).
-   * Les endpoints d'analyse ne renvoient que des noms.
-   *
-   * @param {string[]} names
-   * @returns {Promise<Object<string, object>>} indexe par le nom demande
-   */
   /* ══ Mana d'un deck ════════════════════════════════════════════════════ */
 
   /** Barres de la courbe : les couts 0 a 6, puis 7 et plus. La reference
    *  servie par l'API suit le meme decoupage. */
   const BUCKETS = 8;
+
+  const BASICS = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G' };
 
   /** Une reference par commandant et par page : elle ne bouge pas d'un
    *  affichage a l'autre, et plusieurs courbes peuvent la partager. */
@@ -2166,12 +3492,14 @@
       }).join('')}</span>`;
     },
 
-    /** Symboles colores exiges par les couts. Un symbole hybride compte pour
-     *  chacune de ses couleurs, faute de savoir laquelle sera payee. */
-    symbols(list) {
+    /** Symboles colores exiges par les couts, face avant seule et sans le
+     *  commandant : le compte d'« Ameliorer » (roles_deck.py). Un symbole hybride
+     *  compte pour chacune de ses couleurs, faute de savoir laquelle sera payee. */
+    symbols(list, commander = null) {
       const counts = { W: 0, U: 0, B: 0, R: 0, G: 0 };
       list.forEach((card) => {
-        const matches = (card.mana_cost || '').match(/\{[^}]+\}/g) || [];
+        if (commander && MM.isCommander(commander, card.card_name)) return;
+        const matches = (card.mana_cost || '').split('//')[0].match(/\{[^}]+\}/g) || [];
         matches.forEach((symbol) => {
           MM.mana.COLORS.forEach((color) => {
             if (symbol.includes(color)) counts[color] += card.quantity || 1;
@@ -2182,20 +3510,32 @@
     },
 
     /** Sources de mana : toute carte dont le texte ajoute du mana d'une
-     *  couleur — terrains comme artefacts. « any » compte a part. */
-    sources(list) {
+     *  couleur — terrains comme artefacts. « any » compte a part. Un terrain de
+     *  recherche vaut pour ce qu'il rapporte. Meme regle qu'« Ameliorer »
+     *  (roles_deck.sources), commandant a part. */
+    sources(list, commander = null) {
       const counts = { W: 0, U: 0, B: 0, R: 0, G: 0, any: 0 };
       list.forEach((card) => {
+        if (commander && MM.isCommander(commander, card.card_name)) return;
+        const text = card.oracle_text || '';
         const found = new Set();
         // « Add » jusqu'a la fin de la phrase : evite de compter un symbole
         // mentionne ailleurs dans le texte de la carte.
-        ((card.oracle_text || '').match(/[Aa]dd[^.]*/g) || []).forEach((segment) => {
-          if (/any color/i.test(segment)) found.add('any');
+        (text.match(/[Aa]dd[^.]*/g) || []).forEach((segment) => {
+          if (/any (one )?color|any type|chosen color/i.test(segment)) found.add('any');
           MM.mana.COLORS.forEach((color) => {
             if (segment.includes(`{${color}}`)) found.add(color);
           });
         });
-        found.forEach((key) => { counts[key] += card.quantity || 1; });
+        if (!found.size && /search your library/i.test(text) && MM.mana.lands([card]).front) {
+          Object.entries(BASICS).forEach(([land, color]) => {
+            if (new RegExp(`\\b${land}\\b`, 'i').test(text)) found.add(color);
+          });
+          if (!found.size) found.add('any');
+        }
+        // « Ajoute {R} ou un mana de la couleur choisie » : une seule source.
+        (found.has('any') ? ['any'] : [...found])
+          .forEach((key) => { counts[key] += card.quantity || 1; });
       });
       return counts;
     },
@@ -2280,17 +3620,26 @@
           + (refShare === null ? '' : `, contre ${Math.round(refShare)} % pour ce commandant`);
         return `
         <span class="curve__bar" data-bucket="${index}" title="${esc(title)}">
-          <span class="curve__pct">${count ? `${Math.round(share)} %` : ''}</span>
-          <span class="curve__track">
+          <span class="curve__pct" aria-hidden="true">${count ? `${Math.round(share)} %` : ''}</span>
+          <span class="curve__track" aria-hidden="true">
             <span class="curve__fill" style="height:${(share / scale) * 100}%"></span>
             ${refShare === null ? '' : `<span class="curve__ref"
               style="bottom:${(refShare / scale) * 100}%"></span>`}
           </span>
-          <span class="curve__label">${label}</span>
+          <span class="curve__label" aria-hidden="true">${label}</span>
         </span>`;
       }).join('');
 
+      // Les barres ne disent rien a qui ne les voit pas : la courbe entiere se
+      // lit d'une traite, dans l'ordre des couts. A cote et non en role="img" :
+      // un ecran qui fait des barres des boutons les rendrait muettes.
+      const reading = shares.map((share, index) =>
+        `coût ${index}${index === BUCKETS - 1 ? ' et plus' : ''} : `
+        + `${MM.fmt.plural(buckets[index], 'carte')}, ${Math.round(share)} %`
+        + (refShares ? ` contre ${Math.round(refShares[index])} % en moyenne` : '')).join(' ; ');
+
       return `<div class="curve-block">
+        <p class="sr-only">Courbe de mana. ${esc(reading)}.</p>
         <div class="curve" style="--curve-h:${height}px">${bars}</div>
         ${average && total ? MM.mana.averageLine(list, commander, reference) : ''}
       </div>`;
@@ -2318,8 +3667,8 @@
         <b class="curve-avg__value">${MM.fmt.dec(average)}</b>
         ${ref ? `<span class="curve-avg__ref">
           <i class="curve-avg__key" aria-hidden="true"></i>
-          vs <b>${MM.fmt.dec(ref.avg_mana_value)}</b>
-          <span class="dim">des decks ${esc(ref.commander)}</span></span>, ${gap}` : ''}
+          contre <b>${MM.fmt.dec(ref.avg_mana_value)}</b>
+          <span class="dim">pour les decks ${esc(ref.commander)},</span></span> ${gap}` : ''}
       </div>`;
     },
 
@@ -2355,8 +3704,9 @@
           <span class="mana-row__label">${esc(label)}</span>
           ${shown.map((color) => `
             <span class="mana-count mana-count--${color}"
-                  title="${counts[color]} sur ${total} — ${esc(label.toLowerCase())} ${color}">
-              <span class="mana-count__n"><span class="pip pip--${color}"></span>${counts[color]}</span>
+                  title="${counts[color]} sur ${total} — ${esc(label.toLowerCase())}, ${MM.fmt.color(color)}">
+              <span class="mana-count__n"><span class="pip pip--${color}" role="img"
+                aria-label="${MM.fmt.color(color)}"></span>${counts[color]}</span>
               <span class="dim">${Math.round((counts[color] / total) * 100)} %</span></span>`).join('')}
           ${extra || ''}
         </div>`;
@@ -2381,22 +3731,9 @@
           <span class="mana-count"><span class="strong">${MM.fmt.dec(average)}</span></span>
           ${ref ? `<span class="xs dim">
             <i class="curve-avg__key" aria-hidden="true"></i>
-            vs ${MM.fmt.dec(ref.avg_mana_value)} pour ce commandant,
+            contre ${MM.fmt.dec(ref.avg_mana_value)} pour ce commandant,
             ${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta)))}</span>` : ''}
         </div>`;
-    },
-
-    /** La comparaison du nombre de terrains a celui des decks du meme
-     *  commandant, au gabarit de celle du cout moyen. Seule l'analyse poussee
-     *  connait cette moyenne (`reference.lands`) : ailleurs, rien ne s'ajoute. */
-    landsRef(front, reference = null) {
-      if (!reference || reference.lands == null) return '';
-      const delta = front - reference.lands;
-      return `<span class="xs dim"
-        title="Moyenne estimée : sur les 100 cartes d’un deck, ce qui n’est pas un sort est un terrain">
-        <i class="curve-avg__key" aria-hidden="true"></i>
-        vs ${MM.fmt.dec(reference.lands, 1)} pour ce commandant,
-        ${MM.mana.gap(delta, MM.fmt.dec(Math.abs(delta), 1))}</span>`;
     },
 
     /** L'ecart a la moyenne dit en toutes lettres : un « (+2,3) » se lisait
@@ -2410,11 +3747,11 @@
      *  `average: true` y ajoute le cout moyen, quand la courbe ne le porte
      *  plus elle-meme. */
     rows(list, { commander = null, reference = null, average = false } = {}) {
-      const src = MM.mana.sources(list);
+      const src = MM.mana.sources(list, commander);
       const land = MM.mana.lands(list);
       return `
         <div class="mana-rows">
-          ${MM.mana.row('Symboles', MM.mana.symbols(list))}
+          ${MM.mana.row('Symboles', MM.mana.symbols(list, commander))}
           ${MM.mana.row('Sources', src, src.any
             ? `<span class="xs dim mana-row__extra">+ ${src.any} toutes couleurs</span>`
             : '')}
@@ -2424,7 +3761,6 @@
             ${land.back ? `<span class="xs dim"
               title="Cartes dont seule la face arrière est un terrain"
               >+ ${land.back} au verso</span>` : ''}
-            ${MM.mana.landsRef(land.front, reference)}
           </div>
           ${average ? MM.mana.avgRow(list, commander, reference) : ''}
         </div>`;
@@ -2435,18 +3771,28 @@
     block(list, height = 40, options = {}) {
       return `<div class="mana-block">
         ${MM.mana.curve(list, height, options)}
-        ${MM.mana.rows(list)}
+        ${MM.mana.rows(list, { commander: options.commander })}
       </div>`;
     },
   };
 
-  MM.resolveCards = async function (names) {
+  /**
+   * Resout un lot de noms de cartes : illustration, rarete, prix, disponibilite.
+   * Les endpoints d'analyse ne renvoient que des noms.
+   *
+   * @param {string[]} names
+   * @param {object} options { deckId } le deck consulte : chaque carte dit alors
+   *   combien il en cite, dans `deck_quantity`
+   * @returns {Promise<Object<string, object>>} indexe par le nom demande
+   */
+  MM.resolveCards = async function (names, { deckId } = {}) {
     const unique = [...new Set(names.filter(Boolean))];
     if (!unique.length) return {};
     const chunks = [];
     for (let i = 0; i < unique.length; i += 400) chunks.push(unique.slice(i, i + 400));
     const results = await Promise.all(
-      chunks.map((chunk) => MM.api.post('/api/v2/cards/resolve', { names: chunk })));
+      chunks.map((chunk) => MM.api.post('/api/v2/cards/resolve',
+        { names: chunk, deck_id: deckId })));
     return Object.assign({}, ...results.map((result) => result.cards || {}));
   };
 
@@ -2483,8 +3829,8 @@
       host.innerHTML = MM.empty({
         icon: 'decks',
         title: 'Aucun deck à analyser',
-        text: 'Importez une decklist pour utiliser cet outil.',
-        action: { href: '/collection/import', label: 'Importer un deck' },
+        text: 'Importez une liste ou créez un deck pour utiliser cet outil.',
+        action: { href: '/collection/import?type=deck', label: 'Importer un deck' },
       });
       return [];
     }
@@ -2562,14 +3908,24 @@
    * statistiques indexent les decks : miroir de manamind/commanders.py.
    *
    * « // » ne separe pas deux commandants mais les deux faces d'une meme
-   * carte, qui n'en fait qu'un.
+   * carte, qui n'en fait qu'un. « Minsc & Boo, Timeless Heroes » n'est qu'une
+   * carte aussi, et « Bebop, Skull & Crossbones » a une partenaire : le serveur,
+   * qui a le catalogue, donne le commandant principal tout entier, et ce qui
+   * reste est le second.
    *
-   * @param {string} raw  le champ commander du deck
+   * @param {string|object} source  le champ commander du deck, ou le deck : lui
+   *   seul permet de reconnaitre un nom qui porte un « & »
    * @returns {string[]}
    */
-  MM.commanders = function (raw) {
-    return String(raw || '').split(/\s*[&+]\s*/)
-      .map((name) => name.trim())
+  MM.commanders = function (source) {
+    const { commander, lead_commander: lead } = source && typeof source === 'object'
+      ? source : { commander: source };
+    const raw = String(commander || '').trim();
+    let names = raw.split(/\s*[&+]\s*/);
+    if (lead && raw === lead) names = [raw];
+    else if (lead && raw.startsWith(`${lead} & `)) names = [lead, raw.slice(lead.length + 3)];
+    else if (lead && raw.endsWith(` & ${lead}`)) names = [raw.slice(0, -lead.length - 3), lead];
+    return names.map((name) => name.trim())
       .filter((name) => name && name.toLowerCase() !== 'unknown');
   };
 
@@ -2579,18 +3935,13 @@
    *  deckbuilder d'origine : les deux ecritures designent la meme carte, et
    *  n'en reconnaitre qu'une la laissait passer pour une carte ordinaire du
    *  deck — comptee dans la courbe, envoyee a l'analyse, proposee au retrait.
+   *  Un nom qui porte un « & » est commandant si le deck en a les deux moities :
+   *  miroir de is_commander, dans manamind/commanders.py.
    */
   MM.isCommander = function (raw, cardName) {
-    const front = (name) => name.split(' // ')[0].trim();
-    const target = String(cardName || '').trim().toLowerCase();
-    if (!target) return false;
-    const keys = new Set();
-    MM.commanders(raw).forEach((name) => {
-      const key = name.toLowerCase();
-      keys.add(key);
-      keys.add(front(key));
-    });
-    return keys.has(target) || keys.has(front(target));
+    const keys = new Set(MM.commanders(raw).map(cardKey));
+    const parts = MM.commanders(cardName);
+    return parts.length > 0 && parts.every((part) => keys.has(cardKey(part)));
   };
 
   /**
@@ -2605,7 +3956,7 @@
    * serveur renvoie (choisi, sinon le premier qui n'est pas un Background).
    */
   MM.leadFirst = function (deck) {
-    const names = MM.commanders(deck && deck.commander);
+    const names = MM.commanders(deck);
     const lead = deck && deck.lead_commander;
     if (names.length < 2 || !lead) return (deck && deck.commander) || '';
     return [lead, ...names.filter((name) => name !== lead)].join(' & ');
@@ -2635,14 +3986,21 @@
     return MM.empty({
       icon: 'crown',
       title: 'Ce deck n’a pas de commandant',
-      text: `L'import n'a pas su identifier le commandant de « ${esc(deck.name)} ». `
-        + 'Désignez-le depuis la fiche du deck : la couronne, à côté du nom de chaque '
-        + 'carte légendaire, en fait le commandant.',
+      text: `L’import n’a pas su identifier le commandant de ${
+        deck.name ? `« ${deck.name} »` : 'ce deck'}. `
+        + 'Désignez-le depuis la fiche du deck : dans le menu « … » d’une carte '
+        + 'légendaire, choisissez « En faire le commandant ».',
       action: { href: `/decks/${encodeURIComponent(deck.deck_id)}`,
                 label: 'Ouvrir la fiche du deck' },
     });
   };
 
+  /**
+   * Etat vide, ou echec de chargement.
+   * @param {object} options
+   *   action {object} { label, href } pour un lien, { label, act } pour un
+   *     bouton que la page ecoute par data-act
+   */
   MM.empty = function ({ icon = 'box', title, text, action }) {
     return `
       <div class="empty">
@@ -2651,9 +4009,32 @@
           <p class="empty__title">${esc(title)}</p>
           <p class="empty__text">${esc(text || '')}</p>
         </div>
-        ${action ? `<a class="btn btn--primary" href="${esc(action.href)}">
-                      ${esc(action.label)}</a>` : ''}
+        ${action ? (action.href
+          ? `<a class="btn btn--primary" href="${esc(action.href)}">${esc(action.label)}</a>`
+          : `<button class="btn btn--primary" type="button" data-act="${esc(action.act)}"
+               >${esc(action.label)}</button>`) : ''}
       </div>`;
+  };
+
+  /**
+   * Barre de progression.
+   * @param {number} percent de 0 a 100
+   * @param {string} label ce qu'elle mesure ; vide si le chiffre est deja ecrit
+   *   a cote, auquel cas la barre n'est qu'un dessin
+   */
+  MM.progress = function (percent, label = '') {
+    const value = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+    return `<div class="progress" ${label
+      ? `role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"
+         aria-label="${esc(label)}"` : 'aria-hidden="true"'}><div class="progress__bar"
+      style="width:${value}%"></div></div>`;
+  };
+
+  /** Un chargement qui echoue le dit a la place de la liste, avec de quoi
+   *  recommencer : une notification passe, et laissait des cadres vides. */
+  MM.failure = function (message, act = 'retry') {
+    return MM.empty({ icon: 'warning', title: 'Chargement impossible', text: message,
+                      action: { label: 'Réessayer', act } });
   };
 
   /**
@@ -2672,7 +4053,7 @@
    *   note        la limite a connaitre, en bas de la colonne de droite
    */
   MM.toolIntro = function ({ icon = 'sparkle', title, text = '', steps = [],
-                             checks = [], checksTitle = "Ce que l'outil regarde",
+                             checks = [], checksTitle = 'Ce que l’outil regarde',
                              note = '' } = {}) {
     const walk = steps.map((step, index) => `
       <div class="walk__step">
@@ -2713,34 +4094,50 @@
       </div>`;
   };
 
+  /** « 100 cartes · 90 % en collection » ; le pourcentage se tait tant que la
+   *  collection est vide, faute de savoir. */
+  MM.deckMeta = function (deck) {
+    const cards = MM.fmt.plural(deck.card_count || 0, 'carte');
+    return deck.collection_known === false ? cards
+      : `${cards} · ${Math.round((deck.owned_ratio || 0) * 100)} % en collection`;
+  };
+
   /**
    * Bande de decks cliquables. Elle double le menu deroulant : l'illustration
    * du commandant vaut mieux qu'un nom dans une liste pour reconnaitre un deck.
+   *
+   * @param {object[]} decks  decks de l'API
+   * @param {object} options
+   *   limit  {number} decks montres
+   *   title, text     titre et phrase de la section
+   *   href   {(deck) => string} chaque deck est un lien ; sans elle, un bouton
+   *     que la page ecoute (MM.bindDeckStrip)
+   *   meta   {(deck) => string} mention sous le nom, en texte
    */
   MM.deckStrip = function (decks, { limit = 8, title = 'Démarrer sur un de vos decks',
-                                    text = '' } = {}) {
+                                    text = '', href = null, meta = MM.deckMeta } = {}) {
     const shown = decks.slice(0, limit);
     if (!shown.length) return '';
 
     const chips = shown.map((deck) => {
       const art = deck.scryfall_id ? MM.scryfallArt(deck.scryfall_id) : null;
-      const percent = Math.round((deck.owned_ratio || 0) * 100);
+      const [open, close] = href
+        ? [`a class="deck-chip" href="${esc(href(deck))}"`, 'a']
+        : [`button class="deck-chip" type="button" data-deck="${esc(deck.deck_id)}"`, 'button'];
       return `
-        <button class="deck-chip" type="button" data-deck="${esc(deck.deck_id)}">
+        <${open}>
           ${art ? `<span class="deck-chip__art"
                          style="background-image:url('${esc(art)}')"></span>` : ''}
           <span class="deck-chip__name truncate">${esc(deck.name)}</span>
-          <span class="deck-chip__meta truncate">
-            ${MM.fmt.int(deck.card_count || 0)} cartes · ${percent} % en collection
-          </span>
-        </button>`;
+          <span class="deck-chip__meta truncate">${esc(meta(deck))}</span>
+        </${close}>`;
     }).join('');
 
     return `
       <section class="section">
         <div class="section-head">
           <div class="section-head__title">
-            <h3 class="h3">${esc(title)}</h3>
+            <h2 class="h3">${esc(title)}</h2>
             ${decks.length > shown.length
               ? `<span class="muted small">${MM.fmt.int(decks.length)} au total</span>`
               : ''}

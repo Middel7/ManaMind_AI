@@ -13,6 +13,9 @@ parvient à un shell.
 """
 from __future__ import annotations
 
+from importlib.util import find_spec
+
+import pytest
 from fastapi.testclient import TestClient
 
 from manamind.routers.admin_catalogue import _actions
@@ -34,12 +37,16 @@ def test_arreter_exige_un_administrateur(client: TestClient):
 
 
 def test_les_actions_sont_declarees():
-    assert set(_actions()) == {"pull", "tokens", "import", "precons"}
+    assert set(_actions()) == {"pull", "tokens", "import", "precons", "combos"}
 
 
-def test_la_mise_a_jour_des_precons_est_disponible_partout():
-    """Elle ne dépend que de MTGJSON : serveur compris, elle doit pouvoir partir."""
-    assert _actions()["precons"]["available"] is True
+@pytest.mark.parametrize("cle", ["precons", "combos"])
+def test_une_mise_a_jour_depuis_une_source_publique_est_disponible_partout(cle):
+    """Elle ne dépend que d'un fichier public : serveur compris, elle doit pouvoir partir."""
+    action = _actions()[cle]
+    assert action["available"] is True
+    # Le module nommé doit exister : la commande n'échouerait qu'une fois lancée.
+    assert find_spec(action["command"][-1])
 
 
 def test_une_action_indisponible_dit_pourquoi():

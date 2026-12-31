@@ -8,36 +8,24 @@ from ..models import (
     CanonicalDeckImport,
     CanonicalEntry,
     ImportSource,
-    ImportStatistics,
     Zone,
 )
-from .base import MAX_ENTRIES, MAX_LINES, BaseParser
+from .base import BaseParser, DeckBuilder, clean_line
 
 _RE_SECTION = re.compile(r"^\[([^\]]+)\]$")
+# « 1 Sol Ring+|CMM|2 » : la seconde illustration de Sol Ring dans CMM, en foil.
+# Lu comme un numéro de collection, ce rang désignait une autre carte à chaque ligne.
 _RE_CARD = re.compile(
     r"""
-    ^\s*
-    (?P<qty>\d{1,4})\s+
-    (?P<name>[^|]+?)
+    ^(?P<qty>\d{1,4})\s+
+    (?P<name>[^|]+?)(?P<foil>\+)?
     (?:\|(?P<set>[A-Za-z0-9]+))?
-    (?:\|(?P<num>[A-Za-z0-9★\-]+))?
-    \s*$
+    (?:\|\d{1,2}(?=\||$))?                 # rang de l'illustration
+    (?:\|\[?(?P<num>[^\s|\[\]#]+)\]?)?     # numéro de collection
+    (?:\|.*)?$
     """,
     re.VERBOSE,
 )
-
-_SECTION_ZONES: dict[str, Zone] = {
-    "commander": Zone.COMMANDER,
-    "main": Zone.MAINBOARD,
-    "mainboard": Zone.MAINBOARD,
-    "sideboard": Zone.SIDEBOARD,
-    "side": Zone.SIDEBOARD,
-    "maybeboard": Zone.MAYBEBOARD,
-    "maybe": Zone.MAYBEBOARD,
-    "companion": Zone.COMPANION,
-    "token": Zone.TOKEN,
-    "tokens": Zone.TOKEN,
-}
 
 
 class ForgeParser(BaseParser):
@@ -59,36 +47,28 @@ class ForgeParser(BaseParser):
     def parse(self, raw: str | bytes) -> CanonicalDeckImport:
         if isinstance(raw, bytes):
             raw = self.decode_bytes(raw)
-        raw = raw.replace("\r\n", "\n").replace("\r", "\n")
 
         result = CanonicalDeckImport(
             source=ImportSource.FORGE,
             source_format="Forge .dck",
         )
-        lines = raw.splitlines()
-        if len(lines) > MAX_LINES:
-            result.errors.append(f"Too many lines: {len(lines)}")
-            lines = lines[:MAX_LINES]
-
-        stats = ImportStatistics(lines_received=len(lines))
-        detected_zones: set[str] = set()
+        lines = self.split_lines(raw, result.statistics)
+        builder = DeckBuilder(result)
         current_zone: Zone | None = None
 
         for lineno, line in enumerate(lines, 1):
-            stripped = line.strip()
+            stripped = clean_line(line).strip()
             if not stripped or stripped.startswith("#") or stripped.startswith("//"):
                 continue
 
             # Métadonnées ?
             sec = _RE_SECTION.match(stripped)
             if sec:
-                sec_name = sec.group(1).lower()
-                if sec_name == "metadata":
-                    current_zone = None
-                else:
-                    current_zone = _SECTION_ZONES.get(sec_name, Zone.OTHER)
-                    if current_zone != Zone.OTHER:
-                        detected_zones.add(current_zone.value)
+                name = sec.group(1)
+                current_zone = (None if name.lower() == "metadata"
+                                else self.detect_zone_header(name) or Zone.OTHER)
+                if current_zone not in (None, Zone.OTHER):
+                    builder.zones.add(current_zone.value)
                 continue
 
             # Métadonnée Name= ?
@@ -104,32 +84,20 @@ class ForgeParser(BaseParser):
 
             m = _RE_CARD.match(stripped)
             if not m:
-                result.warnings.append(f"Line {lineno} not recognized: {stripped!r}")
-                stats.ignored_entries += 1
+                builder.skip_line(lineno, stripped)
                 continue
 
-            if len(result.entries) >= MAX_ENTRIES:
-                result.errors.append("Too many entries, truncating")
-                break
-
-            detected_zones.add(current_zone.value)
-            entry = CanonicalEntry(
+            name = m.group("name").strip()
+            builder.add(CanonicalEntry(
                 line_number=lineno,
                 raw_line=line.rstrip(),
                 quantity=int(m.group("qty")),
-                raw_name=m.group("name").strip(),
-                canonical_name=m.group("name").strip(),
+                raw_name=name,
+                canonical_name=name,
                 set_code=(m.group("set") or "").upper() or None,
                 collector_number=m.group("num") or None,
+                finish="foil" if m.group("foil") else None,
                 zone=current_zone,
-            )
-            result.entries.append(entry)
-            stats.cards_detected += 1
-            stats.copies_detected += entry.quantity
+            ))
 
-        if Zone.COMMANDER.value in detected_zones:
-            result.format = result.format or "commander"
-
-        result.detected_zones = sorted(detected_zones)
-        result.statistics = stats
-        return result
+        return builder.close()

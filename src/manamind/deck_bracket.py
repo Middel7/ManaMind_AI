@@ -14,17 +14,26 @@ Critères tenus :
   1 à 3 cartes → 4, au-delà → 5 ;
 - destruction massive de terrains : interdite jusqu'au 4, une carte → 5 ;
 - tours supplémentaires : la règle parle d'intention d'en prendre plusieurs ;
-  comme Wizards, on la lit « une carte au plus » jusqu'au 3, deux cartes → 4.
+  comme Wizards, on la lit « une carte au plus » jusqu'au 3, deux cartes → 4 ;
+- combos à deux cartes qui mènent à une boucle, un verrou ou une victoire :
+  interdits jusqu'au 3 → 4, ou 5 si le combo détruit les terrains en masse.
+  `manamind.combos` dit lesquels comptent, et lesquels restent une possibilité.
 
-Les combos à deux cartes, interdites jusqu'au 3, ne sont pas évaluées : aucune
-base de combos n'est disponible. Le choix manuel couvre ce cas.
+La règle vise les combos que le joueur a voulus, ce qu'une liste ne dit pas :
+le choix manuel reste là pour en décider.
+
+Les decks récupérés en masse (`bracket_from_names`) se calculent sans les
+combos : leur bracket n'est montré sur aucun écran.
 """
 
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 
 from sqlalchemy import text
+
+from manamind.combos import DECK_NAMES_SQL, deck_combos
 
 BRACKETS = (1, 2, 3, 4, 5)
 
@@ -83,8 +92,8 @@ FLAG_KEYS = ("game_changers", "fast_mana", "mass_land_denial", "extra_turns")
 
 
 def computed_bracket(game_changers: int, fast_mana: int, mass_land_denial: int,
-                     extra_turns: int) -> int:
-    """Plancher de bracket d'après les comptes de cartes sensibles.
+                     extra_turns: int, two_card_combos: int = 0) -> int:
+    """Plancher de bracket d'après les comptes de cartes sensibles et de combos.
 
     Le mana rapide permanent fait partie des Game Changers : une carte de
     cette catégorie compte dans les deux.
@@ -93,7 +102,7 @@ def computed_bracket(game_changers: int, fast_mana: int, mass_land_denial: int,
             or fast_mana > MAX_FAST_MANA_B4):
         return 5
     if (game_changers > MAX_GAME_CHANGERS_B3 or fast_mana
-            or extra_turns > MAX_EXTRA_TURNS_B3):
+            or extra_turns > MAX_EXTRA_TURNS_B3 or two_card_combos):
         return 4
     if game_changers:
         return 3
@@ -115,33 +124,45 @@ def deck_flags(session, user_id: int, deck_id: str | None = None) -> dict[str, d
     # Les noms du deck sont normalisés une seule fois dans le CTE : la jointure
     # sur la colonne normalized_name reste alors un hash join.
     rows = session.execute(text(f"""
-        WITH names AS (
-            SELECT DISTINCT dc.deck_id, dc.card_name,
-                   mm_normalize_name(dc.card_name) AS norm
-            FROM user_deck_cards dc
-            WHERE dc.user_id = :uid
-              {"AND dc.deck_id = :did" if deck_id is not None else ""}
+        WITH names AS ({DECK_NAMES_SQL}),
+        matched AS (
+            SELECT n.deck_id, n.card_name, c.game_changer, c.oracle_text
+            FROM names n
+            JOIN scryfall_cards c ON c.normalized_name = n.nn
+            UNION ALL
+            -- « Tergrid, God of Fright » seule est la carte à deux faces. Le
+            -- repli s'en tient aux Game Changers, qu'un index désigne : aucune
+            -- carte à deux faces ne donne de tour supplémentaire.
+            SELECT n.deck_id, n.card_name, c.game_changer, c.oracle_text
+            FROM names n
+            JOIN scryfall_cards c ON split_part(c.normalized_name, ' // ', 1) = n.nn
+            WHERE c.game_changer AND c.normalized_name LIKE '% // %'
         )
-        SELECT n.deck_id, n.card_name,
-               bool_or(COALESCE(c.game_changer, false)) AS game_changer,
-               bool_or(COALESCE(c.oracle_text, '') ~* :extra) AS extra_turn,
-               lower(split_part(n.card_name, ' // ', 1)) = ANY(:mld) AS land_denial
-        FROM names n
-        JOIN scryfall_cards c ON c.normalized_name = n.norm
-        GROUP BY n.deck_id, n.card_name
-        HAVING bool_or(COALESCE(c.game_changer, false))
-            OR bool_or(COALESCE(c.oracle_text, '') ~* :extra)
-            OR lower(split_part(n.card_name, ' // ', 1)) = ANY(:mld)
-        ORDER BY n.card_name
+        SELECT deck_id, card_name,
+               bool_or(COALESCE(game_changer, false)) AS game_changer,
+               bool_or(COALESCE(oracle_text, '') ~* :extra) AS extra_turn,
+               lower(split_part(card_name, ' // ', 1)) = ANY(:mld) AS land_denial
+        FROM matched
+        GROUP BY deck_id, card_name
+        HAVING bool_or(COALESCE(game_changer, false))
+            OR bool_or(COALESCE(oracle_text, '') ~* :extra)
+            OR lower(split_part(card_name, ' // ', 1)) = ANY(:mld)
+        ORDER BY card_name
     """), {"uid": user_id, "did": deck_id, "extra": _EXTRA_TURN_RE,
            "mld": sorted(MASS_LAND_DENIAL)}).fetchall()
 
     flags: dict[str, dict] = {}
+    seen: set[tuple[str, str]] = set()
     for row in rows:
         front = _front(row.card_name)
         extra = row.extra_turn and front not in EXTRA_TURN_EXCLUDED
         if not (row.game_changer or row.land_denial or extra):
             continue
+        # Le commandant s'écrit parfois autrement que dans la liste : une face
+        # ici, deux là. C'est la même carte, elle ne compte qu'une fois.
+        if (row.deck_id, front) in seen:
+            continue
+        seen.add((row.deck_id, front))
         entry = flags.setdefault(row.deck_id, {key: [] for key in FLAG_KEYS})
         if row.game_changer:
             entry["game_changers"].append(row.card_name)
@@ -163,10 +184,22 @@ def manual_brackets(session, user_id: int) -> dict[str, int]:
 
 
 def bracket_summary(flags: dict | None, manual: int | None, *,
-                    detail: bool = False) -> dict:
-    """Bracket retenu pour un deck : le choix du joueur, sinon le calcul."""
+                    combos: dict | None = None, detail: bool = False) -> dict:
+    """Bracket retenu pour un deck : le choix du joueur, sinon le calcul.
+
+    `combos` est l'entrée du deck dans `deck_combos` ; seuls ses combos
+    détectés comptent. Avec `detail`, la réponse porte de quoi expliquer le
+    calcul : les cartes et les combos en cause, et dans `floors` le plancher que
+    chaque critère imposerait à lui seul.
+    """
     flags = flags or {key: [] for key in FLAG_KEYS}
-    computed = computed_bracket(*(len(flags.get(key, [])) for key in FLAG_KEYS))
+    counts = {key: len(flags.get(key, [])) for key in FLAG_KEYS}
+    detected = combos["detected"] if combos else []
+    against_lands = sum(combo["nature"] == "land_denial" for combo in detected)
+
+    computed = computed_bracket(
+        **{**counts, "mass_land_denial": counts["mass_land_denial"] + against_lands},
+        two_card_combos=len(detected))
     value = manual or computed
     summary = {
         "value": value,
@@ -175,8 +208,38 @@ def bracket_summary(flags: dict | None, manual: int | None, *,
         "manual": manual is not None,
     }
     if detail:
+        none = dict.fromkeys(FLAG_KEYS, 0)
         summary.update({key: flags.get(key, []) for key in FLAG_KEYS})
+        summary["combos"] = combos
+        summary["floors"] = {
+            **{key: computed_bracket(**{**none, key: count}) for key, count in counts.items()},
+            "combos": computed_bracket(**{**none, "mass_land_denial": against_lands},
+                                       two_card_combos=len(detected)),
+        }
     return summary
+
+
+def deck_brackets(session, user_id: int, deck_ids: Iterable[str]) -> dict[str, dict]:
+    """Le bracket de chacun de ces decks, tel que tous les écrans le montrent.
+
+    La liste, le tableau de bord et la fiche (`bracket_detail`) passent par le
+    même calcul : chacun le composait de son côté, et un critère ajouté à l'un
+    aurait manqué aux autres.
+    """
+    flags = deck_flags(session, user_id)
+    combos = deck_combos(session, user_id)
+    manual = manual_brackets(session, user_id)
+    return {deck_id: bracket_summary(flags.get(deck_id), manual.get(deck_id),
+                                     combos=combos.get(deck_id))
+            for deck_id in deck_ids}
+
+
+def bracket_detail(session, user_id: int, deck_id: str) -> dict:
+    """Le bracket d'un deck et ce qui l'explique, pour sa fiche."""
+    return bracket_summary(
+        deck_flags(session, user_id, deck_id).get(deck_id),
+        manual_brackets(session, user_id).get(deck_id),
+        combos=deck_combos(session, user_id, deck_id)[deck_id], detail=True)
 
 
 def compatible_game_changers(session, identity: list[str],
@@ -240,7 +303,7 @@ def sensitive_cards(conn) -> dict[str, frozenset[str]]:
 
 
 def bracket_from_names(names, sensitive: dict[str, frozenset[str]]) -> int:
-    """Plancher de bracket d'une liste de noms de cartes."""
+    """Plancher de bracket d'une liste de noms de cartes, combos non comptés."""
     counts = dict.fromkeys(FLAG_KEYS, 0)
     for name in {n.lower() for n in names}:
         for key in sensitive.get(name, ()):

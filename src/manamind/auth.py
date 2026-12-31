@@ -41,6 +41,9 @@ RESET_EXPIRE_MINUTES = 60
 # la remplirait pour les deux. Le plafond se relève dans le .env.
 _DEFAULT_MAX_USERS = 200
 
+_ADRESSE_PRISE = ("Un compte existe déjà avec cette adresse : connectez-vous, ou "
+                  "indiquez-en une autre.")
+
 
 # ── Ouverture des inscriptions ────────────────────────────────────────────────
 
@@ -96,7 +99,7 @@ def decode_token(token: str) -> int:
 def _unauth() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Non authentifié",
+        detail="Votre session a expiré : reconnectez-vous.",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
@@ -119,7 +122,7 @@ def get_current_user(mm_token: Optional[str] = Cookie(default=None)) -> dict:
     if row is None:
         raise _unauth()
     if not row.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Compte désactivé")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Ce compte est désactivé.")
     return {"id": row.id, "email": row.email, "display_name": row.display_name, "role": row.role}
 
 
@@ -127,7 +130,7 @@ def require_admin(mm_token: Optional[str] = Cookie(default=None)) -> dict:
     """Dépendance FastAPI : idem get_current_user mais exige le rôle admin."""
     user = get_current_user(mm_token)
     if user["role"] != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Accès réservé à l'admin")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Réservé aux administrateurs.")
     return user
 
 
@@ -172,11 +175,11 @@ def validate_invitation(token: str) -> int:
             {"token": token},
         ).fetchone()
     if row is None:
-        raise HTTPException(status_code=400, detail="Lien d'invitation invalide")
+        raise HTTPException(status_code=400, detail="Lien d’invitation invalide")
     if row.used_at is not None:
-        raise HTTPException(status_code=400, detail="Ce lien d'invitation a déjà été utilisé")
+        raise HTTPException(status_code=400, detail="Ce lien d’invitation a déjà été utilisé")
     if row.expires_at.replace(tzinfo=timezone.utc) < datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="Ce lien d'invitation a expiré")
+        raise HTTPException(status_code=400, detail="Ce lien d’invitation a expiré")
     return row.id
 
 
@@ -194,7 +197,8 @@ def register_with_invitation(token: str, email: str, password: str, display_name
     """
     Crée un utilisateur et consomme l'invitation dans une seule transaction atomique.
     Retourne (user_id, display_name).
-    Lève HTTPException si l'invitation est invalide/déjà utilisée, ou l'email déjà pris.
+    Lève HTTPException si l'invitation est invalide ou déjà utilisée (400), ou
+    l'adresse déjà prise (409).
     """
     pw_hash = hash_password(password)
     dn = display_name or email.split("@")[0]
@@ -221,10 +225,12 @@ def register_with_invitation(token: str, email: str, password: str, display_name
                 {"token": token},
             ).fetchone()
             if inv is None:
-                raise HTTPException(status_code=400, detail="Lien d'invitation invalide")
-            if inv.used_at is not None:
-                raise HTTPException(status_code=400, detail="Ce lien d'invitation a déjà été utilisé")
-            raise HTTPException(status_code=400, detail="Ce lien d'invitation a expiré")
+                motif = "Ce lien d’invitation n’est pas valable."
+            elif inv.used_at is not None:
+                motif = "Ce lien d’invitation a déjà été utilisé."
+            else:
+                motif = "Ce lien d’invitation a expiré."
+            raise HTTPException(status_code=400, detail=f"{motif} Demandez-en un nouveau.")
 
         inv_id = row.id
 
@@ -236,7 +242,7 @@ def register_with_invitation(token: str, email: str, password: str, display_name
         if existing is not None:
             # Rollback implicite via le context manager — invitation non consommée
             sess.rollback()
-            raise HTTPException(status_code=400, detail="Cet email est déjà utilisé")
+            raise HTTPException(status_code=409, detail=_ADRESSE_PRISE)
 
         # 3. Créer l'utilisateur
         user_row = sess.execute(
@@ -268,7 +274,7 @@ def register_open(email: str, password: str, display_name: str | None = None) ->
     déjà prise.
     """
     if not registrations_open():
-        raise HTTPException(status_code=400, detail="Lien d'invitation manquant")
+        raise HTTPException(status_code=400, detail="Lien d’invitation manquant.")
 
     pw_hash = hash_password(password)
     dn = display_name or email.split("@")[0]
@@ -286,7 +292,7 @@ def register_open(email: str, password: str, display_name: str | None = None) ->
             {"email": email},
         ).fetchone()
         if existing is not None:
-            raise HTTPException(status_code=400, detail="Cet email est déjà utilisé")
+            raise HTTPException(status_code=409, detail=_ADRESSE_PRISE)
 
         user_id = sess.execute(
             text("""
@@ -363,7 +369,7 @@ def consume_password_reset(token: str, new_password: str) -> int:
         if row is None:
             raise HTTPException(
                 status_code=400,
-                detail="Ce lien n'est plus valable. Demandez-en un nouveau.",
+                detail="Ce lien n’est plus valable. Demandez-en un nouveau.",
             )
         sess.execute(
             text("UPDATE users SET password_hash = :pw WHERE id = :id AND is_active"),

@@ -19,8 +19,8 @@ from email.message import EmailMessage
 
 logger = logging.getLogger(__name__)
 
-# Délai de connexion au serveur SMTP : au-delà, la requête HTTP qui attend
-# l'envoi resterait suspendue, et l'utilisateur avec elle.
+# Délai de connexion au serveur SMTP : l'envoi suit la réponse, mais un serveur
+# muet retiendrait sans fin l'un des fils qui servent les pages.
 _SMTP_TIMEOUT_S = 15
 
 
@@ -34,15 +34,15 @@ def send_mail(to: str, subject: str, body: str) -> bool:
 
     Le port 465 ouvre une connexion chiffrée d'emblée ; tout autre port
     (587 par défaut) passe en STARTTLS. Une erreur est journalisée et non
-    levée : l'appelant répond la même chose à l'utilisateur dans tous les cas,
-    pour ne pas révéler si une adresse possède un compte.
+    levée : l'utilisateur a déjà reçu sa réponse, la même dans tous les cas pour
+    ne pas révéler si une adresse possède un compte.
     """
     if not mail_configured():
         logger.warning("Envoi d'e-mail demandé alors que SMTP_HOST ou MAIL_FROM manque")
         return False
 
     host = os.environ["SMTP_HOST"]
-    port = int(os.environ.get("SMTP_PORT", "587"))
+    port = int(os.environ.get("SMTP_PORT") or 587)
     user = os.environ.get("SMTP_USER", "")
     password = os.environ.get("SMTP_PASSWORD", "")
 

@@ -15,6 +15,10 @@ deck chez les autres. Une carte compte une fois dans chaque catégorie qu'elle
 touche, quel que soit le nombre de ses tags dans cette catégorie. Les terrains
 de base sont écartés des deux côtés : les statistiques des decks similaires ne
 disent pas en combien d'exemplaires ils sont joués.
+
+Les decks comparés et la place d'une carte chez eux viennent de
+recommandations.py, que la même page montre : lus chacun de leur côté, les deux
+affichaient la même carte à 62 % ici et 34 % là.
 """
 
 from __future__ import annotations
@@ -25,7 +29,8 @@ from functools import lru_cache
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from manamind.commanders import commander_keys, is_commander, split_commanders
+from manamind.disponibilite import nom_sql
+from manamind.recommandations import arrondi, cle_de_liste, situer
 
 # Nombre de catégories montrées par l'analyse poussée.
 TOP = 15
@@ -70,9 +75,9 @@ _EXCLUDED = re.compile("|".join([
 # compte — « tutor-land » est de la recherche de terrains avant d'être un
 # tuteur, « removal-bounce » un retrait avant d'être un renvoi en main.
 _RULES = [
-    ("Tribal (typal)", r"typal|^lord|changeling|sliver|type addition|tribal"),
+    ("Types de créature", r"typal|^lord|changeling|sliver|type addition|tribal"),
     # Un tag « hate-x » combat x : compté plus bas, il passerait pour x.
-    ("Anti-stratégies (hate)", r"hate"),
+    ("Anti-stratégies", r"hate"),
     # Avant le combat : « extra combat phase » est un tour de plus, pas une
     # évasion.
     ("Tours et phases supplémentaires", r"extra (turn|upkeep|combat|phase)"
@@ -82,7 +87,7 @@ _RULES = [
     ("Recherche de terrains", r"tutor-land|land ramp|landcycl|rampant"
         r"|land conversion|play additional land"),
     ("Tuteurs", r"tutor|wish"),
-    ("Impulsion et exil-pioche", r"impuls|plunder|consult|cascade|discover"),
+    ("Pioche en exil", r"impuls|plunder|consult|cascade|discover"),
     ("Pioche de cartes", r"divination|fact or fiction|compulsive research|\bsift"
         r"|gifts ungiven|dark confidant|draw(?!back)|cantrip|card advantage"
         r"|loot|rummag|wheel|life for cards|hand size|hand-positive|hand-neutral"
@@ -97,11 +102,10 @@ _RULES = [
         r"|free-cast|free spell"
         r"|alternate cost|alt cost|alt-cost|refund|cost ignorer|convoke|delve"
         r"|improvise|evoke|emerge|phyrexian mana|more expensive|cast tax|cost"),
-    ("Contresorts", r"counterspell|interrupt|remove-from-stack|change target"
+    ("Contresorts", r"counterspell|mana leak|remove-from-stack|change target"
         r"|uncounterable|counter target"),
-    ("Destruction de masse", r"sweeper|wrath|mass removal|multi removal"
-        r"|board wipe|^mass(?! reanimation)"),
-    ("Bounce et renvoi en main", r"bounce|tuck"),
+    ("Destruction de masse", r"sweeper|wrath|mass removal|board wipe|^mass(?! reanimation)"),
+    ("Renvoi en main", r"bounce|tuck"),
     # Sans « deanimate self » (la carte cesse elle-même d'être une créature),
     # « type removal » (retire un type) ni l'exil depuis la main ou le cimetière.
     ("Destruction ciblée", r"doom blade|banish(?!-graveyard|-hand)|abrade"
@@ -118,7 +122,7 @@ _RULES = [
     ("Marqueurs +1/+1 et compteurs", r"pp counter|mm counter|counters?\b"
         r"|proliferat|counter doubler"),
     ("Jetons", r"token|food|clue|blood|multiple bodies|enters in company"),
-    ("Renforts et anthems", r"giant growth|overrun|enlarge|firebreathing"
+    ("Renforts", r"giant growth|overrun|enlarge|firebreathing"
         r"|pridemate|trumpet blast|ethereal armor|anthem|boost|buff|pump"
         r"|combat trick"),
     ("Capacités conférées", r"^gives|^gains|grants|keyword"),
@@ -137,7 +141,7 @@ _RULES = [
         r"|flashback|escape|unearth|retrace|from exile|castable from|restock"
         r"|dredge"),
     ("Meule", r"mill"),
-    ("Blink et arrivées", r"flicker|blink|etb|enters|leaves"),
+    ("Scintillement et arrivées", r"flicker|blink|etb|enters|leaves"),
     ("Copie et clones", r"copy|clone|doubler|twin|populate|replicate"),
     ("Vol et échanges de contrôle", r"threaten|bribery|defector|ransom|theft"
         r"|steal|donate|exchange|control"),
@@ -150,7 +154,7 @@ _RULES = [
         r"|politic"),
     ("Commandant et légendaires", r"commander|legend|partner|background"
         r"|companion"),
-    ("Arpenteurs", r"planeswalker|\bpw\b|loyalty|superfriends"),
+    ("Planeswalkers", r"planeswalker|\bpw\b|loyalty|superfriends"),
     ("Véhicules", r"vehicle|crew|spacecraft"),
     ("Équipements", r"equipment|equip|living weapon|cranial plating"),
     ("Artefacts", r"metalcraft|karnstruct|construct|thopter|artifact"),
@@ -227,10 +231,12 @@ def summarize(
     if total_decks <= 0:
         return []
 
+    categories = {name: card_categories(tags.get(name, [])) for name in {*deck, *population}}
+
     def per_category(counts: dict[str, float]) -> dict[str, float]:
         totals: dict[str, float] = {}
         for name, qty in counts.items():
-            for cat in card_categories(tags.get(name, [])):
+            for cat in categories[name]:
                 totals[cat] = totals.get(cat, 0.0) + qty
         return totals
 
@@ -245,24 +251,24 @@ def summarize(
 
     # Le deck et les statistiques n'écrivent pas toujours un nom de la même
     # façon : casse, ou face avant seule d'une carte recto-verso.
-    rate_by_key = {_key(name): count * 100 / total_decks
+    rate_by_key = {_key(name): arrondi(count * 100 / total_decks)
                    for name, count in population.items()}
     deck_keys = {_key(name) for name in deck}
 
     def in_category(names, cat):
-        return [name for name in names if cat in card_categories(tags.get(name, []))]
+        return [name for name in names if cat in categories[name]]
 
     rows = []
     for cat, total in ranked:
         # Les cartes du deck, de la moins jouée ailleurs à la plus jouée : les
         # choix les plus personnels — ou les plus discutables — d'abord.
         cards = sorted(
-            ({"card_name": name, "rate": round(rate_by_key.get(_key(name), 0.0), 1)}
+            ({"card_name": name, "rate": rate_by_key.get(_key(name), 0.0)}
              for name in in_category(deck, cat)),
             key=lambda card: (card["rate"], card["card_name"]))
         # Ce que les autres jouent le plus dans cette catégorie, et pas ce deck.
         missing = sorted(
-            ({"card_name": name, "rate": round(rate_by_key[_key(name)], 1)}
+            ({"card_name": name, "rate": rate_by_key[_key(name)]}
              for name in in_category(population, cat)
              if _key(name) not in deck_keys),
             key=lambda card: (-card["rate"], card["card_name"]))[:MISSING]
@@ -277,18 +283,19 @@ def summarize(
     return rows
 
 
+@lru_cache(maxsize=2 ** 16)
 def _key(name: str) -> str:
-    """Clé de rapprochement d'un nom : minuscules, face avant seule."""
-    return (name or "").strip().lower().split(" // ")[0]
+    """Clé de rapprochement d'un nom, gardée : chaque analyse en demande des milliers."""
+    return cle_de_liste(name)
 
 
 # Les noms sont d'abord réduits à leur liste distincte et normalisés une seule
 # fois : normaliser des deux côtés d'une jointure la rend quadratique. Une carte
 # recto-verso s'écrit tantôt « A // B », tantôt « A » seule : la face avant est
 # rapprochée à part, sur la courte liste des cartes à deux faces.
-_TAGS_SQL = """
+_TAGS_SQL = f"""
 WITH names AS (SELECT DISTINCT unnest(CAST(:names AS TEXT[])) AS n),
-keyed AS (SELECT n, mm_normalize_name(n) AS k FROM names),
+keyed AS (SELECT n, {nom_sql("n")} AS k FROM names),
 fronts AS (
     SELECT id, split_part(normalized_name, ' // ', 1) AS f
     FROM scryfall_cards
@@ -306,29 +313,6 @@ FROM matched m
 JOIN scryfall_card_tags t ON t.card_id = m.id
 """
 
-# Les statistiques par commandant, et non les listes de `deck_cards` : le
-# serveur ne reçoit que ces agrégats, `deck_cards` y est vide. Elles disent
-# combien de decks jouent chaque carte, pas en combien d'exemplaires — d'où
-# l'exclusion des terrains de base, seules cartes jouées par dizaines.
-_POPULATION_SQL = """
-SELECT card_name, decks_with_card, total_decks
-FROM deck_stat_commander
-WHERE commander = :cmd
-  -- Le commandant figure parfois parmi les cartes de ses propres decks.
-  AND lower(btrim(card_name)) <> ALL(CAST(:cmd_keys AS TEXT[]))
-"""
-
-_BASIC_LANDS = {
-    name.lower()
-    for base in ("Plains", "Island", "Swamp", "Mountain", "Forest")
-    for name in (base, f"Snow-Covered {base}")
-} | {"wastes", "snow-covered wastes"}
-
-
-def is_basic_land(name: str) -> bool:
-    """Terrain de base : écarté des deux côtés de la comparaison."""
-    return (name or "").strip().lower() in _BASIC_LANDS
-
 
 def card_tags(session: Session, names: list[str]) -> dict[str, list[str]]:
     """Les tags de chaque carte nommée ; une carte inconnue n'en a aucun."""
@@ -340,67 +324,8 @@ def card_tags(session: Session, names: list[str]) -> dict[str, list[str]]:
     return result
 
 
-def population(session: Session, commander: str) -> tuple[dict[str, float], int]:
-    """Les cartes des decks publics de ce commandant, et le nombre de ces decks."""
-    params = {"cmd": commander, "cmd_keys": sorted(commander_keys(commander))}
-    cards: dict[str, float] = {}
-    total = 0
-    for row in session.execute(text(_POPULATION_SQL), params):
-        total = max(total, int(row.total_decks or 0))
-        if not is_basic_land(row.card_name):
-            cards[row.card_name] = float(row.decks_with_card or 0)
-    return cards, total
-
-
-# Coût et type de chaque carte nommée, pour la courbe : même rapprochement que
-# les tags, puis une seule fiche par nom — la carte jouable plutôt qu'un jeton
-# ou une carte d'art du même nom.
-_PROFILE_SQL = """
-WITH names AS (SELECT DISTINCT unnest(CAST(:names AS TEXT[])) AS n),
-keyed AS (SELECT n, mm_normalize_name(n) AS k FROM names),
-fronts AS (
-    SELECT id, split_part(normalized_name, ' // ', 1) AS f
-    FROM scryfall_cards
-    WHERE normalized_name LIKE '%% // %%'
-),
-matched AS (
-    SELECT k.n, c.id, 0 AS rank
-    FROM keyed k JOIN scryfall_cards c ON c.normalized_name = k.k
-    UNION
-    SELECT k.n, f.id, 1 AS rank
-    FROM keyed k JOIN fronts f ON f.f = k.k
-)
-SELECT DISTINCT ON (m.n) m.n AS card_name, c.mana_value, c.type_line
-FROM matched m
-JOIN scryfall_cards c ON c.id = m.id
-ORDER BY m.n, m.rank,
-         (c.type_line ILIKE '%%Token%%' OR c.type_line LIKE 'Card%%'),
-         c.id
-"""
-
 # Barres de la courbe, comme dans les pages : coûts 0 à 6, puis 7 et plus.
 BUCKETS = 8
-
-
-def card_profiles(session: Session, names: list[str]) -> dict[str, tuple[float | None, str]]:
-    """Coût de mana et ligne de type de chaque carte ; absente si inconnue."""
-    if not names:
-        return {}
-    return {
-        row.card_name: (
-            float(row.mana_value) if row.mana_value is not None else None,
-            row.type_line or "",
-        )
-        for row in session.execute(text(_PROFILE_SQL), {"names": sorted(set(names))})
-    }
-
-
-def is_land(type_line: str) -> bool:
-    """Terrain d'emblée : la face avant le dit, comme dans le compte des pages.
-
-    Un sort dont seul le verso est un terrain reste un sort.
-    """
-    return "land" in (type_line or "").split("//")[0].lower()
 
 
 def bucket_of(mana_value: float) -> int:
@@ -419,55 +344,37 @@ def curve_rows(
     Même lecture que les catégories : les cartes du deck de la moins jouée
     ailleurs à la plus jouée, puis les sorts de ce coût les plus joués par les
     decks similaires et absents du deck. Les terrains, hors de la courbe, n'y
-    figurent pas ; une carte au coût inconnu non plus.
+    figurent pas ; une carte au coût inconnu non plus. Un sort dont le verso est
+    un terrain en est un, comme pour la barre qui ouvre cette liste
+    (`Carte.sort`) : elle en annonçait 10, et la liste en montrait 11.
+
+    Sans deck similaire, la courbe garde ses cartes : leur taux est inconnu, et
+    `missing` vaut None plutôt qu'une liste vide, qui se lirait « rien ne manque ».
     """
     def spell_bucket(name: str) -> int | None:
         mana_value, type_line = profiles.get(name, (None, ""))
-        if mana_value is None or is_land(type_line):
+        if mana_value is None or "land" in (type_line or "").lower():
             return None
         return bucket_of(mana_value)
 
-    rate_by_key = {
-        _key(name): (count * 100 / total_decks if total_decks else 0.0)
-        for name, count in population.items()
-    }
+    known = total_decks > 0
+    rate_by_key = {_key(name): arrondi(count * 100 / total_decks)
+                   for name, count in population.items()} if known else {}
     deck_keys = {_key(name) for name in deck}
 
     rows = []
     for bucket in range(BUCKETS):
         cards = sorted(
-            ({"card_name": name, "rate": round(rate_by_key.get(_key(name), 0.0), 1)}
+            ({"card_name": name, "rate": rate_by_key.get(_key(name), 0.0) if known else None}
              for name in deck if spell_bucket(name) == bucket),
-            key=lambda card: (card["rate"], card["card_name"]))
+            key=lambda card: (card["rate"] or 0.0, card["card_name"]))
         missing = sorted(
-            ({"card_name": name, "rate": round(rate_by_key[_key(name)], 1)}
+            ({"card_name": name, "rate": rate_by_key[_key(name)]}
              for name in population
              if spell_bucket(name) == bucket and _key(name) not in deck_keys),
-            key=lambda card: (-card["rate"], card["card_name"]))[:MISSING]
+            key=lambda card: (-card["rate"], card["card_name"]))[:MISSING] if known else None
         rows.append({"bucket": bucket, "cards": cards, "missing": missing})
     return rows
-
-
-def lands_average(
-    population: dict[str, float],
-    total_decks: int,
-    profiles: dict[str, tuple[float | None, str]],
-    commanders: int = 1,
-) -> float | None:
-    """Nombre moyen de terrains d'un deck similaire, estimé.
-
-    Les statistiques ne disent pas combien de terrains de base joue chaque
-    deck. Mais hors terrains de base, un deck Commander ne joue chaque carte
-    qu'en un exemplaire : ce qui n'est pas un sort, sur les 100 cartes moins le
-    ou les commandants, est un terrain.
-    """
-    if total_decks <= 0:
-        return None
-    spells = sum(
-        count for name, count in population.items()
-        if not is_land(profiles.get(name, (None, ""))[1])
-    ) / total_decks
-    return round(max(0.0, 100 - commanders - spells), 1)
 
 
 def analyze(session: Session, commander: str, deck_cards: list[tuple[str, int]]) -> dict:
@@ -476,21 +383,24 @@ def analyze(session: Session, commander: str, deck_cards: list[tuple[str, int]])
     `deck_cards` est la liste (nom, quantité) du deck ; les commandants et les
     terrains de base en sont écartés ici, comme ils le sont des decks similaires.
     """
-    deck: dict[str, int] = {}
-    for name, qty in deck_cards:
-        if is_commander(commander, name) or is_basic_land(name):
-            continue
-        deck[name] = deck.get(name, 0) + int(qty or 0)
+    place = situer(session, commander, deck_cards)
+    catalogue = place.referentiel.cartes
+    deck = {ligne.nom: ligne.quantite for ligne in place.choisies.values()}
+    # Des taux, donc ce que jouent cent decks similaires. Une carte interdite, ou
+    # hors des couleurs du deck, ne lui manque pas ; s'il la joue quand même, sa
+    # place chez les autres se dit comme celle des autres cartes.
+    population = {catalogue[key].nom: stat.taux
+                  for key, stat in place.stats.items()
+                  if key in catalogue and (key in place.choisies or place.admet(key))}
+    hundred = 100 if population else 0
 
-    pop, total = population(session, commander)
-    names = list(deck) + list(pop)
+    names = [*deck, *population]
     tags = card_tags(session, names)
-    profiles = card_profiles(session, names)
+    profiles = {name: (card.cout, card.type_line)
+                for name in names if (card := catalogue.get(_key(name)))}
     return {
-        "decks": total,
+        "decks": place.reference.decks if place.stats else 0,
         "deck_cards": sum(deck.values()),
-        "categories": summarize(deck, pop, total, tags),
-        "curve": curve_rows(deck, pop, total, profiles) if total else [],
-        "lands_avg": lands_average(
-            pop, total, profiles, commanders=max(1, len(split_commanders(commander)))),
+        "categories": summarize(deck, population, hundred, tags),
+        "curve": curve_rows(deck, population, hundred, profiles),
     }

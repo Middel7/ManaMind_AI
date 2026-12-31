@@ -10,9 +10,11 @@ import unicodedata
 from typing import Optional
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from manamind.commanders import split_commanders
+from manamind.commanders import is_commander, split_commanders
 from manamind.db.engine import SessionLocal
+from manamind.disponibilite import cle_sql, nom_sql
 
 
 def _normalize(name: str) -> str:
@@ -30,47 +32,24 @@ def load_config_for_user(user_id: int) -> list[dict]:
             WHERE user_id = :uid
             ORDER BY commander
         """), {"uid": user_id}).fetchall()
-        decks = [dict(r._mapping) for r in rows]
-
-        # Commandants dans user_deck_cards sans entrée dans user_moxfield_decks
-        known_commanders = {d["commander"] for d in decks}
-        orphan_rows = sess.execute(text("""
-            SELECT DISTINCT commander FROM user_deck_cards
-            WHERE user_id = :uid AND commander IS NOT NULL
-            ORDER BY commander
-        """), {"uid": user_id}).fetchall()
-
-        for r in orphan_rows:
-            cmd = r[0]
-            if cmd not in known_commanders:
-                import uuid as _uuid
-                deck_id = f"legacy-{_uuid.uuid5(_uuid.NAMESPACE_DNS, f'{user_id}-{cmd}').hex[:12]}"
-                # Insérer dans user_moxfield_decks pour le rendre persistant
-                sess.execute(text("""
-                    INSERT INTO user_moxfield_decks (user_id, deck_id, moxfield_url, commander, name)
-                    VALUES (:uid, :did, '', :cmd, :name)
-                    ON CONFLICT (user_id, deck_id) DO NOTHING
-                """), {"uid": user_id, "did": deck_id, "cmd": cmd, "name": cmd})
-                decks.append({
-                    "deck_id": deck_id, "url": "", "commander": cmd,
-                    "name": cmd, "locally_modified": False, "fetched_at": None,
-                })
-        sess.commit()
-
+    decks = [dict(r._mapping) for r in rows]
     return sorted(decks, key=lambda d: d.get("commander") or "")
 
 
-def save_deck_for_user(user_id: int, deck_id: str, url: str, commander: str, name: str) -> None:
-    with SessionLocal() as sess:
-        sess.execute(text("""
-            INSERT INTO user_moxfield_decks (user_id, deck_id, moxfield_url, commander, name)
-            VALUES (:uid, :did, :url, :cmd, :name)
-            ON CONFLICT (user_id, deck_id) DO UPDATE
-              SET moxfield_url = EXCLUDED.moxfield_url,
-                  commander    = EXCLUDED.commander,
-                  name         = EXCLUDED.name
-        """), {"uid": user_id, "did": deck_id, "url": url, "cmd": commander, "name": name})
-        sess.commit()
+def save_deck_for_user(user_id: int, deck_id: str, url: str, commander: str, name: str,
+                       *, session: Session | None = None) -> None:
+    """Enregistre un deck, sans ses cartes. Avec `session`, l'appelant valide."""
+    if session is None:
+        with SessionLocal() as sess, sess.begin():
+            return save_deck_for_user(user_id, deck_id, url, commander, name, session=sess)
+    session.execute(text("""
+        INSERT INTO user_moxfield_decks (user_id, deck_id, moxfield_url, commander, name)
+        VALUES (:uid, :did, :url, :cmd, :name)
+        ON CONFLICT (user_id, deck_id) DO UPDATE
+          SET moxfield_url = EXCLUDED.moxfield_url,
+              commander    = EXCLUDED.commander,
+              name         = EXCLUDED.name
+    """), {"uid": user_id, "did": deck_id, "url": url, "cmd": commander, "name": name})
 
 
 def remove_deck_for_user(user_id: int, deck_id: str) -> bool:
@@ -143,26 +122,39 @@ def get_deck_cards_by_id(user_id: int, deck_id: str) -> list[tuple[str, int]]:
 
 
 def set_deck_cards(user_id: int, commander: str, cards: list[tuple[str, int]],
-                   deck_id: str | None = None) -> None:
-    """Remplace toutes les cartes d'un deck (opération atomique)."""
-    target = resolve_deck(user_id, deck_id, commander)
-    if target is None:
-        raise ValueError("Deck introuvable")
-    did, cmd = target
-    with SessionLocal() as sess:
-        with sess.begin():  # transaction atomique — rollback auto si exception
-            sess.execute(text("""
-                DELETE FROM user_deck_cards WHERE user_id = :uid AND deck_id = :did
-            """), {"uid": user_id, "did": did})
-            if cards:
-                for card_name, qty in cards:
-                    sess.execute(text("""
-                        INSERT INTO user_deck_cards
-                               (user_id, deck_id, commander, card_name, quantity)
-                        VALUES (:uid, :did, :cmd, :name, :qty)
-                    """), {"uid": user_id, "did": did, "cmd": cmd,
-                             "name": card_name, "qty": qty})
-        # commit automatique à la sortie du with sess.begin()
+                   deck_id: str | None = None, *, session: Session | None = None) -> None:
+    """Remplace toutes les cartes d'un deck (opération atomique).
+
+    Avec `session`, le deck vient d'être créé dans la transaction de l'appelant :
+    personne d'autre ne le voit encore, il n'y a pas à le chercher.
+    """
+    if session is None:
+        target = resolve_deck(user_id, deck_id, commander)
+        if target is None:
+            raise ValueError("Deck introuvable")
+        with SessionLocal() as sess, sess.begin():
+            return set_deck_cards(user_id, target[1] or "", cards, target[0], session=sess)
+    session.execute(text("""
+        DELETE FROM user_deck_cards WHERE user_id = :uid AND deck_id = :did
+    """), {"uid": user_id, "did": deck_id})
+    if cards:
+        session.execute(text("""
+            INSERT INTO user_deck_cards (user_id, deck_id, commander, card_name, quantity)
+            VALUES (:uid, :did, :cmd, :name, :qty)
+        """), [{"uid": user_id, "did": deck_id, "cmd": commander, "name": name, "qty": qty}
+               for name, qty in cards])
+
+
+def create_deck_with_cards(session: Session, user_id: int, *, deck_id: str, commander: str,
+                           name: str, cards: list[tuple[str, int]]) -> None:
+    """Crée un deck et ses cartes dans la transaction de l'appelant.
+
+    En deux transactions, un échec de la seconde laissait un deck vide.
+    """
+    save_deck_for_user(user_id=user_id, deck_id=deck_id, url="", commander=commander,
+                       name=name, session=session)
+    set_deck_cards(user_id=user_id, commander=commander, cards=cards, deck_id=deck_id,
+                   session=session)
 
 
 def resolve_deck(user_id: int, deck_id: str | None, commander: str | None) -> tuple[str, str] | None:
@@ -195,16 +187,23 @@ def add_card_to_deck_db(user_id: int, commander: str, card_name: str,
     target = resolve_deck(user_id, deck_id, commander)
     if target is None:
         raise ValueError("Deck introuvable")
-    did, cmd = target
+    did, cmd = target[0], target[1] or ""   # un deck peut attendre son commandant
     with SessionLocal() as sess:
+        # La ligne du deck peut nommer une carte recto verso par son seul recto,
+        # et la vignette par son nom complet : l'ajout créait alors une seconde
+        # ligne pour la même carte.
+        existing = _deck_line(sess, user_id, did, card_name)
         sess.execute(text("""
             INSERT INTO user_deck_cards (user_id, deck_id, commander, card_name, quantity)
             VALUES (:uid, :did, :cmd, :name, 1)
             ON CONFLICT (user_id, deck_id, card_name) DO UPDATE
               SET quantity = user_deck_cards.quantity + 1
-        """), {"uid": user_id, "did": did, "cmd": cmd, "name": card_name})
+        """), {"uid": user_id, "did": did, "cmd": cmd,
+               "name": existing.card_name if existing else card_name})
         sess.commit()
-    mark_locally_modified(user_id, _deck_id_for_commander(user_id, commander), True)
+    # Le deck visé, et non le premier du même commandant : deux decks peuvent
+    # partager le leur.
+    mark_locally_modified(user_id, did, True)
 
 
 def remove_card_from_deck_db(user_id: int, commander: str, card_name: str,
@@ -213,34 +212,57 @@ def remove_card_from_deck_db(user_id: int, commander: str, card_name: str,
     """Retire un exemplaire — ou la carte entiere si all_copies.
 
     Les terrains de base vont par dizaines : sans all_copies, vider une ligne
-    demanderait autant d'appels que d'exemplaires.
+    demanderait autant d'appels que d'exemplaires. ValueError pour le commandant :
+    il resterait celui du deck, compté nulle part.
     """
     target = resolve_deck(user_id, deck_id, commander)
     if target is None:
         return False
-    did, _ = target
+    did, lead = target
     with SessionLocal() as sess:
-        qty = sess.execute(text("""
-            SELECT quantity FROM user_deck_cards
-            WHERE user_id = :uid AND deck_id = :did
-              AND mm_normalize_name(card_name) = mm_normalize_name(:name)
-        """), {"uid": user_id, "did": did, "name": card_name}).scalar()
-        if qty is None:
+        line = _deck_line(sess, user_id, did, card_name)
+        if line is None:
             return False
-        if all_copies or qty <= 1:
-            sess.execute(text("""
-                DELETE FROM user_deck_cards
-                WHERE user_id = :uid AND deck_id = :did
-                  AND mm_normalize_name(card_name) = mm_normalize_name(:name)
-            """), {"uid": user_id, "did": did, "name": card_name})
+        if (all_copies or line.quantity <= 1) and is_commander(lead, line.card_name):
+            raise ValueError(f"« {line.card_name} » commande ce deck. Changez d’abord de "
+                             "commandant, depuis la fiche du deck.")
+        if all_copies or line.quantity <= 1:
+            sess.execute(text("DELETE FROM user_deck_cards WHERE id = :id"),
+                         {"id": line.id})
         else:
-            sess.execute(text("""
-                UPDATE user_deck_cards SET quantity = quantity - 1
-                WHERE user_id = :uid AND deck_id = :did
-                  AND mm_normalize_name(card_name) = mm_normalize_name(:name)
-            """), {"uid": user_id, "did": did, "name": card_name})
+            sess.execute(text(
+                "UPDATE user_deck_cards SET quantity = quantity - 1 WHERE id = :id"
+            ), {"id": line.id})
         sess.commit()
     return True
+
+
+def _deck_line(sess, user_id: int, deck_id: str, card_name: str):
+    """La ligne d'un deck qui porte cette carte, ou None.
+
+    Le nom exact prime ; à défaut, la même face avant : les statistiques
+    nomment une carte recto verso par son recto, et « Retirer » répondait
+    alors que la carte n'était pas dans le deck.
+    """
+    return sess.execute(text(f"""
+        SELECT id, card_name, quantity FROM user_deck_cards
+        WHERE user_id = :uid AND deck_id = :did
+          AND {cle_sql("card_name")} = {cle_sql(":name")}
+        ORDER BY ({nom_sql("card_name")} = {nom_sql(":name")}) DESC, id
+        LIMIT 1
+    """), {"uid": user_id, "did": deck_id, "name": card_name}).fetchone()
+
+
+def deck_card_quantity(user_id: int, commander: str, card_name: str,
+                       deck_id: str | None = None) -> int:
+    """Exemplaires d'une carte dans un deck, 0 si elle n'y est pas."""
+    target = resolve_deck(user_id, deck_id, commander)
+    if target is None:
+        return 0
+    with SessionLocal() as sess:
+        line = _deck_line(sess, user_id, target[0], card_name)
+    return int(line.quantity or 0) if line else 0
+
 
 def get_deck_txt_content(user_id: int, commander: str,
                          deck_id: str | None = None) -> Optional[str]:
@@ -259,24 +281,19 @@ def get_deck_txt_content(user_id: int, commander: str,
     if not cards:
         return None
     # Exclure le(s) commandant(s) du corps du deck
-    cmd_parts = {part.lower() for part in split_commanders(commander)}
     body_lines = [
         f"{qty} {name}"
         for name, qty in sorted(cards, key=lambda x: x[0])
-        if name.strip().lower() not in cmd_parts
+        if not is_commander(commander, name)
     ]
-    cmd_lines = [f"1 {part}" for part in split_commanders(commander)]
+    # Tels que la liste les nomme : « Minsc & Boo, Timeless Heroes » n'est qu'une
+    # carte. Celui qu'elle oublie s'y ajoute.
+    leaders = [name for name, _ in cards if is_commander(commander, name)]
+    leaders += [part for part in split_commanders(commander)
+                if not any(is_commander(name, part) for name in leaders)]
+    cmd_lines = [f"1 {name}" for name in leaders]
     # Ligne vide entre le corps et le commandant = section détectée par le parser
     return "\n".join(body_lines) + "\n\n" + "\n".join(cmd_lines)
-
-
-def _deck_id_for_commander(user_id: int, commander: str) -> Optional[str]:
-    with SessionLocal() as sess:
-        row = sess.execute(text("""
-            SELECT deck_id FROM user_moxfield_decks
-            WHERE user_id = :uid AND LOWER(TRIM(commander)) = LOWER(TRIM(:cmd))
-        """), {"uid": user_id, "cmd": commander}).fetchone()
-    return row[0] if row else None
 
 
 def get_all_commanders_for_user(user_id: int) -> list[str]:

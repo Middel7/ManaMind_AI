@@ -1,4 +1,4 @@
-"""Ma buylist : les cartes à acheter pour compléter ses decks.
+"""Mes achats : les cartes à acheter pour compléter ses decks.
 
 L'analyse parcourt chaque deck de l'utilisateur et retient les cartes les plus
 jouées par son commandant qui manquent à ce deck, terrains exclus. Une carte
@@ -11,23 +11,42 @@ le plus haut de la carte parmi ces commandants.
 
 L'utilisateur peut écarter des decks de l'analyse : ils ne proposent plus
 d'achats, mais leurs cartes restent engagées — un exemplaire rangé dans un deck
-écarté n'en devient pas libre pour autant. Il peut aussi ajouter des cartes à
+écarté, ou sans commandant, n'en devient pas libre. Il peut aussi ajouter des cartes à
 la main : elles restent en tête de liste, un exemplaire chacune, jusqu'à ce
 qu'il les retire, qu'il les possède ou non.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
+from functools import lru_cache
+from itertools import islice
+
 from sqlalchemy import text
 
-from .collection_advisor import _cmd_freq_db, _normalize
+from .card_commander_matcher import referentiel
+from .collection_advisor import _cmd_freq_db, _cmd_norms, _normalize
+from .commanders import commander_spellings
 from .db.engine import SessionLocal
+from .disponibilite import nom_sql
+from .nouveautes import (
+    FENETRE_MOIS,
+    _cartes_recentes,
+    compacte,
+    nouveautes_des_decks,
+    taux_par_commandant,
+)
+from .recommandations import nom_des_statistiques, referentiel as catalogue
 
 TOP_DEFAULT = 100
 
 # Suggestions retenues par deck avant le classement global : les premières
 # du commandant, comme l'analyse d'un deck en propose une quarantaine.
 SUGGESTIONS_PER_DECK = 40
+
+# Un commandant cite des milliers de cartes, et une liste n'en regarde que les
+# premières : son classement se garde par tranches de cette taille.
+TRANCHE = 200
 
 
 def _key(name: str) -> str:
@@ -56,10 +75,29 @@ def _load_deck_cards(session, user_id: int) -> dict[str, list[tuple[str, int]]]:
               WHERE d.user_id = dc.user_id AND d.deck_id = dc.deck_id
           )
     """), {"uid": user_id}).fetchall()
+    # Une carte ajoutée depuis une analyse a pu garder le nom mal écrit des statistiques.
+    corrections = referentiel().corrections if rows else {}
     cards: dict[str, list[tuple[str, int]]] = {}
     for r in rows:
-        cards.setdefault(r.deck_id, []).append((r.card_name, int(r.quantity or 1)))
+        name = corrections.get(r.card_name, r.card_name)
+        cards.setdefault(r.deck_id, []).append((name, int(r.quantity or 1)))
     return cards
+
+
+def _analyses(session, decks: Iterable[dict], excluded: set[str],
+              deck_cards: Mapping[str, list[tuple[str, int]]]) -> list[dict]:
+    """Les decks à analyser, sous le commandant dont se lisent les statistiques.
+
+    Près de trois cents commandants n'ont de decks connus qu'en paire : un deck qui
+    n'annonce que l'un des deux ne se comparait à rien, alors qu'« Améliorer » le
+    compare à ceux de la paire.
+    """
+    kept = [deck for deck in decks if deck["deck_id"] not in excluded]
+    known = catalogue(session).commandants if kept else {}
+    return [{**deck, "commander": nom_des_statistiques(
+                deck["commander"],
+                {compacte(name) for name, _ in deck_cards.get(deck["deck_id"], ())}, known)}
+            for deck in kept]
 
 
 def _owned(session, user_id: int) -> dict[str, int]:
@@ -83,9 +121,9 @@ def _lands(session, names: set[str]) -> set[str]:
     """
     if not names:
         return set()
-    rows = session.execute(text("""
+    rows = session.execute(text(f"""
         WITH n AS (
-            SELECT DISTINCT x AS raw, mm_normalize_name(x) AS nk
+            SELECT DISTINCT x AS raw, {nom_sql("x")} AS nk
             FROM unnest(CAST(:names AS text[])) AS x
         )
         SELECT n.raw, c.type_line
@@ -117,11 +155,16 @@ def _lands(session, names: set[str]) -> set[str]:
 
 
 def _hidden_pairs(session, user_id: int) -> set[tuple[str, str]]:
-    """Couples (deck, carte) que l'utilisateur a masqués."""
+    """Couples (deck, carte) que l'utilisateur a masqués.
+
+    La carte a pu l'être sous le nom que lui donnent les statistiques, avant que
+    la liste ne le corrige.
+    """
     rows = session.execute(text("""
         SELECT deck_id, card_key FROM user_buylist_hidden WHERE user_id = :uid
     """), {"uid": user_id}).fetchall()
-    return {(r.deck_id, r.card_key) for r in rows}
+    corrections = referentiel().corrections if rows else {}
+    return {(r.deck_id, _key(corrections.get(r.card_key, r.card_key))) for r in rows}
 
 
 def hide_card(user_id: int, card_name: str, deck_ids: list[str]) -> int:
@@ -253,11 +296,12 @@ def pin_card(user_id: int, card_name: str, deck_id: str | None = None) -> str | 
     with SessionLocal() as session:
         # Le nom du catalogue, et non la saisie : c'est lui que l'affichage,
         # l'export et la résolution des illustrations attendent.
-        name = session.execute(text("""
+        nom = nom_sql(":n")
+        name = session.execute(text(f"""
             SELECT c.name FROM scryfall_cards c
-            WHERE c.normalized_name = mm_normalize_name(:n)
-               OR split_part(c.normalized_name, ' // ', 1) = mm_normalize_name(:n)
-            ORDER BY (c.normalized_name = mm_normalize_name(:n)) DESC, c.id
+            WHERE c.normalized_name = {nom}
+               OR split_part(c.normalized_name, ' // ', 1) = {nom}
+            ORDER BY (c.normalized_name = {nom}) DESC, c.id
             LIMIT 1
         """), {"n": card_name}).scalar()
         if name is None:
@@ -331,6 +375,57 @@ def unpin_card(user_id: int, card_name: str, deck_id: str | None = None,
     return result.rowcount
 
 
+def _dates(session, commandants: Iterable[str]) -> dict[str, tuple]:
+    """{commandant: les dates des statistiques où `_cmd_freq_db` peut lire ses taux}.
+
+    Celles d'une paire, puis de ses moitiés. Chaque collecte les réécrit avec
+    les taux, dans la même transaction.
+    """
+    noms = {commandant: commander_spellings(commandant) for commandant in commandants}
+    connues = dict(session.execute(text("""
+        SELECT commander, computed_at FROM deck_stat_commander_curve
+        WHERE commander = ANY(CAST(:noms AS text[]))
+    """), {"noms": sorted({nom for liste in noms.values() for nom in liste})}).all())
+    return {commandant: tuple(connues.get(nom) for nom in liste)
+            for commandant, liste in noms.items()}
+
+
+@lru_cache(maxsize=256)
+def _classement(commandant: str, dates: tuple,
+                profondeur: int) -> tuple[tuple[str, str, float], ...]:
+    """(clé, nom, % de ses decks) des cartes les plus jouées avec ce commandant.
+
+    Gardé en mémoire : l'accueil demande la liste d'achats à chaque ouverture,
+    et relire ces statistiques en prenait les trois quarts du temps. `dates` ne
+    sert qu'à le périmer, dès qu'une collecte les change.
+    """
+    cartes: dict[str, tuple[str, str, float]] = {}
+    for ligne in sorted(_cmd_freq_db(commandant).values(),
+                        key=lambda r: -(r["inclusion_rate"] or 0)):
+        cle = _key(ligne["card_name"])
+        cartes.setdefault(cle, (cle, ligne["card_name"], float(ligne["inclusion_rate"] or 0)))
+        if len(cartes) == profondeur:
+            break
+    return tuple(cartes.values())
+
+
+def _classements(session, decks: Iterable[dict], ecartees: Mapping[str, set[str]]) -> dict:
+    """{commandant: son classement}, assez long pour chacun de ses decks.
+
+    `ecartees` donne les cartes que chaque deck passe, déjà dedans ou masquées :
+    il en faut quarante de plus.
+    """
+    besoins: dict[str, int] = {}
+    for deck in decks:
+        besoin = SUGGESTIONS_PER_DECK + len(ecartees[deck["deck_id"]])
+        besoins[deck["commander"]] = max(besoins.get(deck["commander"], 0), besoin)
+    # Un nom mal écrit n'est corrigé qu'une fois le référentiel relu.
+    dates, corriges = _dates(session, besoins), len(referentiel().corrections)
+    return {commandant: _classement(commandant, (*dates[commandant], corriges),
+                                    -(-besoin // TRANCHE) * TRANCHE)
+            for commandant, besoin in besoins.items()}
+
+
 def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
     """Les `top` cartes à acheter pour compléter les decks de l'utilisateur,
     précédées des cartes ajoutées à la main."""
@@ -339,52 +434,39 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
         deck_cards = _load_deck_cards(session, user_id)
         owned = _owned(session, user_id)
         hidden = _hidden_pairs(session, user_id)
-        excluded = _excluded(session, user_id)
         pinned = _pinned(session, user_id)
-        analyzed = [deck for deck in decks if deck["deck_id"] not in excluded]
+        analyzed = _analyses(session, decks, _excluded(session, user_id), deck_cards)
 
-        # Exemplaires déjà engagés dans les decks, par carte.
+        # Exemplaires déjà engagés dans les decks, par carte, et cartes que
+        # chaque deck n'attend pas : son commandant, les siennes, puis celles
+        # masquées. Un deck sans commandant ne réclame rien, mais garde ses
+        # exemplaires.
         used: dict[str, int] = {}
-        in_deck: dict[str, set[str]] = {}
-        for deck in decks:
-            keys = set()
-            for name, qty in deck_cards.get(deck["deck_id"], []):
+        passed = {deck["deck_id"]: _cmd_norms(deck["commander"]) for deck in decks}
+        for deck_id, listed in deck_cards.items():
+            for name, qty in listed:
                 k = _key(name)
                 used[k] = used.get(k, 0) + qty
-                keys.add(k)
-            in_deck[deck["deck_id"]] = keys
-
-        # Les decks écartés ont compté leurs exemplaires ci-dessus, mais ne
-        # proposent rien : leurs statistiques ne sont même pas chargées.
-        freq = {d["deck_id"]: _cmd_freq_db(d["commander"]) for d in analyzed}
+                passed.setdefault(deck_id, set()).add(k)
+        for deck_id, k in hidden:
+            passed.get(deck_id, set()).add(k)
 
         # Une entrée par carte : nom affiché, commandants concernés, popularité.
+        # Les decks écartés ont compté leurs exemplaires ci-dessus, mais ne
+        # proposent rien : leurs statistiques ne sont même pas lues.
         lines: dict[str, dict] = {}
-
-        def note(k: str, name: str, deck: dict) -> None:
-            data = freq[deck["deck_id"]].get(_normalize(name)) \
-                or freq[deck["deck_id"]].get(k) or {}
-            rate = float(data.get("inclusion_rate") or 0)
-            line = lines.setdefault(k, {"card_name": name, "decks": [], "popularity": 0.0})
-            line["decks"].append({
-                "deck_id": deck["deck_id"], "name": deck["name"],
-                "commander": deck["commander"], "inclusion_rate": round(rate, 1),
-            })
-            line["popularity"] = max(line["popularity"], rate)
-
+        ranked = _classements(session, analyzed, passed)
         for deck in analyzed:
-            ranked = sorted(freq[deck["deck_id"]].values(),
-                            key=lambda r: -(r["inclusion_rate"] or 0))
-            taken = 0
-            for row in ranked:
-                if taken >= SUGGESTIONS_PER_DECK:
-                    break
-                k = _key(row["card_name"])
-                # Une carte masquée cède sa place à la suivante du commandant.
-                if k in in_deck[deck["deck_id"]] or (deck["deck_id"], k) in hidden:
-                    continue
-                note(k, row["card_name"], deck)
-                taken += 1
+            # Une carte masquée cède sa place à la suivante du commandant.
+            wanted = (row for row in ranked[deck["commander"]]
+                      if row[0] not in passed[deck["deck_id"]])
+            for k, name, rate in islice(wanted, SUGGESTIONS_PER_DECK):
+                line = lines.setdefault(k, {"card_name": name, "decks": [], "popularity": 0.0})
+                line["decks"].append({
+                    "deck_id": deck["deck_id"], "name": deck["name"],
+                    "commander": deck["commander"], "inclusion_rate": round(rate, 1),
+                })
+                line["popularity"] = max(line["popularity"], rate)
         # Un exemplaire par deck qui la réclame, moins ceux restés libres.
         for k, line in lines.items():
             free = max(0, owned.get(k, 0) - used.get(k, 0))
@@ -434,6 +516,7 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
         "total": len(result) + len(pins),
         "cards": pins + result[:top],
         "decks_analyzed": len(analyzed),
+        "decks_unknown": sum(not ranked[deck["commander"]] for deck in analyzed),
         "decks_total": len(decks),
     }
 
@@ -451,47 +534,34 @@ def compute_new_cards(user_id: int) -> dict:
     Une carte déjà dans le deck ne lui est pas proposée. Une carte ajoutée à
     la buylist pour ce deck, ou sans deck, est marquée `pinned`.
     """
-    from .nouveautes import FENETRE_MOIS, nouvelles_cartes
-
     with SessionLocal() as session:
         decks = _load_decks(session, user_id)
         deck_cards = _load_deck_cards(session, user_id)
         owned = _owned(session, user_id)
-        excluded = _excluded(session, user_id)
         pinned = _pinned(session, user_id)
         pinned_for = {(r.card_key, r.deck_id) for r in session.execute(text("""
             SELECT card_key, deck_id FROM user_buylist_pinned_decks WHERE user_id = :uid
         """), {"uid": user_id})}
-        analyzed = [deck for deck in decks if deck["deck_id"] not in excluded]
+        analyzed = _analyses(session, decks, _excluded(session, user_id), deck_cards)
+        rates = taux_par_commandant(session, {d["commander"] for d in analyzed}, SEUIL_NOUVEAUTES)
+        cards = nouveautes_des_decks(
+            analyzed,
+            {deck_id: {compacte(_key(name)) for name, _ in listed}
+             for deck_id, listed in deck_cards.items()},
+            rates, _cartes_recentes(session), SEUIL_NOUVEAUTES)
 
-        # Plusieurs decks d'un même commandant : une seule lecture.
-        par_commandant: dict[str, list[dict]] = {}
-        cards = []
-        for deck in analyzed:
-            cmd = deck["commander"]
-            if cmd not in par_commandant:
-                par_commandant[cmd] = nouvelles_cartes(session, cmd)
-            in_deck = {_key(name) for name, _ in deck_cards.get(deck["deck_id"], [])}
-            for card in par_commandant[cmd]:
-                rate = float(card["inclusion_rate"] or 0)
-                k = _key(card["card_name"])
-                if rate < SEUIL_NOUVEAUTES or k in in_deck:
-                    continue
-                cards.append({
-                    "card_name": card["card_name"],
-                    "deck_id": deck["deck_id"], "deck_name": deck["name"],
-                    "commander": cmd, "inclusion_rate": round(rate, 1),
-                    "owned": owned.get(k, 0),
-                    # Une carte ajoutée sans deck vaut pour tous.
-                    "pinned": (k, deck["deck_id"]) in pinned_for
-                              or any(p["key"] == k and not p["decks"] for p in pinned),
-                })
+    # Une carte ajoutée sans deck vaut pour tous.
+    pinned_for_all = {pin["key"] for pin in pinned if not pin["decks"]}
+    for card in cards:
+        k = _key(card["card_name"])
+        card["owned"] = owned.get(k, 0)
+        card["pinned"] = k in pinned_for_all or (k, card["deck_id"]) in pinned_for
 
-    cards.sort(key=lambda r: (-r["inclusion_rate"], r["card_name"], r["deck_name"]))
     return {
         "cards": cards,
         "months": FENETRE_MOIS,
         "min_inclusion": SEUIL_NOUVEAUTES,
         "decks_analyzed": len(analyzed),
+        "decks_unknown": sum(deck["commander"] not in rates for deck in analyzed),
         "decks_total": len(decks),
     }

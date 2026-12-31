@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Ma buylist</title>
+<title>ManaMind — Mes achats</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,529 +17,806 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  /* La ligne « a acheter · popularite · commandants » est ce que l'ecran
-     apporte : rangee sur la ligne des metadonnees, elle partageait la largeur
-     de la vignette avec le prix et le nom des commandants etait tronque. Elle
-     prend sa propre ligne, en entier, sous le nom de la carte. */
-  .buylist .mtg-card__meta { flex-wrap: wrap; }
-  .buylist .mtg-card__meta > .dim {
-    flex-basis: 100%;
-    overflow: visible;
-    white-space: normal;
-    line-height: 1.35;
+  /* Au telephone, les boutons passent sous le texte qu'ils accompagnent. Sur
+     ordinateur ils s'alignent sur le bas : a droite, le haut de l'ecran porte
+     deja le reglage du zoom, qui les recouvrait. */
+  .buy-head, .buy-bar { flex-wrap: wrap; align-items: flex-end; }
+  .buy-head > .grow, .buy-bar > .grow { min-width: min(100%, 320px); }
+
+  /* Un nom de deck peut etre long : son menu ne repousse pas les autres
+     filtres a la ligne. */
+  .buy-filters .select { max-width: 300px; }
+
+  /* Le volet a deja son cadre : la legende n'en ajoute pas un second. */
+  .buy-help .legend { padding: 0; border: 0; background: none; }
+
+  /* La quantite et les commandants sont ce que l'ecran apporte : ils prennent
+     leur propre ligne, sous l'edition et le prix. */
+  .buy-grid .mtg-card__note { order: 1; flex: 1 1 100%; line-height: 1.4; color: var(--text-2); }
+  .buy-line { display: block; }
+  .buy-line b { white-space: nowrap; }
+  /* Au doigt, la zone d'appui depasse la ligne : le texte en reste au milieu. */
+  .buy-grid summary { align-content: center; }
+  .buy-grid .mtg-card__note > .avail { display: flex; }
+
+  /* « Non possedee » est l'ordinaire d'une liste d'achats : ecrit sous chaque
+     carte, il noyait celles que l'on a deja et qui servent ailleurs. */
+  .buy-grid .mtg-card__status:has(.avail--muted) { display: none; }
+  /* Vue compacte : on parcourt. Seul reste le doute qui peut eviter un achat. */
+  .buy-grid.card-grid--sm .mtg-card__status { display: none; }
+
+  /* Un deck et son commandant peuvent prendre deux lignes au telephone ; le
+     nombre de cartes, a cote, reste sur la sienne. */
+  .buy-group .fold__meta { flex: none; }
+  /* Le cadre du groupe retire 34 px a sa grille : au minimum ordinaire elle
+     perdait une colonne a 1024 px, et les cartes prenaient moitie plus de place. */
+  @media (min-width: 861px) {
+    .buy-group .card-grid:not(.card-grid--sm) { --card-min: 220px; }
   }
 
-  /* Vue compacte : la grille passe aux petites vignettes du socle. La ligne de
-     possession et le texte de la note prenaient a elles seules la hauteur
-     d'une carte ; seuls restent le nom, la note et « Masquer ». */
-  .buylist.card-grid--sm .mtg-card__owned { display: none; }
-  .buylist.card-grid--sm .mtg-card__meta { font-size: var(--text-xs); }
-  .buylist.card-grid--sm .mtg-card__actions .btn { width: 100%; }
-  /* Sans la note, l'espace reserve au-dessus de « Masquer » n'a plus rien a
-     separer : il se reduit au minimum, et le bouton s'aplatit. */
-  .buylist.card-grid--sm .mtg-card__bottom { padding-top: var(--sp-1); gap: 0; }
-  .buylist.card-grid--sm .mtg-card__actions .btn { padding-block: 2px; }
-
-  /* A 420 px, le titre et ses deux boutons ne tiennent plus sur une ligne :
-     les boutons passent dessous plutot que de deborder. */
-  .buylist-head { flex-wrap: wrap; }
-
-  /* La liste des decks peut en compter plusieurs dizaines : elle defile dans
-     la fenetre, et les boutons « tout cocher » restent visibles au-dessus. */
-  .buylist-decks { max-height: 50vh; overflow-y: auto; }
-  .buylist-decks .switch { width: 100%; min-width: 0; }
-
-  /* Groupes par deck : un en-tete cliquable replie le groupe, pour ne
-     parcourir que le deck que l'on complete. */
-  .buylist-group { margin-top: var(--sp-5); }
-  .buylist-group > summary {
-    display: flex; align-items: center; gap: var(--sp-2);
-    padding-block: var(--sp-2);
-    border-bottom: 1px solid var(--line);
-    cursor: pointer; list-style: none;
+  /* Une carte masquee s'ouvre par toute sa ligne : son nom seul n'offrait que
+     20 px au doigt. */
+  .buy-masked .row__main { position: relative; }
+  .buy-masked .row__title::after {
+    content: ""; position: absolute; inset: calc(-1 * var(--sp-3)) 0;
   }
-  .buylist-group > summary::-webkit-details-marker { display: none; }
-  /* Le chevron tourne d'un quart de tour quand le groupe est ouvert : seul
-     signe, sans texte, que l'en-tete se replie. */
-  .buylist-group__chevron {
-    display: inline-flex; width: 16px; height: 16px; color: var(--text-2);
-    transition: transform var(--dur-fast) var(--ease);
-  }
-  .buylist-group__chevron svg { width: 100%; height: 100%; }
-  .buylist-group[open] .buylist-group__chevron { transform: rotate(90deg); }
-  .buylist-group > .card-grid { margin-top: var(--sp-4); }
 
+  /* La liste peut compter plusieurs dizaines de decks : elle defile dans la
+     fenetre, et « Tout cocher » reste visible au-dessus. */
+  .buy-decks { max-height: 50vh; overflow-y: auto; }
+  .buy-decks .switch { width: 100%; min-width: 0; }
 </style>
 </head>
 <body>
 
 <div id="page">
-  <div class="stack-2">
-    <!-- Les deux reglages de la liste elle-meme, en tete : ils changent ce qui
-         est calcule, la barre d'outils plus bas ne change que l'affichage. -->
-    <div class="between buylist-head">
-      <h2 class="h2">Ma buylist</h2>
-      <div class="cluster-2">
-        <button class="btn btn--sm" id="decksBtn"
-                title="Choisir les decks dont la buylist propose les cartes manquantes"
-          >Decks analysés <span class="chip__count" id="decksCount">…</span></button>
-        <button class="btn btn--sm btn--primary" id="pinBtn"
-                title="Ajouter une carte à la main : elle reste dans la liste jusqu'à ce que vous la retiriez"
-          >Ajouter une carte</button>
-      </div>
+  <!-- Les deux reglages de la liste elle-meme, en tete : ils changent ce qui
+       est calcule, les filtres plus bas ne changent que l'affichage. -->
+  <div class="between buy-head">
+    <div class="stack-2 grow">
+      <h1 class="h2">Mes achats</h1>
+      <p class="muted small">Les cartes les plus jouées avec vos commandants et qui manquent
+        à leurs decks, hors terrains.</p>
     </div>
-    <p class="muted small">
-      Les cartes qui manquent à vos decks, d'après l'analyse de chacun d'eux :
-      les plus jouées par son commandant, terrains exclus. Une carte que vous
-      possédez déjà n'y figure que si tous vos exemplaires servent ailleurs.
-    </p>
+    <div class="cluster-2">
+      <button class="btn btn--sm" type="button" data-act="decks"
+              title="Choisir les decks dont la liste propose les cartes manquantes"
+        >Decks analysés <span class="chip__count" id="decksCount">…</span></button>
+      <button class="btn btn--sm btn--primary" type="button" data-act="add"
+              title="Ajouter une carte à la main : elle reste dans la liste jusqu’à ce que vous la retiriez"
+        >Ajouter une carte</button>
+    </div>
   </div>
 
   <!-- Les nouveautes ont leur onglet : elles ne manquent a aucun deck selon
        l'analyse, mais les decks du meme commandant les adoptent deja. -->
-  <div class="view-tabs" role="tablist" aria-label="Vues de la buylist">
-    <button class="view-tab" role="tab" type="button" data-view="list" aria-selected="true"
+  <div class="view-tabs" id="views" aria-label="Vues de mes achats">
+    <button class="view-tab" type="button" data-tab="liste"
             title="Les cartes qui manquent à vos decks">
-      Buylist <span class="view-tab__count" id="countList">…</span></button>
-    <button class="view-tab" role="tab" type="button" data-view="new" aria-selected="false"
-            title="Les cartes sorties depuis moins de six mois que jouent déjà les decks de vos commandants">
-      Nouveautés <span class="view-tab__count" id="countNew">…</span></button>
+      Ma liste <span class="view-tab__count" data-count="liste">…</span></button>
+    <button class="view-tab" type="button" data-tab="nouveautes"
+            title="Les cartes sorties récemment que jouent déjà les decks de vos commandants">
+      Nouveautés <span class="view-tab__count" data-count="nouveautes">…</span></button>
   </div>
 
-  <div class="toolbar">
-    <p class="small muted" id="summary"></p>
-    <!-- Un lien discret plutot que des onglets : la buylist reste l'ecran,
-         les cartes masquees ne servent qu'a revenir sur un choix. -->
-    <div class="cluster-2">
+  <div class="stack" id="view">
+    <div class="between buy-bar">
+      <div class="grow" id="summary"></div>
+      <div class="cluster-2">
+        <button class="btn btn--sm" type="button" id="openFilters">Filtres</button>
+        <button class="btn btn--sm" type="button" id="exportBtn" data-act="export" hidden
+                title="Télécharger toute la liste en texte, à importer sur Cardmarket ou Moxfield"
+          >Exporter</button>
+        <!-- Un lien discret plutot qu'un onglet : la liste reste l'ecran, les
+             cartes masquees ne servent qu'a revenir sur un choix. -->
+        <button class="btn btn--sm btn--ghost" type="button" id="maskedBtn" data-act="masked"></button>
+      </div>
+    </div>
+
+    <div class="filters-box buy-filters" id="filters">
       <!-- Des tranches de prix plutot qu'un plafond : on cherche ce qui se
            paie dans un budget donne, sans revoir les cartes moins cheres deja
            parcourues dans la tranche du dessous. -->
-      <div class="cluster-2" id="priceGroup">
-        <span class="filter-label">Prix</span>
-        <div class="chips" id="priceBands"></div>
+      <div class="filter-group" role="group" aria-label="Prix">
+        <span class="label">Prix</span>
+        <div class="chips" id="prices"></div>
       </div>
-      <button class="btn btn--sm" id="groupToggle" aria-pressed="false"
-              title="Ranger les cartes sous chaque deck qui les réclame, de A à Z"
-        >Grouper par deck</button>
-      <button class="btn btn--sm" id="compactToggle" aria-pressed="false"
-              title="Petites vignettes : nom, commandants et prix, pour voir plus de cartes à la fois"
-        >Vue compacte</button>
-      <button class="btn btn--sm" id="exportTxt"
-              title="Télécharger les recommandations en texte, importable sur Cardmarket ou Moxfield"
-        >Exporter (.txt)</button>
-      <button class="btn btn--sm btn--ghost" id="hiddenToggle" aria-pressed="false"
-        ><span id="hiddenLabel">Cartes masquées</span>
-         <span class="chip__count" id="hiddenCount">…</span></button>
+      <div class="filter-group">
+        <label class="label" for="deck">Deck</label>
+        <select class="select" id="deck"><option value="">Tous les decks</option></select>
+      </div>
+      <div class="filter-group" role="group" aria-label="Masquer" id="landsGroup" hidden>
+        <span class="label">Masquer</span>
+        <div class="chips">
+          <button class="chip" type="button" data-set="terrains" data-value="non">Terrains</button>
+        </div>
+      </div>
+      <div class="filter-group" role="group" aria-label="Affichage">
+        <span class="label">Affichage</span>
+        <div class="chips">
+          <button class="chip" type="button" data-pref="grouped"
+                  title="Ranger les cartes sous chaque deck qui les réclame, de A à Z"
+            >Grouper par deck</button>
+          <button class="chip" type="button" data-pref="compact"
+                  title="Petites vignettes, pour voir plus de cartes à la fois"
+            >Vue compacte</button>
+        </div>
+      </div>
     </div>
-  </div>
 
-  <div id="results"></div>
+    <div id="recap" hidden></div>
+
+    <details class="fold buy-help" id="help">
+      <summary>Comment lire cette liste ?</summary>
+      <div class="fold__body"></div>
+    </details>
+
+    <div id="results"></div>
+  </div>
 </div>
 
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Ma buylist', nav: 'buylist' });
+  const { el, els, esc, fmt } = MM;
+
+  /* ── Adresse et reglages d'affichage ──────────────────────────────────── */
+
+  const DEFAULTS = { vue: 'liste', prix: '', deck: '', terrains: '' };
+  const state = MM.urlState.read(DEFAULTS);
+
+  // Retenus par navigateur. Un stockage indisponible laisse la vue normale.
+  const PREFS = { grouped: 'mm_buylist_group', compact: 'mm_buylist_compact' };
+  const prefs = {};
+  Object.entries(PREFS).forEach(([key, name]) => {
+    try { prefs[key] = localStorage.getItem(name) === '1'; } catch { prefs[key] = false; }
+  });
+
+  const user = await MM.boot({ title: 'Mes achats', nav: 'buy' });
   if (!user) return;
 
-  const results = MM.el('#results');
-  let cards = [];
-  let resolved = {};
-  let hidden = [];
-  // Une carte remise peut reprendre sa place : la liste se recalcule alors au
-  // retour, plutot qu'a chaque bascule entre les deux vues.
-  let stale = true;
-  let view = 'list';
-  let decksAnalyzed = 0;
-  // Nouveautes : calculees a part, une fois, puis au retour apres un reglage.
-  let news = null;
-  let newsResolved = {};
-  let newsStale = true;
-  let newsLoading = null;
-  // Tranches de prix, communes aux deux onglets : chacune va de son bas
-  // (exclu) a son haut (inclus), la premiere part de zero. null = tous prix.
-  const BANDS = [
-    null,
-    { lo: 0, hi: 2, label: '0 – 2 €', title: '2 € et moins' },
-    { lo: 2, hi: 5, label: '2 – 5 €', title: 'Plus de 2 €, jusqu\'à 5 €' },
-    { lo: 5, hi: 10, label: '5 – 10 €', title: 'Plus de 5 €, jusqu\'à 10 €' },
-    { lo: 10, hi: 20, label: '10 – 20 €', title: 'Plus de 10 €, jusqu\'à 20 €' },
-    { lo: 20, hi: Infinity, label: '20 € et plus', title: 'Plus de 20 €' },
-  ];
-  let band = null;
-  MM.el('#priceBands').innerHTML = BANDS.map((entry, index) => `
-    <button class="chip" type="button" data-band="${index}"
-            aria-pressed="${entry === null}"
-            title="${entry === null ? 'Tous les prix' : entry.title}">
-      ${entry === null ? 'Tous' : entry.label}</button>`).join('');
+  const results = el('#results');
+  const summary = el('#summary');
+  const panel = el('#filters');
+  const trigger = el('#openFilters');
 
-  /** Une carte sans prix connu ne peut pas etre rangee dans une tranche :
-   *  elle sort de la liste des que l'on en choisit une. */
-  function inBand(price) {
-    if (band == null) return true;
-    if (price == null) return false;
-    return (band.lo === 0 ? price >= 0 : price > band.lo) && price <= band.hi;
-  }
-
-  function newsShown() {
-    return news ? news.cards.filter((card) =>
-      inBand((newsResolved[card.card_name] || {}).unit_price)) : [];
-  }
-
-  function listShown() {
-    return cards.filter((card) => inBand((resolved[card.card_name] || {}).unit_price));
-  }
-
-  // Vue compacte : un reglage d'affichage, retenu par navigateur. Un stockage
-  // indisponible laisse simplement la vue normale.
-  const COMPACT_KEY = 'mm_buylist_compact';
-  let compact = false;
-  try { compact = localStorage.getItem(COMPACT_KEY) === '1'; } catch {}
-
-  // Regroupement par deck, retenu comme la vue compacte, et commun aux deux
-  // onglets. Les groupes replies le restent jusqu'au rechargement.
-  const GROUP_KEY = 'mm_buylist_group';
-  let grouped = false;
-  try { grouped = localStorage.getItem(GROUP_KEY) === '1'; } catch {}
+  // Groupes replies : ils le restent quand la grille se redessine, et au
+  // retour sur la page.
   const folded = new Set();
+  const place = MM.place(() => ({ folded: [...folded] }));
+  ((place.saved || {}).folded || []).forEach((key) => folded.add(key));
+
+  /* ── Donnees ──────────────────────────────────────────────────────────── */
+
+  const sources = {
+    liste: { url: '/api/v2/buylist' },
+    nouveautes: { url: '/api/v2/buylist/new' },
+    masquees: { url: '/api/v2/buylist/hidden' },
+  };
+  if (!sources[state.vue]) state.vue = DEFAULTS.vue;
+
+  const decks = new Map();   // decks cites par les deux listes, pour le filtre
+
+  async function load(view) {
+    const data = await MM.api.get(sources[view].url);
+    data.cards.forEach((card, index) => { card.index = index; });
+    if (view === 'masquees') return data;
+    const info = await MM.resolveCards(data.cards.map((card) => card.card_name));
+    data.cards.forEach((card) => {
+      card.info = info[card.card_name] || {};
+      // Une nouveaute ne vise qu'un deck : elle se range et se filtre comme une
+      // carte de la liste.
+      card.decks = card.decks || [{ deck_id: card.deck_id, name: card.deck_name,
+        commander: card.commander, inclusion_rate: card.inclusion_rate }];
+      card.decks.forEach((deck) => decks.set(deck.deck_id, deck));
+    });
+    el('#decksCount').textContent =
+      `${fmt.int(data.decks_analyzed)}/${fmt.int(data.decks_total)}`;
+    return data;
+  }
+
+  /** Lit une vue. Une lecture faite ou en route est partagee ; `forget` la
+   *  perime, et sa reponse s'ignore alors : elle date d'avant le reglage. */
+  function read(view) {
+    const source = sources[view];
+    if (!source.reading) {
+      const turn = load(view).then((data) => {
+        if (source.reading === turn) Object.assign(source, { data, fresh: true });
+      });
+      source.reading = turn;
+      turn.catch(() => { if (source.reading === turn) source.reading = null; });
+    }
+    return source.reading;
+  }
+
+  const forget = (...views) => views.forEach((view) =>
+    Object.assign(sources[view], { reading: null, fresh: false }));
+
+  const noCount = (view) => els(`[data-count="${view}"]`)
+    .forEach((badge) => { badge.textContent = '—'; });
+
+  /** Les autres vues, pour leur compte, sans faire attendre celle qu'on lit. */
+  const readOthers = () => Object.keys(sources).filter((view) => view !== state.vue)
+    .forEach((view) => read(view).then(renderCounts, () => noCount(view)));
 
   // Les cartes des commandants, en tete de leur groupe : on y relit leurs
-  // effets avant de choisir quoi acheter. Resolues une fois, a l'ouverture.
-  let commanders = {};
-  const commanderParts = (name) => (name || '').split(/ & | \/ /).filter(Boolean);
-  async function loadCommanders() {
-    const decks = (await MM.api.get('/api/v2/buylist/decks')).decks || [];
-    commanders = await MM.resolveCards(decks.flatMap((deck) => commanderParts(deck.commander)));
+  // effets avant de choisir quoi acheter. Lues la premiere fois qu'on groupe.
+  const leads = {};
+  async function readLeads() {
+    const names = [...decks.values()].flatMap(({ commander }) =>
+      [commander, ...MM.commanders(commander)]).filter((name) => !leads[name]);
+    const info = await MM.resolveCards(names);
+    names.forEach((name) => { leads[name] = info[name] || {}; });
   }
 
-  function commanderTile(name) {
-    return MM.cardTile({ ...(commanders[name] || {}), card_name: name }, {
+  /** Les cartes qui menent un deck. Le nom entier d'abord : « Minsc & Boo, Timeless
+   *  Heroes » n'en est qu'une. */
+  const leadCards = (name) => ((leads[name] || {}).type_line ? [name] : MM.commanders(name));
+
+  /* ── Filtres ──────────────────────────────────────────────────────────── */
+
+  // Chaque tranche va de son bas (exclu) a son haut (inclus) ; la premiere
+  // part de zero.
+  const BANDS = {
+    '0-2': { lo: 0, hi: 2, label: '0 – 2 €', hint: '2 € et moins' },
+    '2-5': { lo: 2, hi: 5, label: '2 – 5 €', hint: 'Plus de 2 €, jusqu’à 5 €' },
+    '5-10': { lo: 5, hi: 10, label: '5 – 10 €', hint: 'Plus de 5 €, jusqu’à 10 €' },
+    '10-20': { lo: 10, hi: 20, label: '10 – 20 €', hint: 'Plus de 10 €, jusqu’à 20 €' },
+    '20-': { lo: 20, hi: Infinity, label: '20 € et plus', hint: 'Plus de 20 €' },
+  };
+  // Une adresse retouchee ne pose pas un filtre qu'aucune puce ne montre.
+  if (!BANDS[state.prix]) state.prix = '';
+  if (state.terrains !== 'non') state.terrains = '';
+
+  const isLand = (card) => (card.info.type_line || '').split('//')[0].includes('Land');
+
+  const TESTS = {
+    prix(card) {
+      const band = BANDS[state.prix];
+      const price = card.info.unit_price;
+      if (!band) return true;
+      // Une carte sans prix connu ne peut etre rangee dans aucune tranche.
+      if (price == null) return false;
+      return (band.lo === 0 ? price >= 0 : price > band.lo) && price <= band.hi;
+    },
+    deck: (card) => !state.deck || card.decks.some((deck) => deck.deck_id === state.deck),
+    terrains: (card) => !state.terrains || !isLand(card),
+  };
+  // L'analyse ecarte deja les terrains de la liste, pas des nouveautes.
+  const FILTERS = { liste: ['prix', 'deck'], nouveautes: ['prix', 'deck', 'terrains'], masquees: [] };
+
+  const kept = (view) => sources[view].data.cards.filter((card) => !card.gone);
+  const shown = (view, except) => kept(view).filter((card) =>
+    FILTERS[view].every((key) => key === except || TESTS[key](card)));
+
+  /** Le commandant d'un deck, sauf quand le nom du deck le dit deja. */
+  const leadOf = (deck) => (deck.name.includes(deck.commander) ? '' : deck.commander);
+  const deckLabel = (deck) => [deck.name, leadOf(deck)].filter(Boolean).join(' — ');
+  const chosenDeck = () => decks.get(state.deck)
+    || { deck_id: state.deck, name: 'Deck sans carte à acheter', commander: '' };
+
+  el('#prices').innerHTML = [['', { label: 'Tous', hint: 'Tous les prix' }],
+    ...Object.entries(BANDS)].map(([key, band]) => `
+    <button class="chip" type="button" data-set="prix" data-value="${key}"
+            title="${esc(band.hint)}">${esc(band.label)}</button>`).join('');
+
+  function renderFilters() {
+    els('.chip', panel).forEach((chip) => {
+      const { pref, set, value } = chip.dataset;
+      chip.setAttribute('aria-pressed', String(pref ? prefs[pref] : state[set] === value));
+    });
+    const { data } = sources[state.vue];
+    if (!data) return;
+    el('#landsGroup').hidden = state.vue !== 'nouveautes' || !data.cards.some(isLand);
+    const counts = new Map();
+    shown(state.vue, 'deck').forEach((card) => card.decks.forEach((deck) =>
+      counts.set(deck.deck_id, (counts.get(deck.deck_id) || 0) + 1)));
+    const options = [...decks.values()].filter((deck) => counts.get(deck.deck_id));
+    if (state.deck && !counts.get(state.deck)) options.push(chosenDeck());
+    el('#deck').innerHTML = '<option value="">Tous les decks</option>' + options
+      .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+      .map((deck) => `<option value="${esc(deck.deck_id)}">${esc(deckLabel(deck))} (${
+        fmt.int(counts.get(deck.deck_id) || 0)})</option>`).join('');
+    el('#deck').value = state.deck;
+  }
+
+  /** Filtres poses dans cette vue, et comment lever chacun. */
+  const activeFilters = () => FILTERS[state.vue].map((key) => ({
+    label: { prix: (BANDS[state.prix] || {}).label,
+             deck: state.deck && deckLabel(chosenDeck()),
+             terrains: state.terrains && 'Sans terrains' }[key],
+    clear: () => setFilters({ [key]: '' }),
+  })).filter((filter) => filter.label);
+
+  const filters = MM.filters({
+    panel, trigger, recap: el('#recap'), list: results, title: 'Filtrer mes achats',
+    active: activeFilters,
+    reset: clearFilters,
+    count: () => (sources[state.vue].data ? shown(state.vue).length : null),
+  });
+
+  function setFilters(values) {
+    Object.assign(state, values);
+    MM.urlState.write(state, DEFAULTS);
+    if (!sources[state.vue].data) {
+      // La liste arrive : elle se dessinera avec ces filtres.
+      renderFilters();
+      filters.refresh();
+      return;
+    }
+    render();
+    const { length } = activeFilters();
+    MM.announce(`${fmt.plural(shown(state.vue).length, 'carte')}${
+      length ? ` avec ${length > 1 ? 'ces filtres' : 'ce filtre'}` : ''}.`);
+  }
+
+  function clearFilters() { setFilters({ prix: '', deck: '', terrains: '' }); }
+
+  panel.addEventListener('click', (event) => {
+    const chip = event.target.closest('.chip');
+    if (!chip) return;
+    const { pref, set, value } = chip.dataset;
+    if (!pref) { setFilters({ [set]: state[set] === value ? '' : value }); return; }
+    prefs[pref] = !prefs[pref];
+    try { localStorage.setItem(PREFS[pref], prefs[pref] ? '1' : '0'); } catch { /* le temps de la visite */ }
+    renderFilters();
+    if (sources[state.vue].data) draw({ quiet: true });
+  });
+  el('#deck').addEventListener('change', (event) => setFilters({ deck: event.target.value }));
+
+  /* ── Vignettes ────────────────────────────────────────────────────────── */
+
+  /** Les commandants qui reclament la carte, chacun a son taux. Deux decks du
+   *  meme commandant ne font qu'une ligne, et trois lignes suffisent a juger :
+   *  les suivantes se deplient. */
+  function wantedBy(wanting) {
+    const byCommander = new Map();
+    wanting.forEach(({ commander, name, inclusion_rate: rate }) => {
+      if (!byCommander.has(commander)) byCommander.set(commander, { rate, names: [] });
+      byCommander.get(commander).names.push(name);
+    });
+    const lines = [...byCommander].map(([commander, { rate, names }]) => `
+      <span class="buy-line" title="${esc(names.join(' · '))}">${esc(commander)} <b>${
+        fmt.pct(rate, 0)}</b>${names.length > 1 ? ` (${fmt.int(names.length)} decks)` : ''}</span>`);
+    const rest = lines.splice(3);
+    return lines.join('') + (rest.length ? `<details>
+      <summary class="mtg-card__why">et ${fmt.plural(rest.length, 'autre')}</summary>
+      ${rest.join('')}</details>` : '');
+  }
+
+  /** Une carte sortie dans une extension ouverte est peut-etre deja la, sans
+   *  etre enregistree : autant le verifier avant d'acheter. */
+  const doubt = ({ opened, status }) => (opened && (prefs.compact || status !== 'assumed')
+    ? MM.availability.chip('assumed', { hint: 'Elle sort en commune ou peu commune dans une '
+      + 'extension que vous avez ouverte : vous en avez peut-être un exemplaire non enregistré.' })
+    : '');
+
+  const CHOOSE_DECKS = { label: 'Choisir les decks analysés', hint: 'pour toute la liste',
+    icon: 'decks', act: 'decks' };
+
+  const listTile = (card) => MM.cardTile(
+    { unit_price: null, ...card.info, card_name: card.card_name }, {
+      variant: 'buy',
+      // Les commandants sont nommes sous la carte : en chercher un repeterait
+      // ce que l'ecran dit deja.
+      without: ['commander'],
+      flag: card.pinned ? 'Ajoutée' : '',
+      flagTitle: 'Ajoutée à la main : elle reste jusqu’à ce que vous la retiriez',
+      note: `<b class="buy-line accent">${fmt.int(card.to_buy)} à acheter</b>${
+        prefs.compact ? '' : wantedBy(card.decks)}${doubt(card.info)}`,
+      // Une carte ajoutee se retire ; « Masquer » ne viserait que les decks qui
+      // la reclament, et elle resterait affichee.
+      menu: [card.pinned
+        ? { label: 'Retirer de mes achats', icon: 'trash', act: 'unpin' }
+        : { label: 'Masquer', hint: 'ne plus la proposer pour ces decks', icon: 'eye', act: 'hide' },
+      CHOOSE_DECKS],
+      data: { index: card.index },
+    });
+
+  /** Ce que dit et fait la vignette d'une nouveaute, selon qu'elle est deja
+   *  dans les achats de son deck. */
+  const newsAction = ({ pinned }) => ({
+    flag: pinned ? 'Ajoutée' : '',
+    flagTitle: 'Dans vos achats pour ce deck',
+    primary: pinned
+      ? { label: prefs.compact ? 'Retirer' : 'Retirer de mes achats', icon: 'close', act: 'pin' }
+      : { label: prefs.compact ? 'Ajouter' : 'Ajouter à mes achats', icon: 'plus', act: 'pin' },
+  });
+
+  // Une carte jouee par deux commandants revient deux fois : chacun a son taux,
+  // et c'est pour un deck precis qu'on la met de cote. Le deck ne se nomme que
+  // s'il ne porte pas deja le nom de son commandant.
+  const newsTile = (card) => MM.cardTile(
+    { unit_price: null, ...card.info, card_name: card.card_name }, {
+      variant: 'buy', without: ['commander'], ...newsAction(card),
+      note: `${wantedBy(card.decks)}${MM.deckEyebrow(card.commander, card.deck_name)
+        ? `<span class="buy-line dim">${esc(card.deck_name)}</span>` : ''}${doubt(card.info)}`,
+      menu: ['buy', CHOOSE_DECKS],
+      data: { index: card.index },
+    });
+
+  function leadTile(name) {
+    // Le commandant est la pour se relire, pas pour s'acheter : ni prix, ni
+    // disponibilite.
+    const { unit_price, status, ...lead } = leads[name] || {};
+    return MM.cardTile({ ...lead, card_name: name }, {
+      variant: 'buy', without: ['buy', 'manage', 'sell', 'commander'],
       flag: 'Commandant', flagTitle: 'Le commandant du deck, pour relire ses effets',
-      context: null, market: false, commander: false,
-      note: '<span class="dim">commandant du deck</span>',
+      data: { lead: 1 },
     });
   }
 
-  /**
-   * Les vignettes, en une grille ou rangees par deck. `decksOf` donne les
-   * decks d'une carte : elle parait sous chacun. Une carte sans deck (ajoutee
-   * a la main) ouvre la liste, dans son propre groupe.
-   */
-  function cardsGrid(list, decksOf, tileOf) {
-    const cls = `card-grid buylist ${compact ? 'card-grid--sm' : ''}`;
-    if (!grouped) {
-      return `<div class="${cls}" style="margin-top:var(--sp-4)">${list.map(tileOf).join('')}</div>`;
-    }
+  const LOOSE = '_loose';
+
+  /** Les vignettes, en une grille ou rangees par deck. Une carte parait sous
+   *  chaque deck qui la reclame ; une carte ajoutee a la main que rien ne
+   *  reclame ouvre la liste, dans son propre groupe. */
+  function gridHtml(cards, tile) {
+    const grid = (tiles) => `<div class="card-grid buy-grid ${
+      prefs.compact ? 'card-grid--sm' : ''}">${tiles.join('')}</div>`;
+    if (!prefs.grouped) return grid(cards.map(tile));
     const groups = new Map();
-    const loose = [];
-    list.forEach((card) => {
-      const decks = decksOf(card);
-      if (!decks.length) loose.push(card);
-      decks.forEach((deck) => {
+    cards.forEach((card) => {
+      const owners = card.decks.length ? card.decks
+        : [{ deck_id: LOOSE, name: 'Ajoutées à la main', commander: '' }];
+      owners.filter((deck) => !state.deck || deck.deck_id === state.deck).forEach((deck) => {
         if (!groups.has(deck.deck_id)) groups.set(deck.deck_id, { deck, cards: [] });
         groups.get(deck.deck_id).cards.push(card);
       });
     });
-    const ordered = [...groups.values()].sort((a, b) =>
-      (a.deck.name || '').localeCompare(b.deck.name || '', 'fr'));
-    if (loose.length) ordered.unshift({
-      deck: { deck_id: '_loose', name: 'Ajoutées à la main' }, cards: loose });
-    return ordered.map(({ deck, cards: inGroup }) => `
-      <details class="buylist-group" data-group="${MM.esc(deck.deck_id)}"
-               ${folded.has(deck.deck_id) ? '' : 'open'}>
+    const loose = ({ deck }) => Number(deck.deck_id === LOOSE);
+    return `<div class="folds">${[...groups.values()]
+      .sort((a, b) => loose(b) - loose(a) || a.deck.name.localeCompare(b.deck.name, 'fr'))
+      .map(({ deck, cards: inside }) => `
+      <details class="fold buy-group" data-group="${esc(deck.deck_id)}" ${folded.has(deck.deck_id) ? '' : 'open'}>
         <summary>
-          <span class="buylist-group__chevron" aria-hidden="true">${MM.icons.chevron}</span>
-          <span class="h3">${MM.esc(deck.name)}</span>
-          ${deck.commander && !(deck.name || '').includes(deck.commander)
-            ? `<span class="small dim truncate">${MM.esc(deck.commander)}</span>` : ''}
+          <span>${esc(deck.name)}
+            <span class="dim">${esc(leadOf(deck))}</span></span>
+          <span class="fold__meta">${fmt.plural(inside.length, 'carte')}</span>
         </summary>
-        <div class="${cls}">${commanderParts(deck.commander).map(commanderTile).join('')}${
-          inGroup.map(tileOf).join('')}</div>
-      </details>`).join('');
+        <div class="fold__body">${grid([
+          ...leadCards(deck.commander).map(leadTile), ...inside.map(tile)])}</div>
+      </details>`).join('')}</div>`;
   }
 
-  /** Les commandants concernes, en entier : trois au plus, puis le compte. */
-  function commandersText(decks) {
-    const names = decks.map((deck) => deck.commander || deck.name);
-    const shown = names.slice(0, 3).map(MM.esc).join(' · ');
-    const rest = names.length - 3;
-    return rest > 0 ? `${shown} et ${MM.fmt.int(rest)} autre${rest > 1 ? 's' : ''}` : shown;
-  }
+  results.addEventListener('toggle', ({ target }) => {
+    if (!target.matches('[data-group]')) return;
+    if (target.open) folded.delete(target.dataset.group);
+    else folded.add(target.dataset.group);
+  }, true);
 
-  async function loadHidden() {
-    try {
-      hidden = (await MM.api.get('/api/v2/buylist/hidden')).cards || [];
-    } catch { hidden = []; }
-    MM.el('#hiddenCount').textContent = MM.fmt.int(hidden.length);
-  }
+  /* ── Affichage ────────────────────────────────────────────────────────── */
 
-  /** Calcule la buylist, sans rien afficher : l'onglet Nouveautes la
-   *  recalcule en arriere-plan pour tenir son compte a jour. */
-  async function loadList() {
-    const data = await MM.api.get('/api/v2/buylist');
-    cards = data.cards;
-    decksAnalyzed = data.decks_analyzed;
-    MM.el('#decksCount').textContent =
-      `${MM.fmt.int(data.decks_analyzed)}/${MM.fmt.int(data.decks_total)}`;
-    resolved = await MM.resolveCards(cards.map((card) => card.card_name));
-    MM.el('#countList').textContent = MM.fmt.int(listShown().length);
-    stale = false;
-  }
-
-  /** Recalcule et affiche la vue courante, apres un reglage qui la change.
-   *  Les nouveautes dependent des memes decks : elles se recalculent aussi. */
-  async function refreshList() {
-    stale = true;
-    newsStale = true;
-    if (view === 'new') { await show('new'); return; }
-    await show('list');
-    loadNews().catch(() => {});
-  }
-
-  /** Charge les nouveautes ; un appel en cours est partage plutot que double. */
-  function loadNews() {
-    if (!newsStale && news) return Promise.resolve();
-    if (newsLoading) return newsLoading;
-    newsLoading = (async () => {
-      const data = await MM.api.get('/api/v2/buylist/new');
-      const names = data.cards.map((card) => card.card_name);
-      newsResolved = await MM.resolveCards(names);
-      news = data;
-      newsStale = false;
-      MM.el('#countNew').textContent = MM.fmt.int(newsShown().length);
-    })().finally(() => { newsLoading = null; });
-    return newsLoading;
-  }
-
-  function renderNews() {
-    const list = newsShown();
-    MM.el('#countNew').textContent = MM.fmt.int(list.length);
-    MM.el('#summary').innerHTML = list.length
-      ? `${MM.fmt.plural(list.length, 'nouveauté')} · sorties depuis moins de
-         ${MM.fmt.int(news.months)} mois, jouées par au moins
-         ${MM.fmt.pct(news.min_inclusion, 0)} des decks de vos commandants`
-      : '';
-    if (!list.length && news.cards.length) {
-      results.innerHTML = MM.empty({
-        icon: 'coin', title: 'Aucune nouveauté dans cette tranche de prix',
-        text: 'Choisissez une autre tranche de prix pour en voir davantage.' });
-      return;
-    }
-    if (!list.length) {
-      results.innerHTML = MM.empty(news.decks_analyzed ? {
-        icon: 'check', title: 'Aucune nouveauté à découvrir',
-        text: 'Les cartes récentes que jouent vos commandants sont déjà dans leur deck.' } : {
-        icon: 'decks', title: 'Aucun deck analysé',
-        text: 'Choisissez dans « Decks analysés » les decks dont les nouveautés vous intéressent.' });
-      return;
-    }
-    results.innerHTML = `
-      ${compact ? '' : MM.legend([
-        { icon: 'chart', strong: 'x % :',
-          text: 'part des decks de ce commandant qui jouent la carte ; une carte jouée par deux de vos commandants paraît une fois pour chacun.' },
-        { icon: 'plus', strong: 'Ajouter à ma buylist :',
-          text: 'pour le deck de ce commandant ; la carte rejoint l\'onglet Buylist, où elle reste jusqu\'à ce que vous la retiriez.' },
-      ])}
-      ${cardsGrid(list, (card) => [{ deck_id: card.deck_id, name: card.deck_name,
-                                     commander: card.commander }], (card) => {
-        // Une vignette par commandant : une carte jouee par deux commandants
-        // revient deux fois, chacune a son propre taux.
-        const index = news.cards.indexOf(card);
-        return MM.cardTile({
-          ...(newsResolved[card.card_name] || {}),
-          card_name: card.card_name,
-          owned: card.owned,
-        }, {
-          context: null,
-          market: !compact,
-          commander: false,
-          note: compact ? '' : `<b class="accent">${MM.fmt.pct(card.inclusion_rate, 0)}</b>
-            · <span title="${MM.esc(card.deck_name)}">${MM.esc(card.commander)}</span>`,
-          actions: [{
-            label: card.pinned ? 'Dans ma buylist' : 'Ajouter à ma buylist',
-            act: `pin:${index}`, done: card.pinned,
-            title: card.pinned
-              ? `Retirer ${card.card_name} de votre buylist pour ${card.deck_name}`
-              : `Ajouter ${card.card_name} à votre buylist pour ${card.deck_name}`,
-          }],
-        });
-      })}`;
-  }
-
-  function renderSummary() {
-    const cards = listShown();
-    if (!cards.length) { MM.el('#summary').textContent = ''; return; }
-    // Cout estime au prix de reference du site : la tendance de l'edition la
-    // moins chere, multipliee par le nombre d'exemplaires a acheter.
+  /** Ce que coute la liste affichee, et ce que ce total couvre. */
+  function totalHtml(cards) {
+    const all = kept('liste');
+    const pinned = all.filter((card) => card.pinned).length;
+    const wanted = sources.liste.data.total - pinned;
     const copies = cards.reduce((sum, card) => sum + card.to_buy, 0);
-    const cost = cards.reduce((sum, card) => {
-      const price = (resolved[card.card_name] || {}).unit_price;
-      return sum + (price ? price * card.to_buy : 0);
-    }, 0);
-    MM.el('#summary').innerHTML = `${MM.fmt.plural(cards.length, 'carte')} ·
-      ${MM.fmt.plural(copies, 'exemplaire')} ·
-      environ <span class="strong">${MM.fmt.eur(cost)}</span>`;
+    const priced = cards.filter((card) => card.info.unit_price != null);
+    const cost = priced.reduce((sum, card) => sum + card.info.unit_price * card.to_buy, 0);
+    // Les quantites valent pour tous les decks : sous le nom d'un seul, un
+    // montant passerait pour ce que coute ce deck.
+    const amount = priced.length > 0 && !state.deck;
+    const notes = [
+      wanted > all.length - pinned && `${cards.length < all.length ? 'Parmi les' : 'Les'} ${
+        fmt.int(all.length - pinned)} plus jouées des ${fmt.int(wanted)} cartes qui manquent à vos decks.`,
+      state.deck && 'Les quantités valent pour tous vos decks.',
+      amount && priced.length < cards.length
+        && `Sans compter ${fmt.plural(cards.length - priced.length, 'carte')} sans prix connu.`,
+      amount && 'Prix de l’édition la moins chère, hors frais de port.',
+    ].filter(Boolean);
+    return `<p class="small">${fmt.plural(cards.length, 'carte')} · ${fmt.plural(copies, 'exemplaire')}${
+      amount ? ` · environ <b>${fmt.eur(cost)}</b>` : ''}</p>
+      <p class="xs muted">${notes.join(' ')}</p>`;
   }
 
-  function renderList() {
-    renderSummary();
-    if (!cards.length && !decksAnalyzed) {
-      results.innerHTML = MM.empty({
-        icon: 'decks', title: 'Aucun deck analysé',
-        text: 'Choisissez dans « Decks analysés » les decks dont la buylist doit '
-          + 'proposer les cartes manquantes, ou ajoutez une carte à la main.' });
-      return;
-    }
-    if (!cards.length) {
-      results.innerHTML = MM.empty({
-        icon: 'check', title: 'Rien à acheter',
-        text: 'Les cartes les plus jouées par vos commandants sont déjà dans leur deck '
-          + 'ou libres dans votre collection.' });
-      return;
-    }
-    const shown = listShown();
-    MM.el('#countList').textContent = MM.fmt.int(shown.length);
-    if (!shown.length) {
-      results.innerHTML = MM.empty({
-        icon: 'coin', title: 'Aucune carte dans cette tranche de prix',
-        text: 'Choisissez une autre tranche de prix pour en voir davantage.' });
-      return;
-    }
-    // La legende explique « × n » et « x % », que la vue compacte n'affiche
-    // pas : elle n'y occuperait que de la hauteur.
-    results.innerHTML = `
-      ${compact ? '' : MM.legend([
-        { icon: 'coin', strong: '× n :',
-          text: 'un exemplaire par deck qui la réclame, moins vos exemplaires libres.' },
+  const VIEWS = {
+    liste: {
+      summary: totalHtml,
+      body: (cards) => gridHtml(cards, listTile),
+      help: [
+        { icon: 'cart', strong: 'À acheter :',
+          text: 'un exemplaire par deck qui réclame la carte, moins vos exemplaires libres. '
+            + 'Une carte « À vérifier » n’est pas déduite.' },
         { icon: 'chart', strong: 'x % :',
-          text: 'part des decks de ce commandant qui jouent la carte, la plus haute parmi vos commandants.' },
-        { icon: 'eye', strong: 'Masquer :',
-          text: 'ne plus recommander la carte pour les decks indiqués ; « Cartes masquées » permet de la remettre.' },
-        ...(cards.some((card) => card.pinned) ? [{ icon: 'plus', strong: 'Ajoutée :',
-          text: 'carte ajoutée à la main ; elle reste en tête de liste jusqu\'à ce que vous la retiriez.' }] : []),
-      ])}
-      ${cardsGrid(shown, (card) => card.decks, (card) => {
-        const decks = card.decks.map((deck) =>
-          `${deck.commander} (${MM.fmt.pct(deck.inclusion_rate, 0)})`).join('\n');
-        // Une carte ajoutee a la main que l'analyse ne reclame pas n'a ni
-        // popularite ni commandant a montrer.
-        const why = card.decks.length
-          ? ` · ${MM.fmt.pct(card.popularity, 0)}
-              · <span title="${MM.esc(decks)}">${commandersText(card.decks)}</span>`
-          : ' · ajoutée à la main';
-        return MM.cardTile({
-          ...(resolved[card.card_name] || {}),
-          card_name: card.card_name,
-        }, {
-          ...(card.pinned ? { flag: 'Ajoutée',
-            flagTitle: 'Ajoutée à la main : elle reste jusqu\'à ce que vous la retiriez' } : {}),
-          // Aucun deck ni collection a regler ici : on regarde quoi acheter.
-          context: null,
-          // En vue compacte, l'achat et la vente cedent la place : la vue sert
-          // a parcourir, et deux boutons par vignette doublaient sa hauteur.
-          market: !compact,
-          // Les commandants sont nommes sous la carte : la recherche « Dans
-          // quel commandant ? » repeterait ce que l'ecran dit deja.
-          commander: false,
-          // En vue compacte, la ligne « quantite · popularite · commandants »
-          // prenait jusqu'a cinq lignes sous une vignette de 116 px : elle s'y
-          // efface, la vue normale et l'export la gardent.
-          note: compact ? '' : `<b class="accent">× ${MM.fmt.int(card.to_buy)}</b>${why}`,
-          // Une carte ajoutee se retire ; « Masquer » ne viserait que les
-          // decks qui la reclament, et elle resterait affichee.
-          actions: card.pinned ? [{
-            label: 'Retirer', act: 'unpin', variant: 'ghost',
-            title: `Retirer ${card.card_name} de la buylist`,
-          }] : [{
-            label: 'Masquer', act: 'hide', variant: 'ghost',
-            title: `Ne plus recommander ${card.card_name} pour `
-              + card.decks.map((deck) => deck.commander).join(', '),
-          }],
-        });
-      })}`;
+          text: 'part des decks de ce commandant qui jouent la carte.' },
+        { icon: 'eye', strong: 'Masquer, dans le menu « … » :',
+          text: 'ne plus proposer la carte pour ces decks. « Masquées » permet de la remettre.' },
+        { icon: 'plus', strong: 'Ajoutée :',
+          text: 'choisie à la main, elle reste en tête jusqu’à ce que vous la retiriez.' },
+      ],
+    },
+    nouveautes: {
+      summary: (cards) => `<p class="small">${fmt.plural(cards.length, 'nouveauté')}</p>
+        <p class="xs muted">Sorties depuis moins de ${fmt.int(sources.nouveautes.data.months)} mois
+          et jouées par au moins ${fmt.pct(sources.nouveautes.data.min_inclusion, 0)}
+          des decks de vos commandants.</p>`,
+      body: (cards) => gridHtml(cards, newsTile),
+      help: [
+        { icon: 'chart', strong: 'x % :',
+          text: 'part des decks de ce commandant qui jouent la carte. Jouée par deux de vos '
+            + 'commandants, elle paraît une fois pour chacun.' },
+        { icon: 'plus', strong: 'Ajouter à mes achats :',
+          text: 'pour le deck de ce commandant. Elle rejoint « Ma liste », où elle reste '
+            + 'jusqu’à ce que vous la retiriez.' },
+      ],
+    },
+    masquees: {
+      summary: (cards) => `<p class="small">${fmt.plural(cards.length, 'carte masquée', 'cartes masquées')}</p>
+        <p class="xs muted">« Remettre » une carte la propose de nouveau à vos decks.</p>`,
+      body: (cards) => `<div class="rows buy-masked">${cards.map((card) => `
+        <div class="row" data-index="${card.index}">
+          <div class="row__main">
+            <button class="row__title" type="button" data-card-detail="${esc(card.card_name)}"
+              >${esc(card.card_name)}</button>
+            <p class="row__sub">Masquée pour ${esc([...new Set(card.decks.map((deck) =>
+              deck.commander || 'un deck supprimé'))].join(' · '))}</p>
+          </div>
+          <div class="row__aside">
+            <button class="btn btn--sm" type="button" data-act="restore"
+                    aria-label="Remettre ${esc(card.card_name)} dans la liste">Remettre</button>
+          </div>
+        </div>`).join('')}</div>`,
+    },
+  };
+
+  // Rien a en dire tant que la collection est vide.
+  const OWNED_HELP = [
+    { icon: 'layers', strong: 'Déjà utilisée :',
+      text: 'vous la possédez, mais vos decks utilisent tous vos exemplaires. '
+        + 'Sans mention, vous ne la possédez pas.' },
+    { icon: 'help', strong: 'À vérifier :',
+      text: 'elle sort en commune ou peu commune dans une extension que vous avez ouverte. '
+        + 'Vous en avez peut-être un exemplaire non enregistré.' },
+  ];
+
+  /** Une vue sans carte dit pourquoi, et quoi faire ensuite. */
+  function nothing() {
+    const { data } = sources[state.vue];
+    if (state.vue === 'masquees') {
+      return MM.empty({ icon: 'check', title: 'Aucune carte masquée',
+        text: 'Les cartes que vous masquez dans votre liste se retrouvent ici : '
+          + 'vous pouvez les y remettre.' });
+    }
+    if (kept(state.vue).length) {
+      return MM.empty({ icon: 'filter', title: 'Aucune carte ne correspond',
+        text: 'Élargissez les filtres pour retrouver des cartes.',
+        action: { label: 'Effacer les filtres', act: 'reset' } });
+    }
+    if (!data.decks_total) {
+      return MM.empty({ icon: 'decks', title: 'Aucun deck à compléter',
+        text: 'Importez un deck, ou désignez le commandant de ceux que vous avez : les cartes '
+          + 'qui leur manquent s’afficheront ici.',
+        action: { label: 'Importer un deck', href: '/collection/import?type=deck' } });
+    }
+    if (!data.decks_analyzed) {
+      return MM.empty({ icon: 'decks', title: 'Aucun deck analysé',
+        text: 'Vous avez écarté tous vos decks. Choisissez ceux dont vous voulez voir '
+          + 'les cartes manquantes, ou ajoutez une carte à la main.',
+        action: { label: 'Choisir les decks', act: 'decks' } });
+    }
+    // Un commandant que personne ne joue encore : « deja dans leurs decks » serait
+    // une affirmation sans rien pour la fonder.
+    if (data.decks_unknown === data.decks_analyzed) {
+      return MM.empty({ icon: 'info', title: 'Rien à quoi comparer vos decks',
+        text: 'Nous ne connaissons encore aucun autre deck '
+          + `${data.decks_unknown > 1 ? 'de vos commandants' : 'de votre commandant'}. `
+          + 'Vous pouvez ajouter des cartes à la main.' });
+    }
+    const silent = data.decks_unknown ? ` ${fmt.plural(data.decks_unknown, 'deck ne se compare',
+      'decks ne se comparent')} à rien\u00a0: nous ne connaissons aucun autre deck de ${
+      data.decks_unknown > 1 ? 'leur' : 'son'} commandant.` : '';
+    return MM.empty(state.vue === 'nouveautes' ? {
+      icon: 'sparkle', title: 'Aucune nouveauté à découvrir',
+      text: `Aucune carte sortie depuis moins de ${fmt.int(data.months)} mois et jouée par au moins ${
+        fmt.pct(data.min_inclusion, 0)} des decks de vos commandants ne manque aux vôtres.${silent}` } : {
+      icon: 'check', title: 'Rien à acheter',
+      text: 'Les cartes les plus jouées avec vos commandants sont déjà dans leurs decks, '
+        + `libres dans votre collection ou masquées.${silent}` });
   }
 
-  function renderHidden() {
-    MM.el('#summary').textContent = '';
-    if (!hidden.length) {
-      results.innerHTML = MM.empty({
-        icon: 'check', title: 'Aucune carte masquée',
-        text: 'Les cartes que vous masquez dans la buylist apparaîtront ici, '
-          + 'et pourront y être remises.' });
+  function renderCounts() {
+    els('[data-count]').forEach((badge) => {
+      const view = badge.dataset.count;
+      if (sources[view].data) badge.textContent = fmt.int(shown(view).length);
+    });
+  }
+
+  /** Tout ce qui entoure les cartes : total, filtres, comptes des vues. */
+  function renderFrame() {
+    const { vue } = state;
+    const any = vue !== 'masquees' && kept(vue).length > 0;
+    const cards = shown(vue);
+    summary.innerHTML = cards.length ? VIEWS[vue].summary(cards) : '';
+    [panel, trigger].forEach((item) => { item.hidden = !any; });
+    el('#help').hidden = !any || !cards.length;
+    if (any) {
+      el('#help .fold__body').innerHTML = MM.legend([...VIEWS[vue].help,
+        ...(cards.some((card) => card.info.status !== 'unknown') ? OWNED_HELP : [])]);
+    }
+    // L'export ne concerne que la liste, et la prend entiere.
+    el('#exportBtn').hidden = !any || vue !== 'liste';
+    renderCounts();
+    renderFilters();
+    filters.refresh();
+  }
+
+  function render() {
+    const cards = shown(state.vue);
+    renderFrame();
+    // Sans collection, les quantites ne retranchent rien : la liste le dit.
+    const note = state.vue !== 'masquees'
+      && MM.availability.emptyNote(cards.map((card) => card.info));
+    MM.keepFocus(() => {
+      results.innerHTML = !cards.length ? nothing() : `
+        <div class="stack">${note ? `<div class="stack-2">${note}
+          <p class="small muted">La liste compte donc toutes les cartes qui manquent à vos decks,
+          même celles que vous avez peut-être déjà.</p></div>` : ''}
+          ${VIEWS[state.vue].body(cards)}</div>`;
+    });
+    place.restore();
+  }
+
+  let drawing = 0;
+
+  /** Dessine la vue en cours. `quiet` laisse la liste en place pendant qu'elle
+   *  se recalcule. */
+  async function draw({ quiet = false } = {}) {
+    const mine = (drawing += 1);
+    const { vue } = state;
+    if (!quiet && !sources[vue].fresh) {
+      summary.innerHTML = '<p class="small muted">Calcul de la liste…</p>';
+      results.innerHTML = `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(12)}</div>`;
+    }
+    try {
+      await read(vue);
+      // Sans leur illustration, les commandants gardent leur nom.
+      if (prefs.grouped) await readLeads().catch(() => {});
+    } catch (error) {
+      if (mine !== drawing) return;
+      if (quiet) { MM.toast.error(error.message); return; }
+      summary.innerHTML = '';
+      [panel, trigger, el('#help')].forEach((item) => { item.hidden = true; });
+      results.innerHTML = MM.failure(error.message);
+      noCount(vue);
+      readOthers();
       return;
     }
-    results.innerHTML = `<div class="rows">${hidden.map((card) => `
-      <div class="row">
-        <span class="row__main">
-          <span class="row__title truncate">${MM.esc(card.card_name)}</span>
-          <span class="row__sub">Masquée pour ${commandersText(card.decks)}</span>
-        </span>
-        <span class="row__aside">
-          <button class="btn btn--sm" data-restore="${MM.esc(card.card_name)}"
-                  title="Recommander à nouveau cette carte pour tous vos decks">Remettre</button>
-        </span>
-      </div>`).join('')}</div>`;
+    // Un changement de vue pendant le calcul l'emporte.
+    if (mine !== drawing) return;
+    render();
+    readOthers();
   }
 
-  async function show(next) {
-    view = next;
-    MM.els('.view-tab').forEach((tab) => tab.setAttribute('aria-selected',
-      String(tab.dataset.view === (view === 'new' ? 'new' : 'list'))));
-    // L'export et les cartes masquees ne concernent que la buylist.
-    MM.el('#exportTxt').hidden = view === 'new';
-    MM.el('#hiddenToggle').hidden = view === 'new';
-    MM.el('#groupToggle').hidden = view === 'hidden';
-    MM.el('#priceGroup').hidden = view === 'hidden';
-    if (view === 'new') {
-      if (newsStale || !news) {
-        results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
-        MM.el('#summary').textContent = '';
-        try {
-          await loadNews();
-        } catch (err) {
-          if (view === 'new') results.innerHTML = MM.empty({
-            icon: 'warning', title: 'Calcul impossible', text: err.message });
-          return;
-        }
+  function show(view) {
+    state.vue = view;
+    MM.urlState.write(state, DEFAULTS);
+    const masked = view === 'masquees';
+    el('#exportBtn').hidden = true;
+    el('#maskedBtn').hidden = view === 'nouveautes';
+    el('#maskedBtn').innerHTML = masked ? `${MM.icons.back}Retour à mes achats`
+      : '<span class="sr-only">Cartes </span>Masquées <span class="chip__count" data-count="masquees">…</span>';
+    renderFilters();
+    return draw();
+  }
+
+  const tabs = MM.tabs(el('#views'), { panel: el('#view'), onSelect: show });
+
+  /* ── Actions ──────────────────────────────────────────────────────────── */
+
+  /** Un geste a la fois dans `host` : pendant l'envoi, et le temps d'un
+   *  double-clic apres, dont le second appui defaisait le premier. Desactiver
+   *  le bouton ferait perdre sa place au clavier. */
+  async function once(host, task) {
+    if (performance.now() < (host._ready || 0)) return;
+    host._ready = Infinity;
+    try { await task(); } catch (error) { MM.toast.error(error.message); }
+    host._ready = performance.now() + 500;
+  }
+
+  /** Retire une carte de la liste sans la redessiner : la grille ne saute pas.
+   *  Rangee par deck, la carte part de chaque groupe. Au clavier, la lecture
+   *  reprend sur la carte suivante. */
+  function drop(card, tile) {
+    card.gone = true;
+    sources.liste.data.total -= 1;
+    const all = els('[data-tile]', results);
+    const at = all.indexOf(tile);
+    all.filter((other) => other.dataset.index === tile.dataset.index).forEach((other) => {
+      const group = other.closest('[data-group]');
+      other.remove();
+      if (!group) return;
+      const left = els('[data-index]', group).length;
+      if (left) el('.fold__meta', group).textContent = fmt.plural(left, 'carte');
+      else group.remove();
+    });
+    if (shown('liste').length) renderFrame(); else render();
+    if (document.activeElement !== document.body) return;
+    const next = [...all.slice(at), ...all.slice(0, at).reverse()].find((other) => other.isConnected);
+    (next ? el('.mtg-card__name', next) : el('#page')).focus({ preventScroll: true });
+  }
+
+  // Plusieurs reglages d'affilee ne lancent qu'un calcul.
+  const recount = MM.debounce(readOthers, 600);
+
+  const ACTS = {
+    retry: () => draw(),
+    reset: clearFilters,
+    masked: () => show(state.vue === 'masquees' ? 'liste' : 'masquees'),
+    decks: openDecks,
+    add: openAdd,
+    export: exportTxt,
+
+    hide: (card, tile) => once(tile, async () => {
+      await MM.api.post('/api/v2/buylist/hidden', {
+        card_name: card.card_name, deck_ids: card.decks.map((deck) => deck.deck_id) });
+      // La carte suivante de chaque commandant n'apparaitra qu'au prochain
+      // affichage, pour ne pas faire sauter la grille a chaque appui.
+      forget('liste', 'masquees');
+      drop(card, tile);
+      readOthers();
+      MM.toast.ok(`${card.card_name} ne sera plus proposée pour ${fmt.plural(card.decks.length, 'deck')}.`);
+    }),
+
+    unpin: (card, tile) => once(tile, async () => {
+      await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: card.card_name }));
+      MM.toast.ok(`${card.card_name} est retirée de vos achats.`);
+      forget('liste', 'nouveautes');
+      drop(card, tile);
+      // L'analyse peut la reclamer : elle reprend alors sa place.
+      draw({ quiet: true });
+    }),
+
+    pin: (card, tile) => once(tile, async () => {
+      const { card_name, deck_id, deck_name } = card;
+      if (card.pinned) {
+        // Une carte ajoutee sans deck vaut pour tous : la retirer d'ici la
+        // laisse aux autres decks qui la montrent encore ajoutee.
+        const keep = kept('nouveautes').filter((other) => other !== card && other.pinned
+          && other.card_name === card_name).map((other) => other.deck_id);
+        await MM.api.del('/api/v2/buylist/pinned'
+          + MM.api.qs({ card_name, deck_id, keep_for: keep }));
+      } else {
+        await MM.api.post('/api/v2/buylist/pinned', { card_name, deck_id });
       }
-      // Un changement d'onglet pendant le calcul l'emporte.
-      if (view === 'new') renderNews();
-      return;
-    }
-    const toggle = MM.el('#hiddenToggle');
-    toggle.setAttribute('aria-pressed', String(view === 'hidden'));
-    MM.el('#hiddenLabel').textContent =
-      view === 'hidden' ? 'Retour à la buylist' : 'Cartes masquées';
-    if (view === 'hidden') { renderHidden(); return; }
-    if (stale) {
-      results.innerHTML = `<div class="card-grid">${MM.cardSkeletons(12)}</div>`;
-      MM.el('#summary').textContent = '';
-      try {
-        await loadList();
-      } catch (err) {
-        results.innerHTML = MM.empty({
-          icon: 'warning', title: 'Calcul impossible', text: err.message });
-        return;
-      }
-    }
-    if (view === 'list') renderList();
-  }
+      card.pinned = !card.pinned;
+      MM.updateTile(tile, { options: newsAction(card) });
+      MM.toast.ok(`${card_name} est ${card.pinned ? 'ajoutée à' : 'retirée de'} vos achats `
+        + `pour « ${deck_name} ».`);
+      forget('liste');
+      recount();
+    }),
 
-  MM.els('.view-tab').forEach((tab) => tab.addEventListener('click', () => {
-    if (tab.getAttribute('aria-selected') === 'true' && view !== 'hidden') return;
-    show(tab.dataset.view);
-  }));
+    // Toute la liste attend : la ligne suivante prend la place de celle qui
+    // part, et le second temps d'un double-clic la remettait aussi.
+    restore: (card, row) => once(results, async () => {
+      await MM.api.del('/api/v2/buylist/hidden' + MM.api.qs({ card_name: card.card_name }));
+      MM.toast.ok(`${card.card_name} est de nouveau proposée.`);
+      const at = els('.row', results).indexOf(row);
+      card.gone = true;
+      forget('liste');
+      render();
+      readOthers();
+      const left = els('[data-act="restore"]', results);
+      (left[Math.min(at, left.length - 1)] || el('#maskedBtn')).focus({ preventScroll: true });
+    }),
+  };
 
-  function applyCompact() {
-    MM.el('#compactToggle').setAttribute('aria-pressed', String(compact));
-  }
+  el('#page').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    const act = button && ACTS[button.dataset.act];
+    if (!act) return;
+    const host = button.closest('[data-index]');
+    act(host && sources[state.vue].data.cards[host.dataset.index], host);
+  });
 
-  MM.el('#compactToggle').addEventListener('click', () => {
-    compact = !compact;
-    try { localStorage.setItem(COMPACT_KEY, compact ? '1' : '0'); } catch {}
-    applyCompact();
-    if (view === 'list' && !stale) renderList();
-    if (view === 'new' && news && !newsStale) renderNews();
+  // Une carte rangee dans la collection n'est plus a acheter, ou moins : la
+  // liste se recalcule derriere la fiche ouverte.
+  const recalculate = MM.debounce(() => draw({ quiet: true }), 600);
+  document.addEventListener('mm:card-change', () => {
+    forget('liste', 'nouveautes');
+    recalculate();
   });
 
   /**
@@ -549,13 +826,10 @@
    * seraient lus comme la seconde face d'une carte double.
    */
   function exportTxt() {
-    if (!cards.length) {
-      MM.toast.error('Aucune recommandation à exporter.');
-      return;
-    }
+    const cards = kept('liste');
     const today = new Date().toISOString().slice(0, 10);
     const lines = [
-      `// Ma buylist ManaMind — ${today}`,
+      `// Mes achats ManaMind — ${today}`,
       `// ${cards.length} cartes, ${cards.reduce((sum, card) => sum + card.to_buy, 0)} exemplaires`,
       '',
     ];
@@ -569,266 +843,112 @@
     const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `buylist-${today}.txt`;
+    link.download = `achats-${today}.txt`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
-  MM.el('#exportTxt').addEventListener('click', exportTxt);
+  /* ── Decks analyses ───────────────────────────────────────────────────── */
 
-  function applyGroup() {
-    MM.el('#groupToggle').setAttribute('aria-pressed', String(grouped));
-  }
-  MM.el('#groupToggle').addEventListener('click', () => {
-    grouped = !grouped;
-    try { localStorage.setItem(GROUP_KEY, grouped ? '1' : '0'); } catch {}
-    applyGroup();
-    if (view === 'list' && !stale) renderList();
-    if (view === 'new' && news && !newsStale) renderNews();
-  });
-  applyGroup();
-  // Un groupe replie le reste quand la grille se redessine.
-  results.addEventListener('toggle', (event) => {
-    const group = event.target.closest && event.target.closest('[data-group]');
-    if (!group) return;
-    if (group.open) folded.delete(group.dataset.group);
-    else folded.add(group.dataset.group);
-  }, true);
-
-  MM.el('#priceBands').addEventListener('click', (event) => {
-    const chip = event.target.closest('[data-band]');
-    if (!chip) return;
-    band = BANDS[Number(chip.dataset.band)];
-    MM.els('[data-band]', MM.el('#priceBands')).forEach((other) =>
-      other.setAttribute('aria-pressed', String(other === chip)));
-    // Les deux onglets comptent dans la tranche choisie, l'autre aussi.
-    if (!stale) MM.el('#countList').textContent = MM.fmt.int(listShown().length);
-    if (news && !newsStale) MM.el('#countNew').textContent = MM.fmt.int(newsShown().length);
-    if (view === 'list' && !stale) renderList();
-    if (view === 'new' && news && !newsStale) renderNews();
-  });
-  applyCompact();
-
-  MM.el('#hiddenToggle').addEventListener('click', () =>
-    show(view === 'hidden' ? 'list' : 'hidden'));
-
-  results.addEventListener('click', async (event) => {
-    const pin = event.target.closest('[data-act^="pin:"]');
-    if (pin) {
-      const card = news && news.cards[Number(pin.dataset.act.slice(4))];
-      if (!card) return;
-      pin.disabled = true;
-      try {
-        if (card.pinned) {
-          // Les autres vignettes de la carte, encore dans la buylist, la
-          // gardent : une carte ajoutee sans deck ne quitte que celui-ci.
-          const keep = news.cards.filter((other) => other !== card && other.pinned
-            && other.card_name === card.card_name).map((other) => other.deck_id);
-          await MM.api.del('/api/v2/buylist/pinned?card_name='
-            + encodeURIComponent(card.card_name)
-            + '&deck_id=' + encodeURIComponent(card.deck_id)
-            + (keep.length ? '&keep_for=' + encodeURIComponent(keep.join(',')) : ''));
-          MM.toast.ok(`${card.card_name} est retirée de la buylist pour ${card.commander}.`);
-        } else {
-          await MM.api.post('/api/v2/buylist/pinned',
-            { card_name: card.card_name, deck_id: card.deck_id });
-          MM.toast.ok(`${card.card_name} est ajoutée à la buylist pour ${card.commander}.`);
-        }
-        card.pinned = !card.pinned;
-        // La buylist se recalculera a son prochain affichage ; son compte suit
-        // des maintenant.
-        stale = true;
-        loadList().catch(() => {});
-        renderNews();
-      } catch (err) {
-        MM.toast.error(err.message);
-        pin.disabled = false;
-      }
-      return;
-    }
-
-    const hide = event.target.closest('[data-act="hide"]');
-    if (hide) {
-      const card = cards.find((item) => item.card_name === hide.dataset.card);
-      if (!card) return;
-      hide.disabled = true;
-      try {
-        await MM.api.post('/api/v2/buylist/hidden', {
-          card_name: card.card_name,
-          deck_ids: card.decks.map((deck) => deck.deck_id),
-        });
-        // La vignette part tout de suite ; la carte suivante de chaque
-        // commandant n'apparaitra qu'au prochain calcul, pour ne pas faire
-        // sauter la grille a chaque clic.
-        cards = cards.filter((item) => item !== card);
-        // Groupee par deck, la carte parait sous chacun : la grille entiere
-        // se redessine, dans le meme ordre.
-        if (grouped) renderList(); else hide.closest('.mtg-card').remove();
-        renderSummary();
-        stale = true;
-        await loadHidden();
-        MM.toast.ok(`${card.card_name} ne sera plus recommandée pour `
-          + `${MM.fmt.plural(card.decks.length, 'deck')}.`);
-      } catch (err) {
-        MM.toast.error(err.message);
-        hide.disabled = false;
-      }
-      return;
-    }
-
-    const unpin = event.target.closest('[data-act="unpin"]');
-    if (unpin) {
-      const name = unpin.dataset.card;
-      unpin.disabled = true;
-      try {
-        await MM.api.del('/api/v2/buylist/pinned?card_name=' + encodeURIComponent(name));
-        MM.toast.ok(`${name} est retirée de la buylist.`);
-        // Recalculee plutot que retiree de la grille : l'analyse peut
-        // reclamer la carte, qui reprend alors sa place parmi les autres.
-        await refreshList();
-      } catch (err) {
-        MM.toast.error(err.message);
-        unpin.disabled = false;
-      }
-      return;
-    }
-
-    const restore = event.target.closest('[data-restore]');
-    if (restore) {
-      restore.disabled = true;
-      try {
-        await MM.api.del('/api/v2/buylist/hidden?card_name='
-          + encodeURIComponent(restore.dataset.restore));
-        stale = true;
-        await loadHidden();
-        renderHidden();
-        MM.toast.ok(`${restore.dataset.restore} est de nouveau recommandable.`);
-      } catch (err) {
-        MM.toast.error(err.message);
-        restore.disabled = false;
-      }
-    }
-  });
-
-  /* ── Decks analyses ─────────────────────────────────────────────── */
-
-  async function openDecksDialog() {
-    let decks;
+  async function openDecks() {
+    let analysed;
     try {
-      decks = (await MM.api.get('/api/v2/buylist/decks')).decks || [];
-    } catch (err) {
-      MM.toast.error(err.message);
+      analysed = (await MM.api.get('/api/v2/buylist/decks')).decks;
+    } catch (error) {
+      MM.toast.error(error.message);
       return;
     }
-
     const dialog = MM.modal({
       title: 'Decks analysés',
-      body: decks.length ? `<div class="stack">
-        <p class="small muted">La buylist propose les cartes qui manquent aux decks
-          cochés. Les cartes d'un deck décoché restent comptées comme prises dans
-          votre collection. Un nouveau deck est analysé d'office.</p>
+      focusBox: true,
+      body: analysed.length ? `<div class="stack">
+        <p class="small muted">Votre liste propose les cartes qui manquent aux decks
+          cochés. Les cartes d’un deck décoché restent comptées comme prises dans
+          votre collection. Un nouveau deck est analysé d’office.</p>
         <div class="cluster-2">
-          <button class="btn btn--sm btn--ghost" data-all="1">Tout cocher</button>
-          <button class="btn btn--sm btn--ghost" data-all="0">Tout décocher</button>
+          <button class="btn btn--sm btn--ghost" type="button" data-all="1">Tout cocher</button>
+          <button class="btn btn--sm btn--ghost" type="button" data-all="">Tout décocher</button>
         </div>
-        <div class="stack buylist-decks">${decks
-          .slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'))
+        <div class="stack-2 buy-decks">${analysed
+          .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
           .map((deck) => `
           <label class="switch">
-            <input type="checkbox" value="${MM.esc(deck.deck_id)}"
-                   ${deck.included ? 'checked' : ''}>
+            <input type="checkbox" value="${esc(deck.deck_id)}" ${deck.included ? 'checked' : ''}>
             <span class="switch__track"></span>
-            <span class="truncate">
-              <span class="strong">${MM.esc(deck.name)}</span>
-              ${deck.commander && deck.commander !== deck.name
-                ? `<span class="dim xs" style="display:block">${MM.esc(deck.commander)}</span>`
-                : ''}
+            <span>
+              <span class="strong">${esc(deck.name)}</span>
+              <span class="buy-line dim xs">${esc(leadOf(deck))}</span>
             </span>
           </label>`).join('')}</div>
       </div>` : MM.empty({
         icon: 'decks', title: 'Aucun deck à analyser',
         text: 'Seuls les decks dont le commandant est connu peuvent être analysés.' }),
-      footer: decks.length ? `<button class="btn" data-cancel>Annuler</button>
-               <button class="btn btn--primary" data-save>Enregistrer</button>` : '',
+      footer: analysed.length ? `<button class="btn" type="button" data-close>Annuler</button>
+        <button class="btn btn--primary" type="button" data-save>Enregistrer</button>` : '',
     });
+    const boxes = els('.buy-decks input', dialog.root);
 
     dialog.root.addEventListener('click', async (event) => {
-      if (event.target.closest('[data-cancel]')) return dialog.close();
       const all = event.target.closest('[data-all]');
-      if (all) {
-        MM.els('.buylist-decks input', dialog.root)
-          .forEach((box) => { box.checked = all.dataset.all === '1'; });
-        return;
-      }
+      if (all) boxes.forEach((box) => { box.checked = Boolean(all.dataset.all); });
       const save = event.target.closest('[data-save]');
       if (!save) return;
-      const excluded = MM.els('.buylist-decks input', dialog.root)
-        .filter((box) => !box.checked).map((box) => box.value);
+      const excluded = boxes.filter((box) => !box.checked).map((box) => box.value);
       save.disabled = true;
       try {
         await MM.api.put('/api/v2/buylist/decks', { excluded });
-        dialog.close();
-        MM.toast.ok(`${MM.fmt.plural(decks.length - excluded.length, 'deck')} analysé`
-          + `${decks.length - excluded.length > 1 ? 's' : ''}.`);
-        await refreshList();
-      } catch (err) {
-        MM.toast.error(err.message);
+      } catch (error) {
+        MM.toast.error(error.message);
         save.disabled = false;
+        return;
       }
+      dialog.close();
+      MM.toast.ok(`${fmt.plural(boxes.length - excluded.length, 'deck analysé', 'decks analysés')}.`);
+      forget('liste', 'nouveautes');
+      draw();
     });
   }
 
-  /* ── Ajouter une carte a la main ────────────────────────────────── */
+  /* ── Ajouter une carte a la main ──────────────────────────────────────── */
 
-  function openPinDialog() {
+  function openAdd() {
     const dialog = MM.modal({
       title: 'Ajouter une carte',
       body: `<div class="stack">
-        <p class="small muted">La carte reste en tête de la buylist, un exemplaire,
-          jusqu'à ce que vous la retiriez — même si vous la possédez déjà.</p>
+        <p class="small muted">La carte reste en tête de votre liste, un exemplaire,
+          jusqu’à ce que vous la retiriez — même si vous la possédez déjà.</p>
         <div class="field">
-          <label class="label" for="pinInput">Nom de la carte</label>
-          <input class="input" id="pinInput" data-recall type="text" autocomplete="off"
+          <label class="label" for="addInput">Nom de la carte</label>
+          <input class="input" id="addInput" data-recall type="text" autocomplete="off"
                  placeholder="Rechercher une carte…">
         </div>
       </div>`,
     });
-    const input = MM.el('#pinInput', dialog.root);
-
-    async function pin(name) {
+    const input = el('#addInput', dialog.root);
+    MM.autocomplete(input, async (card) => {
       input.disabled = true;
       try {
-        const result = await MM.api.post('/api/v2/buylist/pinned', { card_name: name });
+        const added = await MM.api.post('/api/v2/buylist/pinned',
+          { card_name: card.name || card.card_name });
         dialog.close();
-        MM.toast.ok(`${result.card_name} est ajoutée à la buylist.`);
-        await refreshList();
-      } catch (err) {
-        MM.toast.error(err.message);
+        MM.toast.ok(`${added.card_name} est ajoutée à vos achats.`);
+        forget('liste', 'nouveautes');
+        draw();
+      } catch (error) {
+        MM.toast.error(error.message);
         input.disabled = false;
         input.focus();
       }
-    }
-
-    MM.autocomplete(input, (card) => pin(card.name || card.card_name));
-    input.focus();
+    });
   }
 
-  MM.el('#decksBtn').addEventListener('click', openDecksDialog);
-  MM.el('#pinBtn').addEventListener('click', openPinDialog);
+  /* ── Ouverture ────────────────────────────────────────────────────────── */
 
-  await loadHidden();
-  await show('list');
-  // Sans les commandants resolus, la vignette ne montre que le nom : la
-  // grille se redessine des qu'ils arrivent.
-  loadCommanders().then(() => {
-    if (!grouped) return;
-    if (view === 'list' && !stale) renderList();
-    if (view === 'new' && news && !newsStale) renderNews();
-  }).catch(() => {});
-  // Le compte de l'onglet Nouveautes, sans attendre qu'on l'ouvre.
-  loadNews().catch(() => { MM.el('#countNew').textContent = '—'; });
+  const asked = state.vue;
+  tabs.select(asked === 'nouveautes' ? asked : 'liste');
+  if (asked === 'masquees') show(asked);
 })();
 </script>
 </body>

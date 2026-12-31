@@ -17,20 +17,46 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  .profile-hero { min-height: 220px; }
+  /* Le portrait et le nom se posent au bas de l'illustration, qui garde de quoi
+     se montrer au-dessus d'eux. */
+  .profile-hero { min-height: 220px; display: flex; align-items: flex-end; }
   .profile-hero .hero__body {
-    flex-direction: row; align-items: flex-end; gap: var(--sp-5);
+    flex: 1; flex-direction: row; align-items: flex-end; gap: var(--sp-5);
     max-width: none; padding-top: var(--sp-8);
   }
   .profile-hero .avatar { border: 2px solid var(--line-strong); box-shadow: var(--shadow-md); }
 
-  .avatar-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--sp-2); }
+  .profile-columns { align-items: start; row-gap: var(--sp-6); }
+  /* Tout est fait : la place des premiers pas laissait un ecart. */
+  .profile-steps:empty { display: none; }
+
+  /* Six cartes au plus : une rangee, ou deux de trois quand la colonne est
+     etroite. Une derniere seule sur sa ligne semblait mise a part. */
+  .avatar-choice { container-type: inline-size; }
+  .avatar-picker { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-2); }
+  @container (max-width: 440px) {
+    .avatar-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
   .avatar-option { border-radius: var(--r-md); overflow: hidden; border: 2px solid transparent; aspect-ratio: 1; }
   .avatar-option img { width: 100%; height: 100%; object-fit: cover; }
   .avatar-option[aria-pressed="true"] { border-color: var(--accent); }
 
+  /* Le texte cede avant le bouton : son icone s'ecrasait jusqu'a disparaitre. */
+  .profile-columns .between > .btn { flex-shrink: 0; }
+
+  /* Le panneau donne deja la marge : la ligne la doublait. */
+  .profile-figures .row { padding-inline: 0; }
+  .profile-figures .empty { padding: var(--sp-4) 0; }
+
   @media (max-width: 860px) {
+    .profile-hero { display: block; }
     .profile-hero .hero__body { flex-direction: column; align-items: flex-start; }
+  }
+  @media (max-width: 680px) {
+    /* Sur sa ligne : dans le coin, le nom de la carte recouvrait celui du
+       commandant favori. */
+    .profile-hero .hero__credit { position: relative; right: 0; bottom: 0; display: block;
+      padding: 0 var(--sp-5) var(--sp-4); text-align: right; }
   }
 </style>
 </head>
@@ -39,7 +65,7 @@
 <div id="page">
   <section class="hero profile-hero" id="hero">
     <div class="hero__body">
-      <div class="skeleton" style="width:92px;height:92px;border-radius:999px"></div>
+      <div class="skeleton" style="width:92px;height:92px;border-radius:var(--r-full)"></div>
       <div class="stack-2 grow">
         <div class="skeleton skeleton--text" style="width:200px;height:28px"></div>
         <div class="skeleton skeleton--text" style="width:140px"></div>
@@ -47,91 +73,142 @@
     </div>
   </section>
 
-  <div class="grid-2" style="align-items:start">
+  <div class="grid-2 profile-columns">
     <div class="stack-6">
-      <div class="panel">
+      <section class="panel">
         <div class="panel__head"><h2 class="h3">Identité</h2></div>
-        <div class="panel__body stack">
+        <form class="panel__body stack" id="identity" novalidate>
           <div class="field">
             <label class="label" for="displayName">Pseudo</label>
-            <input class="input" id="displayName" type="text" maxlength="40"
-                   placeholder="Votre pseudo">
+            <input class="input" id="displayName" type="text" maxlength="40" autocomplete="nickname"
+                   aria-describedby="displayNameError" data-ready disabled>
+            <p class="small" id="displayNameError" style="color:var(--danger)" hidden></p>
           </div>
           <div class="field">
             <label class="label" for="email">Adresse e-mail</label>
-            <input class="input" id="email" type="email" disabled>
-            <p class="xs dim">L'adresse ne peut pas être modifiée depuis cette page.</p>
+            <input class="input" id="email" type="email" aria-describedby="emailNote" disabled>
+            <p class="xs dim" id="emailNote">L’adresse ne peut pas être modifiée depuis cette page.</p>
           </div>
           <div class="field">
             <label class="label" for="favCommander">Commandant favori</label>
             <div class="autocomplete">
               <input class="input" id="favCommander" data-recall type="text" autocomplete="off"
-                     placeholder="Rechercher une carte…">
+                     placeholder="Rechercher une carte…" data-ready disabled>
             </div>
           </div>
           <div class="cluster" style="justify-content:flex-end">
-            <button class="btn btn--primary" id="saveIdentity">Enregistrer</button>
+            <button class="btn btn--primary" id="saveIdentity" data-ready disabled>Enregistrer</button>
           </div>
-        </div>
-      </div>
+        </form>
+      </section>
 
-      <div class="panel">
+      <section class="panel">
         <div class="panel__head">
           <div class="stack-2">
             <h2 class="h3">Carte fétiche</h2>
-            <p class="xs dim">Elle sert d'avatar et habille votre accueil.</p>
+            <p class="xs dim">Elle sert d’avatar et habille votre accueil.</p>
           </div>
         </div>
         <div class="panel__body stack">
-          <div class="autocomplete">
-            <input class="input" id="avatarSearch" data-recall type="text" autocomplete="off"
-                   placeholder="Rechercher une carte…">
+          <div class="field">
+            <label class="label" for="avatarSearch">Rechercher une carte fétiche</label>
+            <div class="autocomplete">
+              <input class="input" id="avatarSearch" data-recall type="text" autocomplete="off"
+                     placeholder="Nom de la carte" data-ready disabled>
+            </div>
           </div>
-          <p class="label">Ou choisissez parmi vos plus belles cartes</p>
-          <div class="avatar-picker" id="avatarPicker"></div>
+          <div class="field avatar-choice" id="avatarPicker">
+            <div class="skeleton skeleton--text" style="width:220px;max-width:100%"></div>
+            <div class="avatar-picker">
+              <div class="skeleton avatar-option"></div><div class="skeleton avatar-option"></div>
+              <div class="skeleton avatar-option"></div><div class="skeleton avatar-option"></div>
+              <div class="skeleton avatar-option"></div><div class="skeleton avatar-option"></div>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
+
+      <div class="profile-steps" id="steps"></div>
     </div>
 
     <div class="stack-6">
-      <div class="panel" id="progressPanel"></div>
-
-      <div class="panel">
-        <div class="panel__head"><h2 class="h3">Ma collection en chiffres</h2></div>
-        <div class="panel__body">
-          <div class="rows" id="statRows"></div>
+      <section class="panel">
+        <div class="panel__head">
+          <h2 class="h3" id="chiffres" tabindex="-1">Ma collection en chiffres</h2></div>
+        <div class="panel__body profile-figures" id="figures">
+          <div class="skeleton" style="height:384px"></div>
         </div>
-      </div>
+      </section>
 
-      <div class="panel">
-        <div class="panel__head"><h2 class="h3">Données</h2></div>
+      <section class="panel">
+        <div class="panel__head"><h2 class="h3">Participer à ManaMind</h2></div>
         <div class="panel__body stack">
           <div class="between">
             <div>
-              <p class="strong small">Marquer ma collection à jour</p>
-              <p class="xs dim">Remet à zéro le rappel de mise à jour.</p>
+              <p class="strong small">Une idée, un défaut, une carte mal reconnue&nbsp;?</p>
+              <p class="xs dim">Le message arrive avec votre compte, sans autre saisie.</p>
             </div>
-            <button class="btn btn--sm" id="markChecked">Confirmer</button>
+            <button class="btn btn--sm" type="button" data-act="feedback">Donner mon avis</button>
           </div>
           <hr class="divider">
           <div class="between">
             <div>
-              <p class="strong small" style="color:var(--danger)">Vider ma collection</p>
-              <p class="xs dim">Supprime tous les exemplaires. Vos decks sont conservés.</p>
+              <p class="strong small">Un don libre, sur Ko-fi</p>
+              <p class="xs dim">L’application reste entièrement utilisable sans.</p>
             </div>
-            <button class="btn btn--sm btn--danger" id="clearCollection">Tout supprimer</button>
+            <a class="btn btn--sm" id="support" href="https://ko-fi.com/middel7" target="_blank"
+               rel="noopener noreferrer"><span>Soutenir ManaMind<span
+                 class="sr-only"> (nouvel onglet)</span></span></a>
           </div>
-          <hr class="divider">
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel__head"><h2 class="h3">Données</h2></div>
+        <div class="panel__body stack">
+          <div class="stack" id="openedSets" hidden>
+            <div class="between">
+              <div>
+                <p class="strong small">Mes extensions ouvertes</p>
+                <p class="xs dim"><span id="openedSetsCount"></span>, dont les communes et peu
+                  communes sont supposées disponibles.</p>
+              </div>
+              <a class="btn btn--sm" href="/collection/boosters">Modifier<span
+                class="sr-only"> mes extensions ouvertes</span></a>
+            </div>
+            <hr class="divider">
+          </div>
+          <div class="stack" id="collectionData">
+            <div class="between">
+              <div>
+                <p class="strong small">Marquer ma collection à jour</p>
+                <p class="xs dim">Remet à zéro le rappel de mise à jour.</p>
+              </div>
+              <button class="btn btn--sm" type="button" data-act="checked"
+                aria-label="Confirmer que ma collection est à jour">Confirmer</button>
+            </div>
+            <hr class="divider">
+            <div class="between">
+              <div>
+                <p class="strong small" style="color:var(--danger)">Vider ma collection</p>
+                <p class="xs dim">Supprime tous les exemplaires. Vos decks sont conservés.</p>
+              </div>
+              <button class="btn btn--sm btn--danger" type="button" data-act="clear"
+                aria-label="Tout supprimer de ma collection">Tout supprimer</button>
+            </div>
+            <hr class="divider">
+          </div>
           <div class="between">
             <div>
               <p class="strong small" style="color:var(--danger)">Supprimer mon compte</p>
               <p class="xs dim">Efface le compte, la collection et les decks.
-                <a href="/mentions-legales#confidentialite" style="color:var(--accent)">Vos données</a></p>
+                <a class="accent" href="/mentions-legales#confidentialite">Vos données</a></p>
             </div>
-            <button class="btn btn--sm btn--danger" id="deleteAccount">Supprimer</button>
+            <button class="btn btn--sm btn--danger" type="button" data-act="delete-account"
+              aria-label="Supprimer mon compte">Supprimer</button>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   </div>
 </div>
@@ -139,248 +216,367 @@
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Mon profil', nav: 'profile' });
-  if (!user) return;
+  const { esc, el, els } = MM;
+  const { int, eur, date, since, plural } = MM.fmt;
 
-  let data;
-  try {
-    data = await MM.api.get('/api/profile');
-  } catch (err) {
-    MM.toast.error(err.message);
-    return;
+  /* Deux lectures, lancees avant MM.boot qui attend la session : l'identite
+     s'affiche sans attendre les chiffres, et reste reglable s'ils echouent. */
+  const URLS = { account: '/api/profile', numbers: '/api/dashboard' };
+  const read = (key) => MM.api.get(URLS[key])
+    .then((value) => ({ value }), (error) => ({ error }));
+  const first = { account: read('account'), numbers: read('numbers') };
+
+  if (!await MM.boot({ title: 'Mon profil', nav: 'profile' })) return;
+  el('#support').insertAdjacentHTML('beforeend', MM.icons.external);
+
+  let account = null;    // { user, profile }
+  let numbers;           // chiffres, etapes et plus belles cartes ; null apres un echec
+
+  /* ── Identite ─────────────────────────────────────────────────────────── */
+
+  /** La carte fetiche, ou les initiales a defaut. */
+  function portrait() {
+    const { user, profile } = account;
+    return profile.avatar_scryfall_id
+      ? `<img src="${esc(MM.scryfallArt(profile.avatar_scryfall_id))}" alt="">`
+      : esc((user.display_name || user.email || '?').trim().slice(0, 2).toUpperCase());
   }
 
-  const profile = data.profile;
-  const stats = data.stats;
-
-  /* ── Bannière ─────────────────────────────────────────────────────────── */
-
   function renderHero() {
-    const artId = profile.banner_scryfall_id || profile.avatar_scryfall_id;
-    const initials = (data.user.display_name || data.user.email || '?')
-      .trim().slice(0, 2).toUpperCase();
+    if (!account) return;
+    const { user, profile } = account;
+    const { stats, collection_known } = numbers || {};
+    const art = profile.banner_scryfall_id || profile.avatar_scryfall_id;
+    const summary = !stats ? [] : [
+      collection_known ? plural(stats.copies, 'exemplaire') : 'Collection non renseignée',
+      plural(stats.decks, 'deck'),
+      ...(collection_known ? [eur(stats.value_eur, { compact: true })] : []),
+    ];
 
-    MM.el('#hero').innerHTML = `
-      ${artId ? `<div class="hero__art"
-        style="background-image:url('${MM.scryfallArt(artId)}')"></div>` : ''}
+    el('#hero').innerHTML = `
+      ${art ? `<div class="hero__art" style="background-image:url('${esc(MM.scryfallArt(art))}')"></div>` : ''}
       <div class="hero__body">
-        <span class="avatar avatar--xl">
-          ${profile.avatar_scryfall_id
-            ? `<img src="${MM.scryfallArt(profile.avatar_scryfall_id)}" alt="">`
-            : MM.esc(initials)}
-        </span>
+        <span class="avatar avatar--xl">${portrait()}</span>
         <div class="stack-2 grow">
-          <h2 class="h1">${MM.esc(data.user.display_name || 'Sans pseudo')}</h2>
-          <p class="muted small">
-            ${MM.fmt.plural(stats.copies, 'carte')} ·
-            ${MM.fmt.plural(stats.decks, 'deck')} ·
-            ${MM.fmt.eur(stats.value_eur, { compact: true })}
-          </p>
+          <h2 class="h1" id="pseudo" tabindex="-1">${esc(user.display_name || 'Sans pseudo')}</h2>
+          <p class="muted small">${esc(summary.join(' · ')) || '&nbsp;'}</p>
           ${profile.favorite_commander
-            ? `<p class="muted small">joue ${MM.esc(profile.favorite_commander)}</p>`
-            : ''}
+            ? `<p class="muted small">Commandant favori&nbsp;: ${esc(profile.favorite_commander)}</p>` : ''}
         </div>
       </div>
       ${profile.avatar_card_name
-        ? `<span class="hero__credit">${MM.esc(profile.avatar_card_name)}</span>` : ''}`;
-  }
-  renderHero();
-
-  MM.el('#displayName').value = data.user.display_name || '';
-  MM.el('#email').value = data.user.email || '';
-  MM.el('#favCommander').value = profile.favorite_commander || '';
-
-  /* ── Progression ──────────────────────────────────────────────────────── */
-
-  try {
-    const dashboard = await MM.api.get('/api/dashboard');
-    const progress = dashboard.progress;
-    MM.el('#progressPanel').innerHTML = `
-      <div class="panel__head">
-        <div class="stack-2">
-          <h2 class="h3">Votre progression</h2>
-          <p class="xs dim">${progress.done} sur ${progress.total} étapes</p>
-        </div>
-        <span class="badge ${progress.complete ? 'badge--ok' : 'badge--warn'}">
-          ${progress.percent} %</span>
-      </div>
-      <div class="panel__body stack">
-        <div class="progress">
-          <div class="progress__bar" style="width:${progress.percent}%"></div>
-        </div>
-        <div class="steps">
-          ${progress.steps.map((step) => `
-            <div class="step ${step.done ? 'step--done' : ''}">
-              <span class="step__mark">${step.done ? MM.icons.check : ''}</span>
-              <span class="step__text">
-                <span class="step__title">${MM.esc(step.label)}</span>
-                <span class="step__detail">${MM.esc(step.value || step.detail)}</span>
-              </span>
-              ${step.done ? '' : `<a class="btn btn--sm btn--outline"
-                href="${MM.esc(step.href)}">${MM.esc(step.cta)}</a>`}
-            </div>`).join('')}
-        </div>
-      </div>`;
-  } catch { MM.el('#progressPanel').remove(); }
-
-  /* ── Chiffres ─────────────────────────────────────────────────────────── */
-
-  const rows = [
-    ['Exemplaires', MM.fmt.int(stats.copies)],
-    ['Cartes différentes', MM.fmt.int(stats.distinct_cards)],
-    ['Cartes foil', MM.fmt.int(stats.foils)],
-    ['Cartes inutilisées', MM.fmt.int(stats.dormant)],
-    ['Valeur estimée', MM.fmt.eur(stats.value_eur, { compact: true })],
-    ['Decks', MM.fmt.int(stats.decks)],
-    ['Première carte ajoutée', MM.fmt.date(stats.first_add)],
-    ['Dernière modification', MM.fmt.since(stats.last_update) || '—'],
-  ];
-  MM.el('#statRows').innerHTML = rows.map(([label, value]) => `
-    <div class="row" style="padding-left:0;padding-right:0">
-      <span class="grow muted small">${MM.esc(label)}</span>
-      <span class="strong num">${MM.esc(value)}</span>
-    </div>`).join('');
-
-  /* ── Carte fétiche ────────────────────────────────────────────────────── */
-
-  if (stats.top_cards && stats.top_cards.length) {
-    MM.el('#avatarPicker').innerHTML = stats.top_cards
-      .filter((card) => card.scryfall_id)
-      .map((card) => `
-        <button class="avatar-option" data-sid="${MM.esc(card.scryfall_id)}"
-                data-name="${MM.esc(card.card_name)}"
-                aria-pressed="${profile.avatar_scryfall_id === card.scryfall_id}"
-                title="${MM.esc(card.card_name)}">
-          <img src="${MM.scryfallArt(card.scryfall_id)}" alt="${MM.esc(card.card_name)}"
-               loading="lazy">
-        </button>`).join('');
-  } else {
-    MM.el('#avatarPicker').innerHTML =
-      '<p class="xs dim">Importez des cartes pour choisir une illustration.</p>';
+        ? `<span class="hero__credit">${esc(profile.avatar_card_name)}</span>` : ''}`;
   }
 
-  MM.el('#avatarPicker').addEventListener('click', (event) => {
+  /** Le menu montre la meme personne que le bandeau, sans attendre la page suivante. */
+  function renderMenu() {
+    els('[data-avatar]').forEach((slot) => { slot.innerHTML = portrait(); });
+    const name = el('.user-chip .strong');
+    if (name) name.textContent = account.user.display_name || account.user.email;
+  }
+
+  /** Relie un message a son champ, ou l'efface. */
+  function fieldError(input, message = '') {
+    const note = el(`#${input.id}Error`);
+    note.textContent = message;
+    note.hidden = !message;
+    if (message) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+    else input.removeAttribute('aria-invalid');
+  }
+
+  const favorite = MM.autocomplete(el('#favCommander'), (card) => {
+    el('#favCommander').value = card.name;
+  });
+
+  el('#identity').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    favorite.close();
+    const field = el('#displayName');
+    const name = field.value.trim();
+    // Un pseudo se change, il ne s'efface pas : le serveur garderait l'ancien.
+    if (!name && account.user.display_name) {
+      fieldError(field, 'Indiquez un pseudo, il ne peut pas rester vide.');
+      return;
+    }
+    fieldError(field);
+    const commander = el('#favCommander').value.trim() || null;
+    const button = el('#saveIdentity');
+    const active = document.activeElement;
+    button.disabled = true;
+    try {
+      await MM.api.put('/api/profile', { display_name: name, favorite_commander: commander });
+      account.user.display_name = name || null;
+      account.profile.favorite_commander = commander;
+      renderHero();
+      renderMenu();
+      MM.toast.ok('Profil enregistré.');
+      // Le menu de la page suivante s'affiche d'apres la session retenue.
+      MM.session.load().catch(() => {});
+      show('numbers');
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      button.disabled = false;
+      // Desactive le temps de l'envoi, le bouton avait perdu le focus.
+      active.focus();
+    }
+  });
+
+  /* ── Carte fetiche ────────────────────────────────────────────────────── */
+
+  function renderPicker() {
+    if (!account) return;
+    const host = el('#avatarPicker');
+    if (!numbers) { host.innerHTML = ''; return; }
+    const cards = (numbers.stats.top_cards || []).filter((card) => card.scryfall_id);
+    host.innerHTML = cards.length ? `
+      <p class="label" id="pickerLabel">Ou choisissez parmi vos plus belles cartes</p>
+      <div class="avatar-picker" role="group" aria-labelledby="pickerLabel">
+        ${cards.map((card) => `
+          <button class="avatar-option" type="button" data-sid="${esc(card.scryfall_id)}"
+                  data-name="${esc(card.card_name)}"
+                  aria-pressed="${account.profile.avatar_scryfall_id === card.scryfall_id}"
+                  aria-label="${esc(card.card_name)}" title="${esc(card.card_name)}">
+            <img src="${esc(MM.scryfallArt(card.scryfall_id))}" alt="" loading="lazy">
+          </button>`).join('')}
+      </div>` : `
+      <p class="xs dim">Vos plus belles cartes paraîtront aussi ici, une fois votre collection
+        renseignée.</p>`;
+  }
+
+  el('#avatarPicker').addEventListener('click', (event) => {
     const option = event.target.closest('[data-sid]');
     if (option) setAvatar(option.dataset.sid, option.dataset.name);
   });
 
-  MM.autocomplete(MM.el('#avatarSearch'), (card) => {
-    MM.el('#avatarSearch').value = '';
+  MM.autocomplete(el('#avatarSearch'), (card) => {
+    el('#avatarSearch').value = '';
     setAvatar(card.scryfall_id, card.name);
   });
 
-  MM.autocomplete(MM.el('#favCommander'), (card) => {
-    MM.el('#favCommander').value = card.name;
-  });
-
   async function setAvatar(scryfallId, cardName) {
+    if (!scryfallId || scryfallId === account.profile.avatar_scryfall_id) return;
+    const chosen = {
+      avatar_scryfall_id: scryfallId, avatar_card_name: cardName,
+      banner_scryfall_id: scryfallId, banner_card_name: cardName,
+    };
     try {
-      await MM.api.put('/api/profile', {
-        avatar_scryfall_id: scryfallId,
-        avatar_card_name: cardName,
-        banner_scryfall_id: scryfallId,
-        banner_card_name: cardName,
-      });
-      profile.avatar_scryfall_id = scryfallId;
-      profile.avatar_card_name = cardName;
-      profile.banner_scryfall_id = scryfallId;
+      await MM.api.put('/api/profile', chosen);
+      Object.assign(account.profile, chosen);
       renderHero();
-      MM.els('.avatar-option').forEach((option) =>
-        option.setAttribute('aria-pressed', String(option.dataset.sid === scryfallId)));
-      const navAvatar = MM.el('#mmAvatar');
-      if (navAvatar) navAvatar.innerHTML = `<img src="${MM.scryfallArt(scryfallId)}" alt="">`;
+      renderMenu();
       MM.toast.ok('Carte fétiche mise à jour.');
-    } catch (err) { MM.toast.error(err.message); }
+      show('numbers');
+    } catch (error) { MM.toast.error(error.message); }
   }
 
-  /* ── Enregistrement ───────────────────────────────────────────────────── */
+  /* ── Premiers pas ─────────────────────────────────────────────────────── */
 
-  MM.el('#saveIdentity').addEventListener('click', async (event) => {
-    event.target.disabled = true;
-    try {
-      await MM.api.put('/api/profile', {
-        display_name: MM.el('#displayName').value.trim(),
-        favorite_commander: MM.el('#favCommander').value.trim() || null,
-      });
-      data.user.display_name = MM.el('#displayName').value.trim();
-      profile.favorite_commander = MM.el('#favCommander').value.trim();
-      sessionStorage.removeItem('_mm_user');
-      renderHero();
-      MM.toast.ok('Profil enregistré.');
-    } catch (err) {
-      MM.toast.error(err.message);
-    } finally {
-      event.target.disabled = false;
-    }
-  });
+  /** Ce qui reste a faire se reprend ici, meme masque sur l'accueil. */
+  function renderSteps() {
+    const { progress } = numbers || {};
+    const host = el('#steps');
+    if (!progress || progress.steps.every((step) => step.done)) { host.innerHTML = ''; return; }
 
-  MM.el('#markChecked').addEventListener('click', async (event) => {
-    event.target.disabled = true;
-    try {
-      await MM.api.post('/api/profile/collection-checked');
-      MM.toast.ok('Collection marquée à jour.');
-    } catch (err) {
-      MM.toast.error(err.message);
-    } finally {
-      event.target.disabled = false;
-    }
-  });
+    const action = (step) => (step.key === 'identity'
+      ? `<button class="btn btn--sm btn--outline" type="button" data-act="complete">${esc(step.cta)}</button>`
+      : `<a class="btn btn--sm btn--outline" href="${esc(step.href)}">${esc(step.cta)}</a>`);
+    // Sans deck ni collection, l'accueil montre ses trois chemins quoi qu'il en soit.
+    const hidden = progress.dismissed && progress.done > 0 && !progress.complete;
 
-  MM.el('#clearCollection').addEventListener('click', async () => {
-    const ok = await MM.confirm({
-      title: 'Vider toute la collection ?',
-      text: `Les ${MM.fmt.int(stats.copies)} exemplaires de votre collection seront `
-        + 'définitivement supprimés. Cette action est irréversible.',
-      confirmLabel: 'Tout supprimer', danger: true,
-    });
-    if (!ok) return;
-    try {
-      const result = await MM.api.del('/api/v2/collection');
-      MM.toast.ok(`${MM.fmt.int(result.deleted)} lignes supprimées.`);
-      setTimeout(() => location.reload(), 900);
-    } catch (err) { MM.toast.error(err.message); }
-  });
-
-  // Suppression du compte : l'adresse est recopiee pour confirmer, comme dans
-  // l'administration. MM.confirm ne porte pas de champ, d'ou la modale nue.
-  MM.el('#deleteAccount').addEventListener('click', () => {
-    const dialog = MM.modal({
-      title: 'Supprimer mon compte ?',
-      body: `
-        <div class="stack">
-          <p class="muted">Votre compte, vos ${MM.esc(MM.fmt.plural(stats.copies, 'carte'))}
-            et vos ${MM.esc(MM.fmt.plural(stats.decks, 'deck'))} seront définitivement
-            effacés. Cette action est irréversible.</p>
-          <div class="field">
-            <label class="label" for="confirmEmail">Recopiez votre adresse e-mail pour confirmer</label>
-            <input class="input" id="confirmEmail" type="email" autocomplete="off"
-                   placeholder="${MM.esc(data.user.email || '')}">
+    host.innerHTML = `
+      <section class="panel">
+        <div class="panel__head">
+          <h2 class="h3" id="premiers-pas" tabindex="-1">Premiers pas</h2>
+          <span class="small muted">${plural(progress.steps.filter((step) => step.done).length,
+            'étape faite', 'étapes faites')} sur ${progress.steps.length}</span>
+        </div>
+        <div class="panel__body stack">
+          ${hidden ? `
+            <div class="between">
+              <p class="small muted">Ces étapes sont masquées sur l’accueil.</p>
+              <button class="btn btn--sm" type="button" data-act="resume">Les réafficher</button>
+            </div>` : ''}
+          <div class="steps">
+            ${progress.steps.map((step) => `
+              <div class="step ${step.done ? 'step--done' : ''}">
+                <span class="step__mark">${step.done
+                  ? `${MM.icons.check}<span class="sr-only">Fait</span>` : ''}</span>
+                <div class="step__text">
+                  <p class="step__title cluster-2">${esc(step.label)}
+                    ${step.optional && !step.done ? '<span class="badge">Facultatif</span>' : ''}</p>
+                  <p class="step__detail">${esc(step.value || step.detail)}</p>
+                </div>
+                ${step.done ? '' : action(step)}
+              </div>`).join('')}
           </div>
-          <p class="small" id="deleteError" style="color:var(--danger)" hidden></p>
-        </div>`,
-      footer: `
-        <button class="btn" data-cancel>Annuler</button>
-        <button class="btn btn--danger" data-ok>Supprimer définitivement</button>`,
-    });
-    dialog.root.addEventListener('click', async (event) => {
-      if (event.target.closest('[data-cancel]')) { dialog.close(); return; }
-      const button = event.target.closest('[data-ok]');
-      if (!button) return;
+        </div>
+      </section>`;
+  }
+
+  /* ── Chiffres et donnees ──────────────────────────────────────────────── */
+
+  function renderFigures(error) {
+    const host = el('#figures');
+    if (!numbers) { host.innerHTML = MM.failure(error.message, 'retry-numbers'); return; }
+    const { stats, collection_known, progress } = numbers;
+
+    host.innerHTML = !collection_known ? MM.empty({
+      icon: 'collection', title: 'Votre collection n’est pas encore renseignée',
+      text: 'Importez vos cartes pour en voir le nombre et la valeur.',
+      action: { href: '/collection/import', label: 'Importer ma collection' },
+    }) : `<div class="rows">${[
+      ['Exemplaires', int(stats.copies)],
+      ['Cartes différentes', int(stats.distinct_cards)],
+      ['Cartes foil', int(stats.foils)],
+      ['Cartes inutilisées', int(stats.dormant)],
+      ['Valeur estimée', eur(stats.value_eur, { compact: true })],
+      ['Decks', int(stats.decks)],
+      ['Première carte ajoutée', date(stats.first_add)],
+      ['Dernière modification', since(stats.last_update) || '—'],
+    ].map(([label, value]) => `
+      <div class="row">
+        <span class="grow muted small">${label}</span>
+        <span class="strong num">${esc(value)}</span>
+      </div>`).join('')}</div>`;
+
+    // Une collection vide n'a rien a marquer ni a vider.
+    el('#collectionData').hidden = !collection_known;
+    const sets = progress.steps.find((step) => step.key === 'sets');
+    el('#openedSets').hidden = !sets.done;
+    el('#openedSetsCount').textContent = sets.value || '';
+  }
+
+  /* ── Chargement ───────────────────────────────────────────────────────── */
+
+  async function show(key, answer = read(key)) {
+    const { value, error } = await answer;
+    if (key === 'account') showAccount(value, error);
+    else {
+      numbers = value || null;
+      MM.keepFocus(() => { renderHero(); renderPicker(); renderSteps(); renderFigures(error); });
+    }
+  }
+
+  function showAccount(value, error) {
+    if (error) {
+      el('#hero').innerHTML = `<div class="hero__body"><div class="grow">${
+        MM.failure(error.message, 'retry-account')}</div></div>`;
+      // Sans compte a regler, ses vignettes resteraient en attente pour toujours.
+      el('#avatarPicker').innerHTML = '';
+      return;
+    }
+    account = value;
+    el('#displayName').value = account.user.display_name || '';
+    el('#email').value = account.user.email || '';
+    el('#favCommander').value = account.profile.favorite_commander || '';
+    // Jusque-la, la reponse aurait ecrase une saisie.
+    els('[data-ready]').forEach((field) => { field.disabled = false; });
+    renderHero();
+    if (numbers !== undefined) renderPicker();
+  }
+
+  /* ── Gestes ───────────────────────────────────────────────────────────── */
+
+  const TITLES = { account: '#pseudo', numbers: '#chiffres' };
+
+  const ACTS = {
+    feedback: () => MM.feedbackForm(),
+
+    /** Le premier des deux champs qui manque a un profil complet. */
+    complete: () => el(el('#displayName').value.trim() ? '#avatarSearch' : '#displayName').focus(),
+
+    async resume(button) {
       button.disabled = true;
       try {
-        await MM.api.del('/api/profile', {
-          confirm_email: dialog.root.querySelector('#confirmEmail').value.trim(),
-        });
-        sessionStorage.removeItem('_mm_user');
-        location.href = '/login';
-      } catch (err) {
-        const error = dialog.root.querySelector('#deleteError');
-        error.hidden = false;
-        error.textContent = err.message;
-        button.disabled = false;
-      }
-    });
+        await MM.api.put('/api/profile', { onboarding_dismissed: false });
+        MM.toast.ok('Les étapes sont de nouveau sur votre accueil.');
+        await show('numbers');
+        el('#premiers-pas').focus({ preventScroll: true });
+      } catch (error) { MM.toast.error(error.message); button.disabled = false; }
+    },
+
+    async checked(button) {
+      button.disabled = true;
+      try {
+        await MM.api.post('/api/profile/collection-checked');
+        MM.toast.ok('Collection marquée à jour.');
+      } catch (error) { MM.toast.error(error.message); }
+      button.disabled = false;
+      button.focus();
+    },
+
+    async clear() {
+      const copies = numbers ? ` (${plural(numbers.stats.copies, 'exemplaire')})` : '';
+      const ok = await MM.confirm({
+        title: 'Vider toute la collection\u00a0?',
+        text: `Votre collection${copies} sera définitivement supprimée. Vos decks sont `
+          + 'conservés. Cette action est irréversible.',
+        confirmLabel: 'Tout supprimer', danger: true,
+      });
+      if (!ok) return;
+      try {
+        await MM.api.del('/api/v2/collection');
+        MM.toast.ok('Votre collection est vide.');
+        await show('numbers');
+        // Le bouton a disparu avec la collection.
+        el('#chiffres').focus();
+      } catch (error) { MM.toast.error(error.message); }
+    },
+
+    // L'adresse est recopiee pour confirmer, comme dans l'administration :
+    // MM.confirm ne porte pas de champ, d'ou la modale nue.
+    'delete-account': () => {
+      const { stats } = numbers || {};
+      const dialog = MM.modal({
+        title: 'Supprimer mon compte\u00a0?',
+        body: `
+          <form class="stack" id="deleteForm" novalidate>
+            <p class="muted">Votre compte sera définitivement effacé, avec sa collection${
+              stats ? ` (${esc(plural(stats.copies, 'exemplaire'))})` : ''} et ses decks${
+              stats ? ` (${esc(int(stats.decks))})` : ''}. Cette action est irréversible.</p>
+            <div class="field">
+              <label class="label" for="confirmEmail">Recopiez votre adresse e-mail pour confirmer</label>
+              <input class="input" id="confirmEmail" type="email" autocomplete="off"
+                     aria-describedby="confirmEmailError" placeholder="${esc(account ? account.user.email : '')}">
+              <p class="small" id="confirmEmailError" style="color:var(--danger)" hidden></p>
+            </div>
+          </form>`,
+        footer: `
+          <button class="btn" type="button" data-close>Annuler</button>
+          <button class="btn btn--danger" form="deleteForm" data-ok>Supprimer définitivement</button>`,
+      });
+      const input = el('#confirmEmail', dialog.root);
+      const button = el('[data-ok]', dialog.root);
+      el('#deleteForm', dialog.root).addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          await MM.api.del('/api/profile', { confirm_email: input.value.trim() });
+          sessionStorage.removeItem('_mm_user');
+          location.href = '/login';
+        } catch (error) {
+          fieldError(input, error.message);
+          button.disabled = false;
+        }
+      });
+    },
+  };
+
+  el('#page').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const [, retry] = button.dataset.act.split('retry-');
+    if (retry) {
+      button.disabled = true;
+      show(retry).then(() => (el(`[data-act="retry-${retry}"]`) || el(TITLES[retry]))
+        .focus({ preventScroll: true }));
+    } else if (ACTS[button.dataset.act]) ACTS[button.dataset.act](button);
   });
+
+  show('account', first.account);
+  show('numbers', first.numbers);
 })();
 </script>
 </body>

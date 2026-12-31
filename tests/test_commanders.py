@@ -6,7 +6,12 @@ de ses deux noms, ne trouve aucune statistique et laisse l'analyse muette.
 """
 from __future__ import annotations
 
+import pytest
+
 from manamind.commanders import (
+    can_lead,
+    commander_names,
+    commander_spellings,
     is_commander,
     join_commanders,
     split_commanders,
@@ -15,6 +20,10 @@ from manamind.commanders import (
 KRARK = "Krark, the Thumbless"
 SAKASHIMA = "Sakashima of a Thousand Faces"
 PAIR = f"{KRARK} & {SAKASHIMA}"
+# Une seule carte, que les statistiques prennent pour une paire.
+DUO = "Minsc & Boo, Timeless Heroes"
+# Une carte au nom composé elle aussi, mais qui a une partenaire.
+BEBOP, ROCKSTEADY = "Bebop, Skull & Crossbones", "Rocksteady, Mutant Marauder"
 
 
 class TestSplit:
@@ -35,6 +44,19 @@ class TestSplit:
     def test_une_carte_recto_verso_reste_un_commandant(self):
         dfc = "Cosima, God of the Voyage // The Omenkeel"
         assert split_commanders(dfc) == [dfc]
+
+
+class TestNames:
+    @pytest.mark.parametrize("cartes", [
+        [KRARK], [KRARK, SAKASHIMA], [DUO], [BEBOP], [BEBOP, ROCKSTEADY], [ROCKSTEADY, BEBOP],
+    ])
+    def test_des_cartes_et_non_des_morceaux_de_nom(self, cartes):
+        """« Bebop, Skull » passait pour un commandant absent de sa propre liste."""
+        assert commander_names(" & ".join(cartes), set(cartes)) == cartes
+
+    def test_un_nom_inconnu_du_catalogue_se_coupe_a_chaque_esperluette(self):
+        assert commander_names(PAIR, ()) == [KRARK, SAKASHIMA]
+        assert commander_names(None, ()) == []
 
 
 class TestJoin:
@@ -59,6 +81,19 @@ class TestJoin:
         assert split_commanders(join_commanders([SAKASHIMA, KRARK])) == [KRARK, SAKASHIMA]
 
 
+class TestSpellings:
+    def test_un_nom_seul(self):
+        assert commander_spellings(KRARK) == [KRARK]
+        assert commander_spellings(None) == commander_spellings("") == []
+
+    def test_une_paire_puis_chacun_des_deux(self):
+        assert commander_spellings(PAIR) == [PAIR, KRARK, SAKASHIMA]
+        assert commander_spellings(f"{SAKASHIMA} & {KRARK}")[:2] == [f"{SAKASHIMA} & {KRARK}", PAIR]
+
+    def test_un_nom_qui_porte_une_esperluette(self):
+        assert commander_spellings(DUO)[:2] == [DUO, "Boo, Timeless Heroes & Minsc"]
+
+
 class TestIsCommander:
     def test_chaque_nom_de_la_paire(self):
         assert is_commander(PAIR, KRARK)
@@ -72,8 +107,15 @@ class TestIsCommander:
         # Une carte dont le nom ressemble a celui du commandant sans l'etre.
         assert not is_commander(PAIR, "Krark's Thumb")
 
+    def test_nom_qui_porte_une_esperluette(self):
+        assert is_commander(DUO, DUO)
+        assert is_commander("Boo, Timeless Heroes & Minsc", DUO)
+        assert not is_commander(DUO, "Minsc & Krark")
+        assert not is_commander(PAIR, DUO)
+
     def test_deck_sans_commandant(self):
         assert not is_commander(None, KRARK)
+        assert not is_commander(PAIR, "") and not is_commander(PAIR, " & ")
         assert not is_commander("", KRARK)
 
     def test_carte_recto_verso_sous_l_une_ou_l_autre_ecriture(self):
@@ -90,3 +132,17 @@ class TestIsCommander:
         assert is_commander(dfc, dfc)
         assert is_commander(front, dfc)
         assert not is_commander(dfc, "The Omenkeel")
+
+
+@pytest.mark.parametrize(("type_line", "texte", "attendu"), [
+    ("Legendary Creature — Elf Druid", "", True),
+    ("Legendary Artifact — Vehicle", "", True),
+    ("Legendary Enchantment — Background", "", True),
+    ("Legendary Planeswalker — Teferi", "Teferi can be your commander.", True),
+    ("Legendary Planeswalker — Jace", "", False),
+    ("Artifact", "", False),
+    ("Creature — Human // Legendary Creature — Angel", "", False),
+    (None, None, False),
+])
+def test_qui_peut_mener_un_deck(type_line, texte, attendu):
+    assert can_lead(type_line, texte) is attendu

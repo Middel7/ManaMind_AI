@@ -200,6 +200,13 @@ def recompute_global_stats(session: object) -> int:
 
 # ── Point d'entrée ────────────────────────────────────────────────────────────
 
+def _commanders(session, table: str) -> list[str]:
+    """Les commandants qu'une table connaît à cet instant."""
+    return [row[0] for row in session.execute(text(
+        f"SELECT DISTINCT commander FROM {table} WHERE commander IS NOT NULL ORDER BY commander"
+    )).fetchall()]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="mox_* → deck_stat_commander + deck_stat_global")
     parser.add_argument("--db", default=os.environ.get("DATABASE_URL"),
@@ -220,26 +227,11 @@ def main() -> None:
             log.info("deck_stat_global : %d cartes distinctes.", n)
             return
 
-        if args.commander:
-            commanders = [args.commander]
-        else:
-            rows = session.execute(
-                text("SELECT DISTINCT commander FROM deck_cards WHERE commander IS NOT NULL ORDER BY commander")
-            ).fetchall()
-            commanders = [r[0] for r in rows]
+        commanders = [args.commander] if args.commander else _commanders(session, "deck_cards")
+        if not commanders:
+            sys.exit("deck_cards est vide : rien à calculer, les statistiques restent en place.")
 
         log.info("%d commandant(s) à projeter.", len(commanders))
-
-        # Le recalcul complet repart d'une table vide : sans cela, un commandant
-        # disparu de deck_cards (decks supprimés, nom normalisé autrement) n'est
-        # plus dans la liste ci-dessus, donc jamais réécrit — ses stats obsolètes
-        # survivraient indéfiniment. Projeter un seul commandant ne vide rien :
-        # project_commander() purge déjà les siennes, et les 1 700 autres n'ont
-        # pas à disparaître pour lui.
-        if not args.commander:
-            session.execute(text("TRUNCATE TABLE deck_stat_commander"))
-            session.execute(text("TRUNCATE TABLE deck_stat_commander_curve"))
-            session.commit()
 
         t0 = time.time()
         total_decks = 0
@@ -258,6 +250,23 @@ def main() -> None:
                 )
 
         if not args.commander:
+            # Un commandant disparu de deck_cards (decks supprimés, nom normalisé
+            # autrement) n'est plus dans la liste ci-dessus : rien n'a réécrit ses
+            # statistiques, qui survivraient indéfiniment. Elles partent ici, et
+            # non avec un TRUNCATE avant de commencer : le site lit ces tables
+            # pendant les vingt minutes du calcul, et gardait en mémoire un
+            # référentiel à moitié rempli.
+            tables = ("deck_stat_commander", "deck_stat_commander_curve")
+            counted = {name for table in tables for name in _commanders(session, table)}
+            # Les decks se relisent après les statistiques : un commandant collecté
+            # pendant le calcul a ses decks en base avant elles, et ne passe pas
+            # pour disparu.
+            gone = sorted(counted.difference(_commanders(session, "deck_cards")))
+            for table in tables:
+                session.execute(
+                    text(f"DELETE FROM {table} WHERE commander = ANY(CAST(:noms AS text[]))"),
+                    {"noms": gone})
+            session.commit()
             n = recompute_global_stats(session)
             log.info("deck_stat_global : %d cartes distinctes.", n)
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Decks à construire</title>
+<title>ManaMind — Trouver un commandant avec ma collection</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,164 +16,206 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
-<style>
-  .cmd-card {
-    position: relative;
-    display: flex; flex-direction: column;
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-    overflow: hidden;
-    isolation: isolate;
-    transition: border-color var(--dur) var(--ease);
-  }
-  .cmd-card:hover { border-color: var(--line-accent); }
-
-  /* L'en-tete se limite a son texte : les 128 px qu'il reservait a l'art de
-     fond profitent desormais a la carte elle-meme, sans grandir la tuile. */
-  .cmd-card__head { position: relative; display: flex; align-items: flex-end; padding: var(--sp-3) var(--sp-4); }
-  .cmd-card__art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center 22%; opacity: 0.5; }
-  .cmd-card__head::after {
-    content: ""; position: absolute; inset: 0; z-index: -1;
-    background: linear-gradient(0deg, var(--bg-raised) 8%, rgba(14,14,21,0.35) 100%);
-  }
-  .cmd-card__body { padding: var(--sp-3) var(--sp-4) var(--sp-4);
-                    display: flex; flex-direction: column; gap: var(--sp-3); }
-
-  /* La carte du commandant, seule dans la tuile — deux exemplaires pour un duo.
-     Hauteur commune : sans elle, un duo (deux cartes plus etroites, donc plus
-     courtes) donnerait une tuile plus basse que celle d'un commandant seul. */
-  .cmd-card__split {
-    display: flex; gap: var(--sp-2);
-    align-items: center; justify-content: center;
-    height: 300px;
-  }
-  .cmd-card__portrait {
-    max-width: 100%; max-height: 100%;
-    width: auto;
-    /* Un element flex ne descend pas sous la largeur de son contenu tant qu'on
-       ne le lui permet pas : pour un duo, les deux cartes additionnaient leur
-       largeur naturelle et depassaient la tuile par la droite. */
-    min-width: 0;
-    border-radius: 4.7% / 3.5%;
-    box-shadow: var(--shadow-card);
-  }
-</style>
 </head>
 <body>
 
 <div id="page">
   <div class="stack-2">
-    <h2 class="h2">Quels decks pouvez-vous construire ?</h2>
-    <p class="muted small">
-      Ces commandants sont ceux qui tirent le plus de valeur des cartes que vous
-      possédez déjà, d'après ce que jouent réellement les autres decks.
-    </p>
+    <h1 class="h2">Trouver un commandant</h1>
+    <p class="muted">Voici les commandants qui tirent le plus de valeur de vos cartes, d’après les
+      decks que nous connaissons.</p>
   </div>
 
-  <div class="toolbar">
-    <div class="btn-group" role="group" aria-label="Périmètre">
-      <button class="btn btn--sm" data-mode="available" aria-pressed="true">
-        Cartes disponibles</button>
-      <button class="btn btn--sm" data-mode="all" aria-pressed="false">
-        Toute la collection</button>
+  <div class="stack">
+    <div class="toolbar">
+      <div class="search toolbar__search" style="flex-basis:200px;max-width:460px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"
+             stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input class="input" id="name" type="search" autocomplete="off" enterkeyhint="search"
+               placeholder="Nom d’un commandant…"
+               aria-label="Chercher un commandant par son nom, en français ou en anglais">
+      </div>
+      <button class="btn" type="button" id="openFilters">Filtres</button>
     </div>
-    <p class="xs dim" id="modeHint" style="flex:1">
-      Seules les cartes qui ne sont dans aucun de vos decks sont prises en compte.
-    </p>
+    <div class="cmd-filters" id="filters"></div>
+    <div id="activeFilters" hidden></div>
   </div>
 
-  <div id="legend"></div>
   <div id="results"></div>
 </div>
 
 <script src="/static/js/mm.js"></script>
+<script src="/static/js/commandants.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Construire un deck avec mes cartes disponibles', nav: 'build' });
+  const { el, esc, fmt } = MM;
+  const { minDecks, scope, SCOPES, sheet, tile } = MMCommanders;
+
+  const DEFAULTS = { q: '', mode: 'available', significant: '1' };
+  const state = MM.urlState.read(DEFAULTS);
+  const TOP = 24;
+
+  const panel = el('#filters');
+  panel.innerHTML = scope(DEFAULTS.mode) + MMCommanders.significance;
+
+  const user = await MM.boot({
+    title: 'Trouver un commandant avec ma collection',
+    nav: 'build', section: 'commander', sub: 'collection',
+  });
   if (!user) return;
+  MMCommanders.carry();
 
-  const results = MM.el('#results');
-  let mode = 'available';
+  const input = el('#name');
+  const results = el('#results');
+  const place = MM.place();
+  let found = null;        // nombre de commandants affiches
+  let empty = false;       // rien a classer, faute de cartes
 
-  // Chaque fiche annonce un nombre de cartes et une somme : sans legende, on ne
-  // savait pas si ce total comptait le deck entier ou seulement ce qu'on a.
-  MM.el('#legend').innerHTML = MM.legend([
-    { icon: 'collection', strong: 'n de vos cartes :',
-      text: 'cartes que vous possédez et que les decks de ce commandant jouent couramment.' },
-    { icon: 'coin', strong: 'Le montant :',
-      text: 'valeur estimée de ces cartes — c’est ce que le deck vous coûterait en moins.' },
-    { icon: 'crown', strong: 'Le classement :',
-      text: 'du commandant qui exploite le plus votre collection au moins bien servi.' },
-  ]);
+  const grid = (commanders, options) => `<div class="cmd-grid">${commanders.map((entry) =>
+    tile(entry, { ...options(entry), open: { label: 'Voir ses cartes',
+      href: sheet(entry.commander, { mode: state.mode === 'all' ? 'all' : '' }) } })).join('')}</div>`;
 
-  MM.els('[data-mode]').forEach((button) => {
-    button.addEventListener('click', () => {
-      mode = button.dataset.mode;
-      MM.els('[data-mode]').forEach((other) =>
-        other.setAttribute('aria-pressed', String(other === button)));
-      MM.el('#modeHint').textContent = mode === 'available'
-        ? 'Seules les cartes qui ne sont dans aucun de vos decks sont prises en compte.'
-        : 'Toutes vos cartes sont prises en compte, y compris celles déjà jouées.';
-      load();
-    });
+  /* ── Le classement ────────────────────────────────────────────────────── */
+
+  const ranking = {
+    read: () => MM.api.get('/api/collection-commanders' + MM.api.qs({
+      mode: state.mode, top: TOP, min_decks: minDecks(state) })),
+    show({ commanders, collection_known: known }) {
+      empty = !known && !commanders.length;
+      arrange();
+      if (!commanders.length) { results.innerHTML = known ? noCommander() : firstUse(); return; }
+      results.innerHTML = `
+        <section class="section ranking">
+          <h2 class="h3">Commandants pour votre collection</h2>
+          ${known ? '' : `<p class="note"><b>Votre collection est vide.</b> Ce classement part des
+            communes et peu communes de vos extensions ouvertes, que vous avez sans doute.
+            <a href="/collection/import">Importer mes cartes</a></p>`}
+          <p class="muted small">Classés par la valeur de vos cartes parmi les cent plus jouées avec
+            chacun, au prix le plus bas du moment. Les terrains de base et les cartes jouées partout
+            ne comptent pas.</p>
+          ${commanders.some((entry) => entry.assumed_count) ? MM.availability.legend(['assumed']) : ''}
+          ${grid(commanders, coverage)}
+        </section>`;
+    },
+  };
+
+  /** Une carte supposee n'est pas possedee : elle ne se melange pas au montant. */
+  function coverage({ confirmed_count: sure, confirmed_value: worth, assumed_count: maybe,
+                      assumed_value: unsure }) {
+    return {
+      value: fmt.eur(sure ? worth : unsure, { compact: true }),
+      label: sure ? 'de vos cartes' : 'de cartes à vérifier',
+      note: (sure ? `<p class="small muted">${
+          fmt.plural(sure, 'carte possédée', 'cartes possédées')}</p>` : '')
+        + (maybe ? MM.availability.chip('assumed', { label: `${fmt.int(maybe)} à vérifier` }) : ''),
+    };
+  }
+
+  /** Ce qu'il reste a essayer quand le classement est vide. */
+  function noCommander() {
+    const wider = state.mode === 'available'
+      ? { label: 'Compter toute ma collection', act: 'all' }
+      : state.significant === '1' ? { label: 'Compter les commandants peu connus', act: 'insignificant' }
+        : { label: 'Partir d’une carte', href: '/cartes/commandant' };
+    return MM.empty({ icon: 'crown', title: 'Aucun commandant à proposer',
+      text: state.mode === 'available'
+        ? 'Les cartes qu’aucun de vos decks ne joue ne sont parmi les plus jouées d’aucun commandant.'
+        : 'Vos cartes ne sont parmi les plus jouées d’aucun commandant.',
+      action: wider });
+  }
+
+  /** Sans aucune carte enregistree, le classement n'a rien a classer. */
+  const STARTS = [
+    { title: 'Importer ma collection', cta: 'Importer', href: '/collection/import',
+      text: 'Un fichier de votre application habituelle ou une liste collée, et le classement '
+        + 'se fait sur vos cartes.' },
+    { title: 'Partir d’une carte', cta: 'Choisir une carte', href: '/cartes/commandant',
+      text: 'Une carte vous plaît : voyez quels commandants la jouent le plus.' },
+    { title: 'Partir d’un deck préconstruit', cta: 'Voir les préconstruits', href: '/decks/precons',
+      text: 'Un deck complet, à ajouter à votre compte puis à améliorer.' },
+  ];
+  const firstUse = () => `
+    <section class="section">
+      <div class="stack-2">
+        <h2 class="h3">Votre collection est vide</h2>
+        <p class="muted small">Ce classement part des cartes que vous possédez. Vous avez un
+          commandant en tête&nbsp;? Cherchez-le ci-dessus. Sinon, prenez un autre départ.</p>
+      </div>
+      <div class="steps">${STARTS.map((start) => `
+        <a class="step" href="${start.href}">
+          <div class="step__text">
+            <p class="step__title">${esc(start.title)}</p>
+            <p class="step__detail">${esc(start.text)}</p>
+          </div>
+          <span class="btn btn--sm btn--outline">${esc(start.cta)}</span>
+        </a>`).join('')}</div>
+    </section>`;
+
+  /* ── Par son nom ──────────────────────────────────────────────────────── */
+
+  const byName = {
+    read: () => MM.api.get('/api/commander-search' + MM.api.qs({ q: state.q, limit: TOP })),
+    show({ commanders }) {
+      results.innerHTML = commanders.length ? `
+        <section class="section">
+          <h2 class="h3">Commandants correspondant à «&nbsp;${esc(state.q)}&nbsp;»</h2>
+          ${grid(commanders, (entry) => ({
+            // Trouve par un nom traduit : sans lui, rien ne dit pourquoi.
+            note: entry.printed_name ? `<p class="small muted">${esc(entry.printed_name)}</p>` : '' }))}
+        </section>`
+        : MM.empty({ icon: 'search', title: 'Aucun commandant à ce nom',
+          text: `Aucun commandant connu ne contient «\u00a0${state.q}\u00a0».` });
+    },
+  };
+
+  /* ── Reglages et recherche ────────────────────────────────────────────── */
+
+  const load = MMCommanders.loader(results, {
+    read: () => (state.q ? byName : ranking).read(),
+    show(data) {
+      found = data.commanders.length;
+      (state.q ? byName : ranking).show(data);
+      MM.announce(found ? fmt.plural(found, 'commandant') : 'Aucun commandant');
+    },
+    onEnd() { settings.refresh(); place.restore(); },
   });
 
-  async function load() {
-    results.innerHTML = `<div class="grid-2">${Array.from({ length: 6 }, () =>
-      '<div class="skeleton" style="height:230px"></div>').join('')}</div>`;
-
-    try {
-      const data = await MM.api.get(`/api/collection-commanders?top=24&mode=${mode}`);
-      render(data.commanders || []);
-    } catch (err) {
-      results.innerHTML = MM.empty({
-        icon: 'warning', title: 'Analyse impossible', text: err.message });
-    }
+  /** Les reglages portent sur le classement : une recherche par nom n'en a pas,
+   *  une collection vide non plus. */
+  function arrange() {
+    panel.hidden = Boolean(state.q) || empty;
+    el('#openFilters').hidden = panel.hidden;
+    settings.sync();
+    el('#scopeHint').textContent = SCOPES[state.mode].hint;
   }
 
-  function render(commanders) {
-    if (!commanders.length) {
-      results.innerHTML = MM.empty({
-        icon: 'crown',
-        title: 'Pas encore de suggestion',
-        text: 'Importez votre collection pour découvrir quels commandants elle permet '
-          + 'de construire.',
-        action: { href: '/collection/import', label: 'Importer ma collection' },
-      });
-      return;
-    }
+  const settings = MMCommanders.settings({
+    state, defaults: DEFAULTS, list: results,
+    count: () => (results.hasAttribute('aria-busy') ? null : found),
+    onChange() { arrange(); load(); },
+  });
 
-    results.innerHTML = `<div class="grid-2">${commanders.map((entry) => {
-      const art = entry.commander_image
-        ? entry.commander_image.replace('/normal/', '/art_crop/') : null;
-      return `
-        <article class="cmd-card">
-          <div class="cmd-card__head">
-            ${art ? `<div class="cmd-card__art"
-              style="background-image:url('${MM.esc(art)}')"></div>` : ''}
-            <div>
-              <p class="h3">${MM.esc(entry.commander)}</p>
-              <p class="xs muted">${MM.fmt.int(entry.card_count)} de vos cartes ·
-                ${MM.fmt.eur(entry.total_value, { compact: true })}</p>
-            </div>
-          </div>
-          <div class="cmd-card__body">
-            <div class="cmd-card__split">
-              ${(entry.commander_images || []).map((url) => `
-                <img class="cmd-card__portrait" src="${MM.esc(url)}"
-                     alt="${MM.esc(entry.commander)}" loading="lazy">`).join('')}
-            </div>
-            <div class="cluster-2">
-              <a class="btn btn--sm"
-                 href="/collection/commandants/${encodeURIComponent(entry.commander)}?mode=${mode}">
-                 Voir le détail</a>
-            </div>
-          </div>
-        </article>`;
-    }).join('')}</div>`;
-  }
+  /** Une lettre seule repondrait la moitie des commandants. */
+  const query = (text) => (text.trim().length < 2 ? '' : text.trim());
 
+  input.addEventListener('input', MM.debounce(() => {
+    if (query(input.value) === state.q) return;
+    state.q = query(input.value);
+    MM.urlState.write(state, DEFAULTS);
+    arrange();
+    load();
+  }, 250));
+
+  results.addEventListener('click', (event) => {
+    const act = event.target.closest('[data-act]');
+    if (!act) return;
+    if (act.dataset.act === 'all') el('[data-value="all"]', panel).click();
+    if (act.dataset.act === 'insignificant') el('[data-set="significant"]', panel).click();
+  });
+
+  state.q = query(state.q);
+  input.value = state.q;
+  arrange();
   load();
 })();
 </script>

@@ -95,9 +95,9 @@ def _actions() -> dict[str, dict]:
     # ── Tirer le catalogue depuis la base partagee ───────────────────────────
     manques: list[str] = []
     if not url_catalogue:
-        manques.append("CATALOGUE_DATABASE_URL n'est pas défini")
+        manques.append("CATALOGUE_DATABASE_URL n’est pas défini")
     if not url_cible:
-        manques.append("DATABASE_URL n'est pas défini")
+        manques.append("DATABASE_URL n’est pas défini")
     if not script_tirage.is_file():
         manques.append("deploy/pull_catalogue.sh est absent")
     if shutil.which("pg_dump") is None or shutil.which("psql") is None:
@@ -109,7 +109,7 @@ def _actions() -> dict[str, dict]:
         "description": "Copie cartes, éditions, jetons et cotes depuis la base "
                        "partagée. Quelques minutes, pendant lesquelles les tables "
                        "du catalogue sont recréées : les écrans qui les lisent "
-                       "restent vides le temps de l'opération.",
+                       "restent vides le temps de l’opération.",
         "available": not manques,
         "reason": " ; ".join(manques),
         "command": ["bash", str(script_tirage), "--yes"],
@@ -129,8 +129,8 @@ def _actions() -> dict[str, dict]:
         manques.append(f"aucun environnement Python dans {depot}")
     actions["tokens"] = {
         "label": "Compléter les jetons",
-        "description": "Relit le dernier fichier Scryfall téléchargé et n'écrit "
-                       "que les liaisons carte → jeton manquantes. Moins d'une minute.",
+        "description": "Relit le dernier fichier Scryfall téléchargé et n’écrit "
+                       "que les liaisons carte → jeton manquantes. Moins d’une minute.",
         "available": not manques,
         "reason": " ; ".join(manques),
         "command": ([str(interpreteur), "scripts/backfill_card_parts.py"]
@@ -174,14 +174,31 @@ def _actions() -> dict[str, dict]:
         "timeout": 3600,
     }
 
+    # ── Combos à deux cartes ─────────────────────────────────────────────────
+    # Disponible partout, elle aussi. Rien d'autre ne la lance : sans ce geste,
+    # la fiche d'un deck dit l'analyse des combos indisponible.
+    actions["combos"] = {
+        "label": "Mettre à jour les combos à deux cartes",
+        "description": "Relit l’export public de Commander Spellbook, d’où viennent les "
+                       "combos signalés dans les decks et comptés dans leur bracket. "
+                       "Quelques secondes ; la base en place n’est remplacée qu’une "
+                       "fois l’export lu en entier.",
+        "available": True,
+        "reason": "",
+        "command": [sys.executable, "-m", "manamind.combos"],
+        "cwd": str(ROOT),
+        "env": {"PYTHONPATH": str(ROOT / "src")},
+        "timeout": 1800,
+    }
+
     return actions
 
 
 # ── Le job en cours ──────────────────────────────────────────────────────────
 #
-# Un seul a la fois, et volontairement : les trois actions ecrivent dans les
-# memes tables. En lancer deux en parallele ne diviserait rien et laisserait un
-# tirage recreer les tables sous les pieds d'un import.
+# Un seul à la fois, et volontairement : ces actions écrivent dans les tables du
+# catalogue, ou les lisent. En lancer deux en parallèle ne diviserait rien et
+# laisserait un tirage recréer les tables sous les pieds d'un import.
 
 _LOCK = threading.Lock()
 _JOB: dict | None = None
@@ -290,6 +307,7 @@ def _etat_catalogue() -> dict:
         "printings": "scryfall_card_printings",
         "token_links": "scryfall_card_parts",
         "sets": "scryfall_mtg_sets",
+        "combos": "two_card_combos",
     }
     etat: dict = {}
     with SessionLocal() as session:
@@ -306,7 +324,12 @@ def _etat_catalogue() -> dict:
         maj = None
         if etat["cards"] is not None:
             maj = session.scalar(text("SELECT max(updated_at) FROM scryfall_cards"))
+        combos_verifies = None
+        if etat["combos"] is not None:
+            combos_verifies = session.scalar(text("SELECT synced_at FROM combo_sync"))
     etat["updated_at"] = maj.isoformat() if maj else None
+    # La dernière fois où la source a été interrogée avec succès, changée ou non.
+    etat["combos_synced_at"] = combos_verifies.isoformat() if combos_verifies else None
     return etat
 
 
@@ -332,8 +355,9 @@ def api_catalogue_state(_admin: dict = Depends(require_admin)):
     """Etat du catalogue, actions possibles sur cette machine, job en cours."""
     try:
         etat = _etat_catalogue()
-    except Exception as exc:  # noqa: BLE001 — un catalogue absent n'est pas une panne
-        etat = {"error": str(exc)}
+    except Exception:  # noqa: BLE001 — un catalogue absent n'est pas une panne
+        log.exception("État du catalogue illisible")
+        etat = {"error": "Catalogue illisible."}
 
     actions = [
         {
@@ -360,12 +384,12 @@ async def api_catalogue_run(request: Request, _admin: dict = Depends(require_adm
     try:
         body = await request.json()
     except Exception:
-        raise HTTPException(status_code=400, detail="Corps JSON invalide") from None
+        raise HTTPException(status_code=400, detail="Corps de requête illisible.") from None
 
     cle = (body.get("action") or "").strip()
     actions = _actions()
     if cle not in actions:
-        raise HTTPException(status_code=400, detail="Action inconnue")
+        raise HTTPException(status_code=400, detail="Action inconnue.")
 
     action = actions[cle]
     if not action["available"]:
@@ -406,9 +430,10 @@ def api_catalogue_job(_admin: dict = Depends(require_admin)):
 def api_catalogue_stop(_admin: dict = Depends(require_admin)):
     """Interrompt le job en cours.
 
-    L'arret est brutal — le sous-processus est tue. C'est sans danger pour les
-    trois actions : l'import et la completion ecrivent par lots deja valides, et
-    un tirage interrompu se relance du debut, puisqu'il recree les tables.
+    L'arrêt est brutal — le sous-processus est tué. C'est sans danger : l'import
+    et les complétions écrivent par lots déjà validés, les combos se remplacent
+    d'un seul coup, et un tirage interrompu se relance du début, puisqu'il
+    recrée les tables.
     """
     if _JOB is None or _JOB["status"] != "running":
         raise HTTPException(status_code=400, detail="Aucune tâche en cours.")

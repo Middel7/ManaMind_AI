@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 
 from .models import DetectionResult, ImportSource
+from .parsers.base import BaseParser, opening
+from .parsers.csv_parser import looks_like_csv, map_header, read_header
 
 # ── Signatures XML ──────────────────────────────────────────────────────────
 
 _RE_COCKATRICE = re.compile(r"<cockatrice_deck", re.IGNORECASE)
-_RE_MTGO_DEK = re.compile(r"<Deck>.*<Cards\s+CatID=", re.DOTALL | re.IGNORECASE)
+_RE_MTGO_DEK = re.compile(r"<Deck\b.*<Cards\s+CatID=", re.DOTALL | re.IGNORECASE)
 _RE_XML_DECL = re.compile(r"<\?xml", re.IGNORECASE)
 
 # ── Signatures Forge ─────────────────────────────────────────────────────────
@@ -39,67 +41,56 @@ _RE_SECTION_HEADER = re.compile(
 )
 _RE_CARD_LINE = re.compile(r"^\d+x?\s+\S", re.MULTILINE)
 
-# ── CSV ──────────────────────────────────────────────────────────────────────
-_CSV_HEADERS = {
-    "name", "card", "card name", "qty", "quantity", "count", "amount",
-    "set", "set code", "edition", "foil", "condition", "language",
-}
-
 # ── JSON ─────────────────────────────────────────────────────────────────────
 _RE_JSON_START = re.compile(r"^\s*[\[{]")
 
 
 def detect(raw: str | bytes) -> DetectionResult:
     """Détecte le format d'une decklist à partir de son contenu brut."""
-    if isinstance(raw, bytes):
-        text = _decode(raw)
-    else:
-        text = raw
-
-    text_stripped = text.strip()
+    text = (BaseParser.decode_bytes(raw) if isinstance(raw, bytes) else raw).strip()
+    start = opening(text)
     candidates: list[tuple[int, ImportSource, str, list[str]]] = []  # (score, source, format, reasons)
 
     # ── 1. XML ───────────────────────────────────────────────────────────────
-    if _RE_XML_DECL.match(text_stripped) or text_stripped.startswith("<"):
-        if _RE_COCKATRICE.search(text_stripped):
+    if _RE_XML_DECL.match(start) or start.startswith("<"):
+        if _RE_COCKATRICE.search(start):
             candidates.append((99, ImportSource.COCKATRICE, "Cockatrice .cod XML", ["<cockatrice_deck> tag found"]))
-        elif _RE_MTGO_DEK.search(text_stripped):
+        elif _RE_MTGO_DEK.search(start):
             candidates.append((99, ImportSource.MTGO, "Magic Online .dek XML", ["<Deck><Cards CatID=> found"]))
         else:
             candidates.append((40, ImportSource.UNKNOWN, "Unknown XML", ["XML declaration found"]))
 
     # ── 2. Forge .dck ────────────────────────────────────────────────────────
-    if _RE_FORGE_METADATA.search(text_stripped) and _RE_FORGE_MAIN.search(text_stripped):
+    if _RE_FORGE_METADATA.search(start) and _RE_FORGE_MAIN.search(start):
         reasons = ["[metadata] and [main] sections found"]
-        if _RE_FORGE_COMMANDER.search(text_stripped):
+        if _RE_FORGE_COMMANDER.search(start):
             reasons.append("[commander] section found")
         candidates.append((98, ImportSource.FORGE, "Forge .dck", reasons))
 
     # ── 3. XMage .dck ────────────────────────────────────────────────────────
-    xmage_matches = _RE_XMAGE_LINE.findall(text_stripped)
+    xmage_matches = _RE_XMAGE_LINE.findall(start)
     if xmage_matches:
         score = min(95, 70 + len(xmage_matches) * 5)
         candidates.append((score, ImportSource.XMAGE, "XMage .dck", [f"{len(xmage_matches)} [SET:num] lines found"]))
 
     # ── 4. CSV / TSV ─────────────────────────────────────────────────────────
-    csv_score = _score_csv(text_stripped)
+    csv_score, sep = _score_csv(start)
     if csv_score > 0:
-        sep = _detect_csv_separator(text_stripped)
-        fmt = {"comma": "CSV", "semicolon": "CSV (semicolon)", "tab": "TSV"}.get(sep, "CSV")
-        candidates.append((csv_score, ImportSource.CSV, fmt, [f"CSV headers detected, separator={sep}"]))
+        fmt = {",": "CSV", ";": "CSV (semicolon)", "\t": "TSV"}[sep]
+        candidates.append((csv_score, ImportSource.CSV, fmt, [f"CSV headers detected, separator={sep!r}"]))
 
     # ── 5. JSON ──────────────────────────────────────────────────────────────
-    if _RE_JSON_START.match(text_stripped):
+    if _RE_JSON_START.match(text):
         try:
             import json
-            json.loads(text_stripped)
+            json.loads(text)
             candidates.append((97, ImportSource.JSON, "JSON", ["Valid JSON structure"]))
-        except (ValueError, OverflowError):
+        except (ValueError, OverflowError, RecursionError):
             pass
 
     # ── 6. Arena (en-têtes + lignes SET+num) ─────────────────────────────────
-    arena_headers = _RE_ARENA_HEADER.findall(text_stripped)
-    arena_lines = _RE_ARENA_LINE.findall(text_stripped)
+    arena_headers = _RE_ARENA_HEADER.findall(start)
+    arena_lines = _RE_ARENA_LINE.findall(start)
     if arena_headers and arena_lines:
         score = min(90, 60 + len(arena_lines) * 3)
         candidates.append((score, ImportSource.ARENA, "MTG Arena", [
@@ -108,13 +99,13 @@ def detect(raw: str | bytes) -> DetectionResult:
         ]))
 
     # ── 7. MTGO texte avec SB: ───────────────────────────────────────────────
-    sb_matches = _RE_MTGO_SB.findall(text_stripped)
+    sb_matches = _RE_MTGO_SB.findall(start)
     if sb_matches:
         candidates.append((75, ImportSource.MTGO, "Magic Online text", [f"{len(sb_matches)} SB: lines found"]))
 
     # ── 8. Texte structuré générique ─────────────────────────────────────────
-    section_headers = _RE_SECTION_HEADER.findall(text_stripped)
-    card_lines = _RE_CARD_LINE.findall(text_stripped)
+    section_headers = _RE_SECTION_HEADER.findall(start)
+    card_lines = _RE_CARD_LINE.findall(start)
     if card_lines:
         score = 30 + min(40, len(card_lines) * 2)
         if section_headers:
@@ -150,47 +141,12 @@ def detect(raw: str | bytes) -> DetectionResult:
     )
 
 
-def _decode(raw: bytes) -> str:
-    """Décode bytes en str, gère BOM UTF-8 et Windows-1252 en fallback."""
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return raw[3:].decode("utf-8", errors="replace")
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return raw.decode("cp1252", errors="replace")
-
-
-def _score_csv(text: str) -> int:
-    """Retourne un score CSV (0 = pas un CSV)."""
-    lines = [ln for ln in text.splitlines() if ln.strip()]
-    if not lines:
-        return 0
-    first = lines[0].lower()
-    sep = _detect_csv_separator(text)
-    parts = _split_csv_line(first, sep)
-    if len(parts) < 2:
-        return 0
-    matches = sum(1 for p in parts if p.strip().strip('"') in _CSV_HEADERS)
-    if matches >= 2:
-        return 85 + min(10, matches * 3)
-    if matches == 1 and len(parts) >= 3:
-        return 50
-    return 0
-
-
-def _detect_csv_separator(text: str) -> str:
-    lines = [ln for ln in text.splitlines()[:5] if ln.strip()]
-    if not lines:
-        return "comma"
-    sample = "\n".join(lines)
-    counts = {
-        "comma": sample.count(","),
-        "semicolon": sample.count(";"),
-        "tab": sample.count("\t"),
-    }
-    return max(counts, key=lambda k: counts[k])
-
-
-def _split_csv_line(line: str, sep: str) -> list[str]:
-    char = {"comma": ",", "semicolon": ";", "tab": "\t"}.get(sep, ",")
-    return line.split(char)
+def _score_csv(text: str) -> tuple[int, str]:
+    """Le score CSV (0 = pas un CSV) et le séparateur, lus comme le fera le parseur."""
+    headers, sep = read_header(text)
+    matches = [field for field in map(map_header, headers) if field]
+    if len(headers) < 2 or not matches:
+        return 0, sep
+    if looks_like_csv(set(matches)):
+        return 85 + min(10, len(matches) * 3), sep
+    return (50 if len(headers) >= 3 else 0), sep

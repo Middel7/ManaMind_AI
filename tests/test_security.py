@@ -1,7 +1,11 @@
 """Tests de sécurité : fichiers sensibles, traversal, upload, headers."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi.testclient import TestClient
+
+RACINE = Path(__file__).resolve().parents[1]
 
 
 def test_static_blocks_env_file(client: TestClient):
@@ -57,6 +61,12 @@ def test_upload_rejects_non_txt(client: TestClient):
     )
 
 
+def test_upload_exige_une_session(client: TestClient):
+    """L'analyse lance un processus et écrit deux fichiers : pas pour un inconnu."""
+    r = client.post("/upload-deck", files={"deckfile": ("deck.txt", b"1 Sol Ring", "text/plain")})
+    assert r.status_code == 401
+
+
 def test_upload_rejects_exe(client: TestClient):
     """Upload d'un .exe → 400."""
     r = client.post(
@@ -67,6 +77,15 @@ def test_upload_rejects_exe(client: TestClient):
     assert r.status_code in (400, 401, 422), (
         f"Attendu 400/401/422 pour upload .exe, obtenu {r.status_code}: {r.text}"
     )
+
+
+def test_l_adresse_de_retour_ne_se_lit_qu_a_un_endroit():
+    """`/login?next=//ailleurs` menait hors du site. La règle qui l'écarte vit dans
+    compte.js : une page qui lirait `next` elle-même s'en passerait."""
+    lecteurs = [f.name for f in (*RACINE.glob("*.html"), *RACINE.glob("static/js/*.js"))
+                if any(lu in f.read_text(encoding="utf-8")
+                       for lu in ("get('next')", 'get("next")'))]
+    assert lecteurs == ["compte.js"]
 
 
 def test_health_endpoint(client: TestClient):

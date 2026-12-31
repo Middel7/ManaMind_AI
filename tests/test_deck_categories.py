@@ -1,21 +1,16 @@
 """Tests de l'analyse poussée : catégories de tags et comparaison aux decks similaires."""
 
+from manamind import deck_categories
 from manamind.deck_categories import (
     CATEGORIES,
     card_categories,
     categorize,
     curve_rows,
-    is_basic_land,
-    lands_average,
     summarize,
 )
-
-
-def test_terrains_de_base_reconnus():
-    for name in ("Forest", "island", " Snow-Covered Swamp ", "Wastes"):
-        assert is_basic_land(name), name
-    for name in ("Breeding Pool", "Forest Bear", "Command Tower"):
-        assert not is_basic_land(name), name
+from manamind.nouveautes import compacte
+from manamind.recommandations import Commandant, Deck, Reference, Referentiel, Stat
+from manamind.roles_deck import decrire
 
 
 def test_cinquante_categories_distinctes():
@@ -24,10 +19,11 @@ def test_cinquante_categories_distinctes():
 
 
 def test_tags_sans_role_hors_categorie():
-    # Cycles, curiosités de nom, règles, capacités trop générales, impressions.
+    # Cycles, curiosités de nom, règles, capacités trop générales, impressions,
+    # ancien type de carte (Dark Ritual était un « interrupt », pas un contresort).
     for tag in ("cycle-rav-shockland", "alliteration", "namesake spell",
                 "errata", "activated ability", "oversized", "unique token",
-                "artwork series land"):
+                "artwork series land", "interrupt"):
         assert categorize(tag) is None, tag
 
 
@@ -39,8 +35,10 @@ def test_tags_ranges_par_role():
         "tutor-land-basic": "Recherche de terrains",
         "tutor-to-hand": "Tuteurs",
         "spot removal": "Destruction ciblée",
+        "multi removal": "Destruction ciblée",
         "sweeper": "Destruction de masse",
-        "flicker-creature": "Blink et arrivées",
+        "mana leak series": "Contresorts",
+        "flicker-creature": "Scintillement et arrivées",
         "extra turn": "Tours et phases supplémentaires",
         "alternate win condition": "Conditions de victoire",
         "synergy-vehicle": "Véhicules",
@@ -61,7 +59,7 @@ def test_faux_amis_ecartes():
     assert categorize("gives trample") != "Production de mana"
     assert categorize("extract") is None
     assert categorize("coin flip") == "Hasard, dés et pièces"
-    assert categorize("hate-graveyard") == "Anti-stratégies (hate)"
+    assert categorize("hate-graveyard") == "Anti-stratégies"
     assert categorize("fetchable") == "Terrains et synergies de terrain"
 
 
@@ -164,23 +162,79 @@ def test_courbe_par_cout_et_cartes_manquantes():
     rows = curve_rows(deck, population, 10, profiles)
 
     assert [row["bucket"] for row in rows] == list(range(8))
-    # Les terrains sont hors de la courbe ; un sort au verso terrain y reste.
+    # Les terrains sont hors de la courbe, un sort au verso terrain aussi : la barre
+    # que dessine la page ne le compte pas, et ouvrirait une carte de plus.
     assert rows[0]["cards"] == [] and rows[0]["missing"] == []
     deux = rows[2]
-    assert [c["card_name"] for c in deux["cards"]] == [
-        "Jwari Disruption // Jwari Ruins", "Mind Stone"]
+    assert [c["card_name"] for c in deux["cards"]] == ["Mind Stone"]
     assert deux["missing"] == [{"card_name": "Arcane Signet", "rate": 90.0}]
     # 7 et plus partagent la dernière barre.
     assert rows[7]["cards"] == [{"card_name": "Craterhoof Behemoth", "rate": 0.0}]
 
 
-def test_moyenne_de_terrains_estimee():
-    profiles = {"Sol Ring": (1.0, "Artifact"), "Command Tower": (0.0, "Land")}
-    # 10 decks : 60 sorts par deck en moyenne (Sol Ring dans tous, et 59
-    # autres sorts), le reste des 99 cartes est en terrains.
-    population = {"Sol Ring": 10, "Command Tower": 10}
-    population.update({f"Sort {i}": 10 for i in range(59)})
-    assert lands_average(population, 10, profiles) == 39.0
-    # Deux commandants : une carte de moins dans le deck.
-    assert lands_average(population, 10, profiles, commanders=2) == 38.0
-    assert lands_average({}, 0, profiles) is None
+def test_courbe_sans_deck_similaire():
+    profiles = {"Sol Ring": (1.0, "Artifact"), "Counterspell": (2.0, "Instant")}
+
+    rows = curve_rows({"Sol Ring": 1, "Counterspell": 1}, {}, 0, profiles)
+
+    # Les cartes du deck restent ; rien ne permet de dire qui d'autre les joue,
+    # ni ce qui manquerait.
+    assert rows[1] == {"bucket": 1, "cards": [{"card_name": "Sol Ring", "rate": None}],
+                       "missing": None}
+    assert all(row["missing"] is None for row in rows)
+
+
+def _place(cartes, taux, *, commandant="Alesha", decks=1000):
+    """Un deck situé parmi `decks` autres ; `cartes` décrit le catalogue."""
+    base = Referentiel(cartes={
+        compacte(nom): decrire(nom=nom, type_line=type_line, cout=cout, mana="", texte="",
+                               identite=identite, tags=(), legale=legale)
+        for nom, type_line, cout, identite, legale in cartes})
+    stats = {compacte(nom): Stat(decks=round(part * decks / 100), taux=part, partout=0, noms=(nom,))
+             for nom, part in taux.items()}
+    reference = Reference(Commandant(commandant, decks)) if decks else Reference()
+    return lambda session, commander, liste: Deck(liste, commander, reference, base, stats)
+
+
+CATALOGUE = [
+    ("Alesha", "Legendary Creature", 3.0, "WR", True),
+    ("Arcane Signet", "Artifact", 2.0, "", True),
+    ("Fire // Ice", "Instant // Instant", 2.0, "UR", True),
+    ("Counterspell", "Instant", 2.0, "U", True),
+    ("Dockside Extortionist", "Creature", 2.0, "R", False),
+    ("Primeval Titan", "Creature", 6.0, "G", False),
+    ("Mountain", "Basic Land — Mountain", 0.0, "R", True),
+]
+
+
+def test_analyse_lit_les_decks_et_les_taux_des_recommandations(monkeypatch):
+    monkeypatch.setattr(deck_categories, "situer", _place(CATALOGUE, {
+        "Arcane Signet": 83.46, "Fire": 0.04, "Counterspell": 40.0,
+        "Dockside Extortionist": 12.0, "Primeval Titan": 9.0}))
+    monkeypatch.setattr(deck_categories, "card_tags", lambda session, names: {
+        name: ["mana rock"] for name in names})
+
+    resultat = deck_categories.analyze(None, "Alesha", [
+        ("Alesha", 1), ("fire / ice", 1), ("Dockside Extortionist", 1), ("Mountain", 20)])
+
+    # Ni commandant ni terrain de base.
+    assert (resultat["decks"], resultat["deck_cards"]) == (1000, 2)
+    mana = next(row for row in resultat["categories"] if row["category"] == "Production de mana")
+    # Une carte infiniment rare n'est pas « dans aucun deck », et une carte
+    # interdite que le deck joue garde sa place chez les autres.
+    assert mana["cards"] == [{"card_name": "fire / ice", "rate": 0.1},
+                             {"card_name": "Dockside Extortionist", "rate": 12.0}]
+    # Ni carte d'une autre couleur, ni carte interdite, ni carte déjà là.
+    assert mana["missing"] == [{"card_name": "Arcane Signet", "rate": 83.5}]
+    assert resultat["curve"][2] == {"bucket": 2, "cards": mana["cards"], "missing": mana["missing"]}
+
+
+def test_analyse_d_un_commandant_inconnu(monkeypatch):
+    monkeypatch.setattr(deck_categories, "situer", _place(CATALOGUE, {}, decks=0))
+    monkeypatch.setattr(deck_categories, "card_tags", lambda session, names: {})
+
+    resultat = deck_categories.analyze(None, "Alesha", [("Arcane Signet", 1)])
+
+    assert (resultat["decks"], resultat["categories"]) == (0, [])
+    assert resultat["curve"][2] == {
+        "bucket": 2, "cards": [{"card_name": "Arcane Signet", "rate": None}], "missing": None}

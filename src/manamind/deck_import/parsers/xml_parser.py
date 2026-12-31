@@ -12,37 +12,39 @@ from ..models import (
     CanonicalDeckImport,
     CanonicalEntry,
     ImportSource,
-    ImportStatistics,
     Zone,
 )
-from .base import MAX_ENTRIES, BaseParser
+from .base import BaseParser, DeckBuilder, clean_line
+from .csv_parser import parse_quantity
 
 _MAX_XML_BYTES = 2 * 1024 * 1024  # 2 Mo pour XML
 
 # Bannir les entités externes dans le XML
-_RE_DOCTYPE = re.compile(r"<!DOCTYPE[^>]*>", re.IGNORECASE)
-_RE_ENTITY = re.compile(r"<!ENTITY[^>]*>", re.IGNORECASE)
-
-_COCKATRICE_ZONE_MAP = {
-    "main": Zone.MAINBOARD,
-    "side": Zone.SIDEBOARD,
-    "sideboard": Zone.SIDEBOARD,
-    "commander": Zone.COMMANDER,
-    "maybeboard": Zone.MAYBEBOARD,
-    "companion": Zone.COMPANION,
-    "token": Zone.TOKEN,
-    "tokens": Zone.TOKEN,
-}
+_RE_DECLARATION = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
-def _safe_parse_xml(text: str) -> ET.Element:
-    """Parse XML avec protection XXE."""
-    # Bloquer DOCTYPE et entités externes
-    if _RE_DOCTYPE.search(text) or _RE_ENTITY.search(text):
-        raise ValueError("XML with DOCTYPE/ENTITY declarations is not allowed (XXE protection)")
-    if len(text.encode("utf-8")) > _MAX_XML_BYTES:
-        raise ValueError(f"XML file too large (max {_MAX_XML_BYTES // 1024} KB)")
-    return ET.fromstring(text)
+def _safe_parse_xml(text: str, result: CanonicalDeckImport) -> ET.Element | None:
+    """La racine du fichier, ou None avec l'erreur à montrer. Protégé contre XXE."""
+    if _RE_DECLARATION.search(text):
+        result.errors.append("Ce fichier XML contient des déclarations refusées par sécurité. "
+                             "Exportez la liste en texte.")
+        return None
+    if len(text.encode("utf-8", errors="replace")) > _MAX_XML_BYTES:
+        result.errors.append("Fichier trop lourd : 2 Mo au plus. Exportez la liste en texte.")
+        return None
+    try:
+        return ET.fromstring(text)
+    except ET.ParseError:
+        result.errors.append("Ce fichier est abîmé. Exportez-le de nouveau, "
+                             "ou collez la liste sous forme de texte.")
+        return None
+
+
+def _entry(number: int, element: ET.Element, name: str, quantity: str, zone: Zone) -> CanonicalEntry:
+    copies = parse_quantity(element.get(quantity, ""))
+    title = clean_line(element.get(name, "")).strip()
+    return CanonicalEntry(line_number=number, raw_line=f"{copies} {title}", quantity=copies,
+                          raw_name=title, canonical_name=title, zone=zone)
 
 
 class MtgoDekParser(BaseParser):
@@ -55,9 +57,9 @@ class MtgoDekParser(BaseParser):
     def can_parse(self, raw: str | bytes) -> int:
         if isinstance(raw, bytes):
             raw = self.decode_bytes(raw)
-        if "<Deck>" in raw and "CatID=" in raw:
-            return 99
-        return 0
+        # Magic Online écrit « <Deck xmlns:xsd=… ». Tout autre XML arrive ici aussi :
+        # il n'y trouvera aucune carte, là où le texte prenait ses balises pour des noms.
+        return 95 if re.match(r"\s*<(?:\?xml|Deck\b)", raw) else 0
 
     def parse(self, raw: str | bytes) -> CanonicalDeckImport:
         if isinstance(raw, bytes):
@@ -67,51 +69,20 @@ class MtgoDekParser(BaseParser):
             source=ImportSource.MTGO,
             source_format="Magic Online .dek XML",
         )
-        stats = ImportStatistics()
-
-        try:
-            root = _safe_parse_xml(raw)
-        except (ET.ParseError, ValueError) as exc:
-            result.errors.append(f"XML parse error: {exc}")
+        root = _safe_parse_xml(raw, result)
+        if root is None:
             return result
 
-        lineno = 0
-        for card_el in root.iter("Cards"):
-            lineno += 1
-            if len(result.entries) >= MAX_ENTRIES:
-                result.errors.append("Too many entries, truncating")
-                break
-
-            name = card_el.get("Name", "").strip()
-            if not name:
-                continue
-
-            try:
-                qty = int(card_el.get("Quantity", "1"))
-            except ValueError:
-                qty = 1
-
-            is_sb = card_el.get("Sideboard", "false").lower() == "true"
-            zone = Zone.SIDEBOARD if is_sb else Zone.MAINBOARD
-            cat_id = card_el.get("CatID")
-
-            entry = CanonicalEntry(
-                line_number=lineno,
-                raw_line=f"{qty} {name}" + (" [SB]" if is_sb else ""),
-                quantity=qty,
-                raw_name=name,
-                canonical_name=name,
-                zone=zone,
-                source_identifier=cat_id,
-            )
-            result.entries.append(entry)
-            stats.cards_detected += 1
-            stats.copies_detected += qty
-
-        stats.lines_received = lineno
-        result.statistics = stats
-        result.detected_zones = list({e.zone.value for e in result.entries})
-        return result
+        cards = list(root.iter("Cards"))
+        result.statistics.lines_received = len(cards)
+        builder = DeckBuilder(result)
+        for number, element in enumerate(cards, 1):
+            aside = element.get("Sideboard", "false").lower() == "true"
+            entry = _entry(number, element, "Name", "Quantity",
+                           Zone.SIDEBOARD if aside else Zone.MAINBOARD)
+            entry.source_identifier = element.get("CatID")
+            builder.add(entry)
+        return builder.close()
 
 
 class CockatriceParser(BaseParser):
@@ -134,65 +105,22 @@ class CockatriceParser(BaseParser):
             source=ImportSource.COCKATRICE,
             source_format="Cockatrice .cod XML",
         )
-        stats = ImportStatistics()
-
-        try:
-            root = _safe_parse_xml(raw)
-        except (ET.ParseError, ValueError) as exc:
-            result.errors.append(f"XML parse error: {exc}")
+        root = _safe_parse_xml(raw, result)
+        if root is None:
             return result
 
-        # Nom du deck
-        deck_name_el = root.find("deckname")
-        if deck_name_el is not None and deck_name_el.text:
-            result.deck_name = deck_name_el.text.strip()
+        result.deck_name = (root.findtext("deckname") or "").strip() or None
+        result.format = (root.findtext("general/format") or "").strip().lower() or None
 
-        # Format du deck
-        general_el = root.find("general")
-        if general_el is not None:
-            format_el = general_el.find("format")
-            if format_el is not None and format_el.text:
-                result.format = format_el.text.strip().lower()
-
-        detected_zones: set[str] = set()
-        lineno = 0
-
-        for zone_el in root.findall("zone"):
-            zone_name = zone_el.get("name", "").lower()
-            zone = _COCKATRICE_ZONE_MAP.get(zone_name, Zone.OTHER)
-
-            for card_el in zone_el.findall("card"):
-                lineno += 1
-                if len(result.entries) >= MAX_ENTRIES:
-                    result.errors.append("Too many entries, truncating")
-                    break
-
-                name = card_el.get("name", "").strip()
-                if not name:
-                    continue
-
-                try:
-                    qty = int(card_el.get("number", "1"))
-                except ValueError:
-                    qty = 1
-
-                detected_zones.add(zone.value)
-                entry = CanonicalEntry(
-                    line_number=lineno,
-                    raw_line=f"{qty} {name}",
-                    quantity=qty,
-                    raw_name=name,
-                    canonical_name=name,
-                    zone=zone,
-                )
-                result.entries.append(entry)
-                stats.cards_detected += 1
-                stats.copies_detected += qty
-
-        if Zone.COMMANDER.value in detected_zones:
-            result.format = result.format or "commander"
-
-        stats.lines_received = lineno
-        result.statistics = stats
-        result.detected_zones = sorted(detected_zones)
-        return result
+        cards = [(zone, card) for zone in root.findall("zone") for card in zone.findall("card")]
+        result.statistics.lines_received = len(cards)
+        builder = DeckBuilder(result)
+        for number, (zone, element) in enumerate(cards, 1):
+            entry = _entry(number, element, "name", "number",
+                           self.detect_zone_header(zone.get("name", "")) or Zone.OTHER)
+            # Écrits seulement quand l'illustration a été choisie dans Cockatrice
+            entry.set_code = element.get("setShortName", "").upper() or None
+            entry.collector_number = element.get("collectorNumber") or None
+            entry.scryfall_id = element.get("uuid", "").lower() or None
+            builder.add(entry)
+        return builder.close()

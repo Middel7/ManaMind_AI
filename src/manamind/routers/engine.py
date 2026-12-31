@@ -1,12 +1,20 @@
-"""Router moteur IA — routes /api/engine/*, /api/deck/analyze, /api/deck/explanation."""
+"""Router moteur IA — routes /api/engine/*, /api/deck/analyze, /api/deck/explanation.
+
+Charger ce moteur prend une minute et plus d'un gigaoctet : ce qui le charge ou
+l'interroge est réservé aux administrateurs, ici et non dans la seule page.
+"""
 from __future__ import annotations
 
+import logging
 import traceback as _traceback_mod
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
+from manamind.auth import require_admin
 from manamind.routers._shared import _DEBUG, _json_response, limiter
+
+log = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -26,6 +34,14 @@ def _engine_ready() -> bool:
     return server._deck_engine is not None
 
 
+def _engine_unavailable() -> JSONResponse:
+    """À appeler depuis un `except` : la raison va au journal, pas à l'écran."""
+    log.exception("Moteur IA indisponible")
+    return _json_response(
+        {"error": "Le moteur d’analyse est indisponible : le journal du serveur dit pourquoi."},
+        status_code=503)
+
+
 @router.get("/api/engine/status")
 def api_engine_status() -> JSONResponse:
     """Retourne l'état de chargement du DeckImprovementEngine.
@@ -40,19 +56,9 @@ def api_engine_status() -> JSONResponse:
 
 
 @router.post("/api/engine/start")
-async def api_engine_start(request: Request) -> JSONResponse:
-    """Lance le chargement du moteur IA manuellement (admin uniquement)."""
-    from manamind.auth import get_current_user, COOKIE_NAME
-    from fastapi import HTTPException
-    import asyncio, threading
-    try:
-        user = await asyncio.get_event_loop().run_in_executor(
-            None, lambda: get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-        )
-        if user.get("role") != "admin":
-            return _json_response({"error": "Accès réservé à l'admin"}, status_code=403)
-    except HTTPException as e:
-        return _json_response({"error": e.detail}, status_code=e.status_code)
+def api_engine_start(_admin: dict = Depends(require_admin)) -> JSONResponse:
+    """Lance le chargement du moteur IA manuellement."""
+    import threading
 
     if _engine_ready():
         return _json_response({"status": "already_ready"})
@@ -60,9 +66,8 @@ async def api_engine_start(request: Request) -> JSONResponse:
     def _load():
         try:
             _get_engine()
-        except Exception as exc:
-            import logging
-            logging.getLogger("manamind").warning(f"Chargement engine échoué : {exc}")
+        except Exception:
+            log.exception("Chargement du moteur IA échoué")
 
     threading.Thread(target=_load, daemon=True, name="engine-manual-start").start()
     return _json_response({"status": "starting"})
@@ -70,7 +75,9 @@ async def api_engine_start(request: Request) -> JSONResponse:
 
 @router.post("/api/deck/analyze")
 @limiter.limit("10/minute")
-async def api_deck_analyze(request: Request) -> JSONResponse:
+async def api_deck_analyze(
+    request: Request, _admin: dict = Depends(require_admin),
+) -> JSONResponse:
     """
     Analyse une decklist complète avec le Deck Improvement Engine.
 
@@ -89,31 +96,25 @@ async def api_deck_analyze(request: Request) -> JSONResponse:
           "replacements":  [ { "rank":1, "cut_card":"...", "add_card":"...", "gain_delta":42.3, ... }, ... ],
         }
     """
-    from manamind.auth import get_current_user, COOKIE_NAME
-    from fastapi import HTTPException
-    try:
-        _user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    except HTTPException:
-        return _json_response({"error": "Authentification requise"}, status_code=401)
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "JSON invalide"}, status_code=400)
+        return _json_response({"error": "Demande illisible : rechargez la page."}, status_code=400)
 
     commander = (body.get("commander") or "").strip()
     decklist  = body.get("decklist") or []
     if not commander:
-        return _json_response({"error": "commander manquant"}, status_code=400)
+        return _json_response({"error": "Indiquez le commandant du deck."}, status_code=400)
     if not isinstance(decklist, list) or len(decklist) == 0:
-        return _json_response({"error": "decklist vide ou invalide"}, status_code=400)
+        return _json_response({"error": "Ce deck ne contient aucune carte."}, status_code=400)
 
     # Nettoyer : enlever le commandant s'il est dans la liste, terrains doublons tolérés
     decklist = [str(c).strip() for c in decklist if str(c).strip() and str(c).strip() != commander]
 
     try:
         engine = _get_engine()
-    except Exception as exc:
-        return _json_response({"error": f"Moteur indisponible : {exc}"}, status_code=503)
+    except Exception:
+        return _engine_unavailable()
 
     def _run_analysis():
         import time as _time
@@ -228,8 +229,9 @@ async def api_deck_analyze(request: Request) -> JSONResponse:
         loop = asyncio.get_event_loop()
         result = await loop.run_in_executor(None, _run_analysis)
         return _json_response(result)
-    except Exception as exc:
-        resp_500 = {"error": f"Erreur analyse : {exc}"}
+    except Exception:
+        log.exception("Analyse par le moteur IA interrompue")
+        resp_500 = {"error": "L’analyse a échoué. Réessayez dans un instant."}
         if _DEBUG:
             resp_500["detail"] = _traceback_mod.format_exc()
         return _json_response(resp_500, status_code=500)
@@ -241,21 +243,16 @@ async def api_deck_explanation(
     request: Request,
     commander: str = Query(..., description="Nom du commandant"),
     card:      str = Query(..., description="Nom de la carte"),
+    _admin:    dict = Depends(require_admin),
 ) -> JSONResponse:
     """
     Explication détaillée de la recommandation d'une carte pour un commandant.
     Calcule les 4 signaux hybrides et retourne une explication en langage naturel.
     """
-    from manamind.auth import get_current_user, COOKIE_NAME
-    from fastapi import HTTPException
-    try:
-        _user = get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
-    except HTTPException:
-        return _json_response({"error": "Authentification requise"}, status_code=401)
     try:
         engine = _get_engine()
-    except Exception as exc:
-        return _json_response({"error": f"Moteur indisponible : {exc}"}, status_code=503)
+    except Exception:
+        return _engine_unavailable()
 
     try:
         commander = commander.strip()
@@ -325,5 +322,7 @@ async def api_deck_explanation(
             "reasons":       reasons,
             "caveats":       caveats,
         })
-    except Exception as exc:
-        return _json_response({"error": str(exc)}, status_code=500)
+    except Exception:
+        log.exception("Explication du moteur IA interrompue")
+        return _json_response(
+            {"error": "L’explication a échoué. Réessayez dans un instant."}, status_code=500)

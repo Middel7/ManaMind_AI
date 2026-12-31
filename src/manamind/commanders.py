@@ -15,7 +15,7 @@ carte recto-verso, qui ne compte que pour un.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 
 SEPARATOR = " & "
 
@@ -33,6 +33,22 @@ def split_commanders(raw: str | None) -> list[str]:
     if not raw:
         return []
     return [part.strip() for part in _SPLIT.split(raw) if part.strip()]
+
+
+def commander_names(raw: str | None, known: Container[str]) -> list[str]:
+    """Les commandants d'une chaîne, une fois recollés les noms qui portent un « & ».
+
+    `known` contient les noms que le catalogue connaît. « Minsc & Boo, Timeless
+    Heroes » n'est qu'une carte ; « Bebop, Skull & Crossbones & Rocksteady, Mutant
+    Marauder » en est deux.
+    """
+    parts, names = split_commanders(raw), []
+    while parts:
+        size = next(n for n in range(len(parts), 0, -1)
+                    if n == 1 or SEPARATOR.join(parts[:n]) in known)
+        names.append(SEPARATOR.join(parts[:size]))
+        del parts[:size]
+    return names
 
 
 def join_commanders(names: Iterable[str]) -> str:
@@ -55,6 +71,30 @@ def join_commanders(names: Iterable[str]) -> str:
     if len(unique) > 1 and any("&" in name for name in unique):
         return SEPARATOR.join(unique)
     return SEPARATOR.join(sorted(unique, key=str.lower))
+
+
+def commander_spellings(raw: str | None) -> list[str]:
+    """Les noms sous lesquels les statistiques peuvent ranger ce commandant.
+
+    Le sien d'abord. Puis la paire remise dans l'ordre : « Minsc & Boo, Timeless
+    Heroes », une seule carte, y est écrite « Boo, Timeless Heroes & Minsc ». Puis
+    chacun des deux, faute de decks qui les réunissent.
+    """
+    parts = split_commanders(raw)
+    return list(dict.fromkeys([raw.strip(), join_commanders(parts), *parts])) if parts else []
+
+
+def can_lead(type_line: str | None, oracle_text: str | None = "") -> bool:
+    """Une carte peut-elle occuper la zone de commandement ?
+
+    Une créature, un véhicule ou un vaisseau légendaire ; un arrière-plan, au
+    côté de son commandant ; et toute carte dont le texte le dit.
+    """
+    face = (type_line or "").split("//")[0]
+    return (("Legendary" in face
+             and any(kind in face for kind in ("Creature", "Vehicle", "Spacecraft")))
+            or "Background" in face
+            or "can be your commander" in (oracle_text or ""))
 
 
 def _front_face(name: str) -> str:
@@ -80,9 +120,11 @@ def commander_keys(raw: str | None) -> set[str]:
 
 
 def is_commander(raw: str | None, card_name: str) -> bool:
-    """Cette carte est-elle l'un des commandants du deck ?"""
-    target = (card_name or "").strip().lower()
-    if not target:
-        return False
+    """Cette carte est-elle l'un des commandants du deck ?
+
+    « Minsc & Boo, Timeless Heroes » est une seule carte : elle l'est si le deck en
+    porte les deux moitiés.
+    """
+    parts = split_commanders((card_name or "").lower())
     keys = commander_keys(raw)
-    return target in keys or _front_face(target) in keys
+    return bool(parts) and all(part in keys or _front_face(part) in keys for part in parts)

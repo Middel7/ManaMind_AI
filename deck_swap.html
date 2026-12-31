@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Changer de commandant</title>
+<title>ManaMind — Remplacer un commandant</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,277 +17,318 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  /* Les menus portent une etiquette au-dessus d'eux : centre, le bouton
-     flottait a mi-hauteur de l'etiquette au lieu de s'aligner sur eux. */
-  #launch { align-self: flex-end; }
-  /* Meme boite que « Decks a construire » : la carte du commandant en entier,
-     un titre, un bouton. */
-  .cmd-card {
-    position: relative;
-    display: flex; flex-direction: column;
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-    overflow: hidden;
-    isolation: isolate;
-    transition: border-color var(--dur) var(--ease);
-  }
-  .cmd-card:hover { border-color: var(--line-accent); }
-
-  .cmd-card__head { position: relative; display: flex; align-items: flex-end; padding: var(--sp-3) var(--sp-4); }
-  .cmd-card__art { position: absolute; inset: 0; z-index: -2; background-size: cover; background-position: center 22%; opacity: 0.5; }
-  .cmd-card__head::after {
-    content: ""; position: absolute; inset: 0; z-index: -1;
-    background: linear-gradient(0deg, var(--bg-raised) 8%, rgba(14,14,21,0.35) 100%);
-  }
-  .cmd-card__body { padding: var(--sp-3) var(--sp-4) var(--sp-4);
-                    display: flex; flex-direction: column; gap: var(--sp-3); }
-  .cmd-card__split {
-    display: flex; gap: var(--sp-2);
-    align-items: center; justify-content: center;
-    height: 300px;
-  }
-  .cmd-card__portrait {
-    max-width: 100%; max-height: 100%;
-    width: auto;
-    /* Un element flex ne descend pas sous la largeur de son contenu tant qu'on
-       ne le lui permet pas : pour un duo, les deux cartes additionnaient leur
-       largeur naturelle et depassaient la tuile par la droite. */
-    min-width: 0;
-    border-radius: 4.7% / 3.5%;
-    box-shadow: var(--shadow-card);
-  }
+  /* Le menu porte son etiquette au-dessus de lui : centres, les boutons
+     flottaient a mi-hauteur au lieu de s'aligner sur lui. */
+  .swap-bar { align-items: flex-end; }
+  /* Assez etroit au depart pour que « Filtres » tienne a cote de lui sur un
+     telephone, au lieu d'occuper une ligne a lui seul. */
+  .swap-bar #deckPicker { flex: 1 1 200px; max-width: 420px; min-width: 0; }
 </style>
 </head>
 <body>
 
 <div id="page">
   <div class="stack-2">
-    <h2 class="h2">Un autre commandant pour ce deck ?</h2>
-    <p class="muted small">
-      Ces commandants conserveraient le plus de valeur parmi les cartes déjà présentes
-      dans votre deck. Les cartes trop courantes (jouées partout) sont neutralisées
-      pour ne pas fausser la comparaison.
-    </p>
+    <h1 class="h2">Trouver un commandant</h1>
+    <p class="muted">Voici les commandants qui garderaient le plus de cartes d’un de vos decks, si vous
+      changiez celui qui le mène.</p>
   </div>
 
-  <div class="toolbar">
-    <div id="deckPicker"></div>
-    <div class="field" style="width:auto">
-      <label class="label" for="sortMode">Classement</label>
-      <select class="select" id="sortMode">
-        <option value="value">Valeur conservée</option>
-        <option value="affinity">Affinité réelle</option>
-      </select>
+  <div class="stack" id="setup">
+    <div class="toolbar swap-bar">
+      <div id="deckPicker"></div>
+      <button class="btn btn--primary" type="button" id="launch" disabled
+              aria-describedby="launchHint">Lancer la recherche</button>
+      <button class="btn" type="button" id="openFilters">Filtres</button>
     </div>
-    <div class="field" style="width:auto">
-      <label class="label" for="maxColors">Couleurs max</label>
-      <select class="select" id="maxColors">
-        <option value="5">Sans limite</option>
-        <option value="4">4 couleurs</option>
-        <option value="3">3 couleurs</option>
-        <option value="2">2 couleurs</option>
-        <option value="1">Mono-couleur</option>
-      </select>
+    <p class="xs dim" id="launchHint">Choisissez d’abord un deck.</p>
+    <div class="cmd-filters" id="filters">
+      <div class="filter-group">
+        <label class="label" for="sortMode">Classement</label>
+        <select class="select" id="sortMode" data-set="sort" aria-describedby="sortHint">
+          <option value="value">Valeur conservée</option>
+          <option value="affinity">Affinité réelle</option>
+        </select>
+        <p class="xs dim" id="sortHint"></p>
+      </div>
+      <div class="filter-group">
+        <label class="label" for="maxColors">Nombre maximal de couleurs</label>
+        <select class="select" id="maxColors" data-set="max_colors">
+          <option value="5">Sans limite</option>
+          <option value="4">4 couleurs au plus</option>
+          <option value="3">3 couleurs au plus</option>
+          <option value="2">2 couleurs au plus</option>
+          <option value="1">Une seule couleur</option>
+        </select>
+      </div>
     </div>
-    <button class="btn btn--primary" type="button" id="launch" disabled
-            title="Choisissez d'abord un deck">Lancer la recherche</button>
+    <div id="activeFilters" hidden></div>
   </div>
-  <p class="xs dim" id="sortHint"></p>
 
-  <div id="summary"></div>
+  <div id="starter" hidden></div>
   <div id="results"></div>
-  <div id="starter"></div>
 </div>
 
 <script src="/static/js/mm.js"></script>
+<script src="/static/js/commandants.js"></script>
 <script>
 (async () => {
+  const { el, esc, fmt } = MM;
+  const { carry, losses, minDecks, tile } = MMCommanders;
+
+  const DEFAULTS = { sort: 'value', max_colors: '5', significant: '1' };
+  const state = MM.urlState.read(DEFAULTS);
+  const requested = new URLSearchParams(location.search).get('deck');
+  const TOP = 12;
+
+  const panel = el('#filters');
+  panel.insertAdjacentHTML('beforeend', MMCommanders.significance);
+
   const user = await MM.boot({
-    title: 'Trouver un nouveau commandant pour mon deck', nav: 'swap' });
+    title: 'Trouver un autre commandant pour un deck', nav: 'commander', sub: 'swap' });
   if (!user) return;
+  carry();
 
-  const results = MM.el('#results');
-  const starter = MM.el('#starter');
-  const state = { deck: null, sort: 'value', maxColors: 5, data: null };
+  const results = el('#results');
+  const starter = el('#starter');
+  const launch = el('#launch');
+  const place = MM.place();
+  let deck = null;          // celui du menu
+  let launched = false;     // la liste suit alors le deck et les reglages
+  let found = null;         // nombre de commandants proposes
 
-  // Rien n'est analyse tant qu'un deck n'a pas ete choisi : l'analyse est
-  // couteuse et n'a aucun sens sur un deck pris au hasard. L'ecran de depart
-  // explique d'ici la ce que « conserver de la valeur » veut dire.
-  results.innerHTML = MM.toolIntro({
+  /* ── Avant la premiere recherche ──────────────────────────────────────── */
+
+  const intro = () => MM.toolIntro({
     icon: 'swap',
-    title: 'Choisissez le deck à repiloter',
-    text: 'Changer de commandant sans racheter un deck : la question est de savoir '
-      + 'combien de vos cartes actuelles survivraient au changement.',
+    title: 'Changer de commandant sans racheter un deck',
+    text: 'La question est de savoir combien de vos cartes survivraient au changement.',
     steps: [
       { title: 'Vous désignez un deck',
-        text: 'Ses cartes forment la base de la comparaison — le commandant actuel, lui, '
-            + 'est mis de côté.' },
-      { title: 'Nous testons d’autres commandants',
-        text: 'Pour chacun, nous regardons quelles cartes de votre liste resteraient '
-            + 'jouables : identité de couleur respectée et carte effectivement jouée '
-            + 'dans ses decks.' },
+        text: 'Ses cartes forment la base de la comparaison. Le commandant actuel, lui, est mis '
+          + 'de côté.' },
+      { title: 'Nous essayons les autres commandants',
+        text: 'Pour chacun, nous regardons quelles cartes de votre liste resteraient : celles de '
+          + 'ses couleurs, et que ses decks jouent vraiment.' },
       { title: 'Nous classons les candidats',
-        text: 'Par valeur conservée, ou par affinité réelle. Chaque fiche ouvre le '
-            + 'détail : ce qui reste, ce qui saute, ce qu’il faudrait acquérir.' },
+        text: 'Par valeur conservée ou par affinité réelle. Chaque fiche ouvre le détail : ce qui '
+          + 'reste, ce qui part, ce qu’il faudrait ajouter.' },
     ],
+    checksTitle: 'Ce que l’outil regarde',
     checks: [
       { strong: 'La valeur conservée :',
         text: 'le prix des cartes de votre deck que le nouveau commandant garderait.' },
       { strong: 'L’affinité réelle :',
-        text: 'la même valeur, chaque carte comptée au prorata de sa présence dans les '
-            + 'decks du candidat : une carte jouée dans 80 % de ses decks pèse 80 % de '
-            + 'son prix, une carte jouée dans 15 % n’en pèse que 15 %.' },
+        text: 'la même valeur, chaque carte comptée au prorata de sa présence dans les decks du '
+          + 'candidat\u00a0: jouée dans 80\u00a0% de ses decks, elle pèse 80\u00a0% de son prix\u00a0; '
+          + 'dans 15\u00a0%, elle n’en pèse que 15\u00a0%.' },
       { strong: 'L’identité de couleur :',
-        text: 'une carte hors des couleurs du candidat est perdue d’office. Le filtre '
-            + '« couleurs max » resserre la recherche.' },
+        text: 'une carte hors des couleurs du candidat est perdue d’office. Le nombre maximal de '
+          + 'couleurs resserre la recherche.' },
       { strong: 'Les cartes neutres :',
-        text: 'celles jouées dans presque tous les decks sont retirées du score — '
-            + 'elles survivraient à n’importe quel changement.' },
+        text: 'celles que jouent presque tous les decks sortent du calcul : elles survivraient à '
+          + 'n’importe quel changement.' },
     ],
-    note: 'Le classement porte sur la valeur et l’usage, pas sur le plaisir de jeu. '
-        + 'Un commandant qui garde 90 % de vos cartes peut demander un tout autre '
-        + 'plan de partie.',
+    note: 'Le classement porte sur la valeur et l’usage, pas sur le plaisir de jeu. Un commandant '
+      + 'qui garde 90\u00a0% de vos cartes peut demander un tout autre plan de partie.',
   });
 
-  // Choisir un deck ou un reglage ne lance plus rien : l'analyse est longue,
-  // et on veut pouvoir tout regler avant de la demander.
-  const launch = MM.el('#launch');
-  const SORT_HINTS = {
-    value: 'Valeur conservée : le prix des cartes de votre deck que le candidat garderait '
-      + '(jouées dans au moins 10 % de ses decks).',
-    affinity: 'Affinité réelle : chaque carte gardée compte au prorata de sa présence '
-      + 'dans les decks du candidat. Favorise les commandants qui jouent vraiment vos cartes.',
-  };
-  function showHint() { MM.el('#sortHint').textContent = SORT_HINTS[state.sort]; }
-  showHint();
+  /* ── Les commandants proposes ─────────────────────────────────────────── */
 
-  function ready() {
-    launch.disabled = !state.deck;
-    launch.title = state.deck
-      ? `Chercher d'autres commandants pour ${state.deck.name}`
-      : 'Choisissez d’abord un deck';
+  function candidate(entry, data) {
+    const { sort, scored_value: worth, collection_known: known } = data;
+    const kept = fmt.plural(entry.kept_count, 'carte gardée', 'cartes gardées');
+    const share = `${fmt.pct(entry.kept_pct, 0)} de la valeur`;
+    const lost = losses(entry);
+    // Sans collection, rien ne dit ce que l'on a deja : tout est a ajouter.
+    const count = known ? entry.to_buy_count : entry.missing_count;
+    const more = count
+      ? `${fmt.int(count)} à ${known ? 'acheter' : 'ajouter'} · ${
+        fmt.eur(known ? entry.to_buy_value : entry.missing_value)}`
+      : entry.missing_count ? 'Aucune à acheter' : '';
+
+    const figure = sort === 'affinity'
+      ? { value: fmt.eur(entry.affinity_value, { compact: true }), label: 'd’affinité',
+          percent: worth ? 100 * entry.affinity_value / worth : 0, also: share }
+      : { value: fmt.pct(entry.kept_pct, 0), label: 'de la valeur gardée',
+          percent: entry.kept_pct, also: fmt.eur(entry.kept_value, { compact: true }) };
+
+    return tile(entry, {
+      ...figure,
+      note: `<p class="small muted">${kept} · ${figure.also}</p>
+        ${lost ? `<p class="xs dim">Perdues : ${lost}</p>` : ''}
+        ${more ? `<p><span class="badge ${count ? 'badge--warn' : 'badge--ok'}">${more}</span></p>` : ''}`,
+      // Le deck analyse, pas celui du menu : il a pu changer entre-temps.
+      open: { label: 'Voir le détail', href: `/decks/commandant/detail${MM.api.qs({
+        deck: data.deck_id, commander: entry.commander, sort: data.sort,
+        max_colors: data.max_colors, significant: state.significant })}` },
+    });
   }
 
-  const decks = await MM.deckPicker(MM.el('#deckPicker'), (deck) => {
-    state.deck = deck;
-    starter.innerHTML = '';
-    ready();
-  }, { label: 'Deck de départ', autoSelect: false });
+  /** Ce que veulent dire les chiffres des tuiles. */
+  const reading = ({ min_inclusion: least, missing_min_inclusion: most, staple_threshold: common,
+                     collection_known: known }) => `
+    <details class="fold">
+      <summary>Comment ces cartes sont comptées</summary>
+      <div class="fold__body stack-2 small muted">
+        <p><b>Gardées :</b> les cartes de ses couleurs que jouent au moins ${
+          fmt.int(least)}&nbsp;% de ses decks, et lui-même s’il est déjà dans le vôtre.</p>
+        <p><b>${known ? 'À acheter' : 'À ajouter'} :</b> celles que jouent plus de ${
+          fmt.int(most)}&nbsp;% de ses decks, ${known ? 'absentes du vôtre et que vous n’avez pas de libre'
+            : 'et qui manquent au vôtre'}. Lui-même n’y est pas compté${
+            known ? ', et une carte «&nbsp;À vérifier&nbsp;» n’est pas déduite' : ''}.</p>
+        <p><b>Neutres :</b> celles que jouent plus de ${fmt.int(common)}&nbsp;% des decks, tous
+          commandants confondus. Elles suivraient n’importe lequel&nbsp;: le calcul les laisse de
+          côté.</p>
+      </div>
+    </details>`;
 
-  launch.addEventListener('click', load);
-
-  if (!state.deck && decks.length) {
-    starter.innerHTML = MM.deckStrip(decks, {
-      text: 'Un clic choisit ce deck ; réglez le classement et les couleurs, '
-        + 'puis lancez la recherche.' });
-    MM.bindDeckStrip(starter, (deckId) => MM.pickDeck(MM.el('#deckPicker'), deckId));
+  /** Ce que l'analyse n'a pas pu compter. */
+  function gaps({ no_price_count: free, unresolved }) {
+    const lines = [
+      free && (free > 1 ? `${fmt.int(free)} cartes sans prix connu comptent pour zéro.`
+        : 'Une carte sans prix connu compte pour zéro.'),
+      unresolved.length && `Non reconnue${unresolved.length > 1 ? 's' : ''} : ${unresolved.join(', ')}.`,
+    ].filter(Boolean);
+    return lines.length ? `<p class="small muted">${esc(lines.join(' '))}</p>` : '';
   }
 
-  MM.el('#sortMode').addEventListener('change', (event) => {
-    state.sort = event.target.value; showHint();
-  });
-  MM.el('#maxColors').addEventListener('change', (event) => {
-    state.maxColors = Number(event.target.value);
-  });
-
-  async function load() {
-    if (!state.deck) return;
-    launch.disabled = true;
-    results.innerHTML = `<div class="stack">${Array.from({ length: 4 }, () =>
-      '<div class="skeleton" style="height:190px"></div>').join('')}</div>`;
-
-    try {
-      const data = await MM.api.get('/api/commander-swap' + MM.api.qs({
-        commander: state.deck.commander,
-        // Le deck choisi, et pas seulement son commandant : deux decks peuvent
-        // porter le meme, et l'analyse melangeait alors leurs cartes.
-        deck: state.deck.deck_id,
-        top: 12,
-        sort: state.sort,
-        max_colors: state.maxColors,
-      }));
-      state.data = data;
-      render(data);
-    } catch (err) {
-      results.innerHTML = MM.empty({
-        icon: 'warning', title: 'Analyse impossible', text: err.message });
-      MM.el('#summary').innerHTML = '';
+  /** Ce qu'il reste a essayer quand la liste est vide. */
+  function noCandidate() {
+    if (state.max_colors !== '5') {
+      return { text: 'Aucun commandant de si peu de couleurs ne garderait de cartes de ce deck.',
+        action: { label: 'Lever la limite de couleurs', act: 'colors' } };
     }
-    ready();
+    return { text: 'Aucun commandant connu ne garderait de cartes de ce deck.',
+      action: state.significant === '1'
+        ? { label: 'Compter les commandants peu connus', act: 'insignificant' } : null };
   }
 
-  function render(data) {
-    MM.el('#summary').innerHTML = `
-      <div class="stats">
-        <div class="stat">
-          <span class="stat__value">${MM.fmt.int(data.deck_card_count)}</span>
-          <span class="stat__label">Cartes analysées</span>
-          <span class="stat__note">${MM.fmt.int(data.scored_count)} entrent dans le score</span>
-        </div>
-        <div class="stat">
-          <span class="stat__value">${MM.fmt.eur(data.deck_value, { compact: true })}</span>
-          <span class="stat__label">Valeur du deck</span>
-          <span class="stat__note">hors cartes trop courantes</span>
-        </div>
-        <div class="stat">
-          <span class="stat__value">${MM.fmt.int((data.staples || []).length)}</span>
-          <span class="stat__label">Cartes neutres</span>
-          <span class="stat__note">jouées dans plus de ${data.staple_threshold} % des decks</span>
-        </div>
-        <div class="stat">
-          <span class="stat__value">${MM.fmt.int((data.candidates || []).length)}</span>
-          <span class="stat__label">Commandants proposés</span>
-          <span class="stat__note">compatibles avec vos couleurs</span>
-        </div>
-      </div>`;
-
-    const candidates = data.candidates || [];
-    if (!candidates.length) {
-      results.innerHTML = MM.empty({
-        icon: 'swap',
-        title: 'Aucun commandant alternatif',
-        text: 'Aucun commandant ne conserverait suffisamment de cartes de ce deck '
-          + 'avec les critères actuels. Élargissez la limite de couleurs.',
-      });
+  function show(data) {
+    const { candidates, deck_name: name } = data;
+    found = candidates.length;
+    MM.setTitle(`Remplacer le commandant de ${name}`);
+    MM.announce(found ? fmt.plural(found, 'commandant proposé', 'commandants proposés')
+      : 'Aucun commandant');
+    if (!data.deck_card_count) {
+      results.innerHTML = MM.empty({ icon: 'decks', title: 'Ce deck est vide',
+        text: 'Ajoutez-lui des cartes : c’est sur elles que porte la comparaison.',
+        action: { label: 'Ouvrir le deck', href: `/decks/${encodeURIComponent(data.deck_id)}` } });
       return;
     }
 
-    results.innerHTML = `<div class="grid-2">${candidates.map((cand) => {
-      const art = cand.commander_image
-        ? cand.commander_image.replace('/normal/', '/art_crop/') : null;
-      return `
-        <article class="cmd-card">
-          <div class="cmd-card__head">
-            ${art ? `<div class="cmd-card__art"
-              style="background-image:url('${MM.esc(art)}')"></div>` : ''}
-            <div style="min-width:0">
-              <p class="h3">${MM.esc(cand.commander)}</p>
-              <p class="xs muted">${MM.img.pips(cand.color_identity)}
-                ${MM.fmt.int(cand.kept_count)} cartes gardées ·
-                ${MM.fmt.eur(cand.kept_value, { compact: true })} · ${cand.kept_pct} %</p>
-            </div>
-          </div>
-          <div class="cmd-card__body">
-            <div class="cmd-card__split">
-              ${cand.commander_image ? `
-                <img class="cmd-card__portrait" src="${MM.esc(cand.commander_image)}"
-                     alt="${MM.esc(cand.commander)}" loading="lazy">` : ''}
-            </div>
-            <div class="cluster-2">
-              <a class="btn btn--sm" href="/decks/commandant/detail${MM.api.qs({
-                from: state.deck.commander, deck: state.deck.deck_id,
-                commander: cand.commander,
-                sort: state.sort, max_colors: state.maxColors })}">Voir le détail</a>
-              ${cand.missing_value ? `<span class="badge badge--warn">
-                ${MM.fmt.eur(cand.missing_value)} à acquérir</span>` : ''}
-            </div>
-          </div>
-        </article>`;
-    }).join('')}</div>`;
-
+    const neutral = data.staples.length;
+    const stats = [
+      { value: fmt.int(data.deck_card_count), label: 'Cartes analysées',
+        note: fmt.plural(data.scored_count, 'comparée', 'comparées')
+          + (neutral ? `, ${fmt.plural(neutral, 'neutre', 'neutres')}` : '') },
+      { value: fmt.eur(data.scored_value, { compact: true }), label: 'Valeur comparée',
+        note: 'Au prix le plus bas du moment' },
+    ];
+    results.innerHTML = `
+      <section class="section">
+        <h2 class="h3">Commandants pour ${esc(name)}</h2>
+        <div class="stats">${stats.map((stat) => `
+          <div class="stat">
+            <span class="stat__value">${stat.value}</span>
+            <span class="stat__label">${stat.label}</span>
+            <span class="stat__note">${stat.note}</span>
+          </div>`).join('')}</div>
+        ${gaps(data)}
+        ${found ? `${reading(data)}
+          <div class="cmd-grid">${candidates.map((entry) => candidate(entry, data)).join('')}</div>`
+          : MM.empty({ icon: 'swap', title: 'Aucun commandant à proposer', ...noCandidate() })}
+      </section>`;
   }
 
+  const load = MMCommanders.loader(results, {
+    // Le deck, et pas seulement son commandant : deux decks peuvent porter le
+    // meme, et leurs cartes se melangeaient.
+    read: () => MM.api.get('/api/commander-swap' + MM.api.qs({
+      deck: deck.deck_id, top: TOP, sort: state.sort, max_colors: state.max_colors,
+      min_decks: minDecks(state) })),
+    show,
+    onEnd() { settings.refresh(); place.restore(); },
+  });
+
+  /* ── Deck, reglages, lancement ────────────────────────────────────────── */
+
+  const SORT_HINTS = {
+    value: 'Le prix des cartes de votre deck que le candidat garderait.',
+    affinity: 'Le même prix, chaque carte comptée au prorata de sa présence dans les decks du '
+      + 'candidat : il favorise ceux qui jouent vraiment vos cartes.',
+  };
+  const explain = () => { el('#sortHint').textContent = SORT_HINTS[state.sort]; };
+
+  const settings = MMCommanders.settings({
+    state, defaults: DEFAULTS, list: results,
+    count: () => (results.hasAttribute('aria-busy') ? null : found),
+    onChange() { explain(); if (launched) load(); },
+  });
+  explain();
+
+  /** La premiere recherche part sur demande : on veut pouvoir tout regler avant.
+   *  Ensuite, la liste suit le deck et les reglages. */
+  function start() {
+    launched = true;
+    MM.urlState.write({ deck: deck.deck_id }, { deck: '' });
+    carry();
+    // Le bouton s'efface : la lecture passe a ce qu'il a lance.
+    if (document.activeElement === launch) {
+      results.tabIndex = -1;
+      results.focus({ preventScroll: true });
+    }
+    launch.hidden = true;
+    return load();
+  }
+  launch.addEventListener('click', start);
+  // Au telephone, c'est aussi ce que promet le bouton au bas des reglages.
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('[data-filters-show]') && deck && !launched) start();
+  });
+
+  results.addEventListener('click', (event) => {
+    const act = event.target.closest('[data-act]');
+    if (!act) return;
+    if (act.dataset.act === 'insignificant') el('[data-set="significant"]', panel).click();
+    if (act.dataset.act === 'colors') {
+      const colors = el('#maxColors');
+      colors.value = '5';
+      colors.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+
+  const picker = el('#deckPicker');
+  results.innerHTML = requested ? MMCommanders.skeletons() : intro();
+
+  const decks = await MM.deckPicker(picker, (picked) => {
+    deck = picked;
+    starter.hidden = true;
+    launch.disabled = false;
+    el('#launchHint').hidden = true;
+    if (launched) { carry(); load(); }
+  }, { label: 'Deck de départ', autoSelect: false });
+
+  if (!decks.length) {
+    // Ni deck a comparer, ni reglage a faire : le message prend toute la place.
+    el('#setup').hidden = true;
+    if (el('.empty', picker)) results.replaceChildren(...picker.childNodes);
+    else results.innerHTML = MM.failure(picker.textContent.trim(), 'reload');
+    results.addEventListener('click', (event) => {
+      if (event.target.closest('[data-act="reload"]')) location.reload();
+    });
+  } else if (deck && deck.deck_id === requested) {
+    start();
+  } else {
+    results.innerHTML = intro();
+    if (!deck) {
+      starter.innerHTML = MM.deckStrip(decks, {
+        text: 'Un clic choisit ce deck. Réglez le classement et les couleurs, puis lancez la '
+          + 'recherche.' });
+      starter.hidden = false;
+      MM.bindDeckStrip(starter, (id) => { MM.pickDeck(picker, id); launch.focus(); });
+    }
+  }
 })();
 </script>
 </body>

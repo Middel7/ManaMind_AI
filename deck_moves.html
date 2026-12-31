@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Cartes à changer de deck</title>
+<title>ManaMind — Optimiser entre mes decks</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,53 +17,37 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  /* Le trajet d'une carte, lisible sous sa vignette. Les noms de commandants
-     s'ecrivent en entier : tronques, ils devenaient indistinguables entre deux
-     versions d'un meme commandant. */
-  .move--done { opacity: 0.45; }
-
-  /* C'est ce trajet qui fait tout l'ecran : « d'ou » et « vers ou ». Range sur
-     la ligne des metadonnees, il partageait la largeur d'une vignette avec le
-     code d'extension et le prix — sur telephone il n'en restait que les
-     premieres lettres du commandant de depart, et la proposition devenait
-     illisible. Il prend sa propre ligne, en entier, sous le nom de la carte. */
-  @media (max-width: 860px) {
-    #results .mtg-card__meta { flex-wrap: wrap; }
-    #results .mtg-card__meta > .dim {
-      flex-basis: 100%;
-      overflow: visible;
-      white-space: normal;
-      line-height: 1.35;
-    }
-  }
+  /* Le choix du nombre se tient au bout de la rangee d'onglets : il ne concerne
+     que les propositions. */
+  .moves-bar { display: flex; align-items: flex-end; gap: var(--sp-4); flex-wrap: wrap; }
+  .moves-bar > .view-tabs { flex: 1 1 260px; }
 </style>
 </head>
 <body>
 
 <div id="page">
   <div class="stack-2">
-    <h2 class="h2">Cartes à changer de deck</h2>
+    <h1 class="h2">Optimiser entre mes decks</h1>
     <p class="muted small">
-      Ces cartes sont dans un de vos decks alors qu'elles seraient statistiquement
-      bien plus à leur place dans un autre. Comparaison fondée sur les taux
-      d'inclusion réels de chaque commandant.
+      Des cartes d’un de vos decks que les joueurs d’un autre de vos commandants emploient
+      plus souvent. Vous décidez de chaque déplacement.
     </p>
   </div>
 
-  <div class="toolbar">
-    <div class="chips" id="views" role="tablist">
-      <button class="chip" data-view="open" aria-pressed="true">Propositions</button>
-      <button class="chip" data-view="hidden" aria-pressed="false">
-        Écartées <span class="chip__count" id="hiddenCount">0</span></button>
+  <div class="moves-bar">
+    <div class="view-tabs" id="views" aria-label="Déplacements">
+      <button class="view-tab" type="button" data-tab="propositions">Propositions</button>
+      <button class="view-tab" type="button" data-tab="ecartees">Écartées
+        <span class="view-tab__count" id="hiddenCount">0</span></button>
     </div>
-    <div class="field" style="width:auto" id="topField">
-      <label class="label" for="topCount">Nombre de propositions</label>
-      <select class="select" id="topCount">
-        <option value="30">30</option>
-        <option value="60" selected>60</option>
-        <option value="120">120</option>
+    <label class="cluster-2" id="topField">
+      <span class="filter-label">Afficher</span>
+      <select class="select" id="topCount" style="width:auto">
+        <option value="30">30 propositions</option>
+        <option value="60">60 propositions</option>
+        <option value="100">100 propositions</option>
       </select>
-    </div>
+    </label>
   </div>
 
   <div id="results"></div>
@@ -72,77 +56,160 @@
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Cartes à changer de deck', nav: 'moves' });
+  const user = await MM.boot({
+    title: 'Optimiser entre mes decks', nav: 'improve', sub: 'deplacements',
+  });
   if (!user) return;
 
-  const results = MM.el('#results');
+  const { el, esc, fmt } = MM;
+  const DEFAULTS = { vue: 'propositions', top: '60' };
+  const state = MM.urlState.read(DEFAULTS);
+  const results = el('#results');
+  const place = MM.place();
+  let ticket = 0;          // une reponse en retard ne remplace pas la bonne
   let moves = [];
-  let resolved = {};
 
-  MM.el('#topCount').addEventListener('change', load);
+  el('#topCount').value = state.top;
+  if (!el('#topCount').value) el('#topCount').value = state.top = DEFAULTS.top;
 
-  async function load() {
-    const top = MM.el('#topCount').value;
-    results.innerHTML = `<div class="card-grid card-grid--lg">${MM.cardSkeletons(12)}</div>`;
+  /* ── Propositions ─────────────────────────────────────────────────────── */
 
+  async function loadMoves() {
+    const mine = (ticket += 1);
+    results.innerHTML = `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(8)}</div>`;
     try {
-      const data = await MM.api.get(`/api/deck-moves?top=${top}`);
-      moves = data.results || [];
-      resolved = await MM.resolveCards(moves.map((move) => move.card_name));
-      render();
-    } catch (err) {
-      results.innerHTML = MM.empty({
-        icon: 'warning', title: 'Analyse impossible', text: err.message });
+      const data = await MM.api.get('/api/deck-moves' + MM.api.qs({ top: state.top }));
+      const info = await MM.resolveCards(data.results.map((move) => move.card_name));
+      if (mine !== ticket) return;
+      moves = data.results.map((move) => ({ ...info[move.card_name], ...move }));
+      render(data);
+      place.restore();
+    } catch (error) {
+      if (mine === ticket) results.innerHTML = MM.failure(error.message);
     }
   }
 
-  function render() {
-    if (!moves.length) {
+  const PROPOSAL = { label: 'Déplacer', act: 'move', icon: 'move' };
+
+  function render({ stats }) {
+    if (stats.decks_analyzed < 2) {
       results.innerHTML = MM.empty({
-        icon: 'check',
-        title: 'Vos cartes sont bien placées',
-        text: 'Aucune carte de vos decks ne serait nettement mieux employée ailleurs.',
-      });
+        icon: 'decks', title: 'Il faut au moins deux decks',
+        text: 'Cet outil compare vos decks entre eux, d’après les decks publics de leurs '
+          + 'commandants. Ajoutez-en un second, avec son commandant, pour voir quelles cartes y '
+          + 'seraient mieux employées.',
+        action: { href: '/collection/import?type=deck', label: 'Importer un deck' } });
       return;
     }
-
-    // Le "+12 %" et la fleche entre deux commandants ne parlaient pas d'eux-memes.
+    if (!moves.length && stats.dismissed) {
+      results.innerHTML = MM.empty({
+        icon: 'check', title: 'Aucun autre déplacement à proposer',
+        text: 'Vous avez écarté ceux qui restaient. L’onglet « Écartées » permet de '
+          + 'revenir sur un refus.' });
+      return;
+    }
+    if (!moves.length) {
+      results.innerHTML = MM.empty({
+        icon: 'check', title: 'Aucun déplacement à proposer',
+        text: `${fmt.plural(stats.cards_scanned, 'rare ou mythique comparée', 'rares et mythiques comparées')} `
+          + `dans vos ${fmt.int(stats.decks_analyzed)} decks : aucune n’est plus jouée avec un autre `
+          + 'de vos commandants.' });
+      return;
+    }
     results.innerHTML = `
-      ${MM.legend([
-        { icon: 'chart', strong: '+x % :',
-          text: 'écart entre la popularité de la carte dans son deck actuel et dans celui proposé.' },
-        { icon: 'swap', strong: 'Commandant A → commandant B :',
-          text: 'le deck où la carte se trouve, puis celui qui la jouerait plus volontiers.' },
-        { icon: 'move', strong: 'Déplacer :',
-          text: 'retire la carte du premier deck et l’ajoute au second, en une fois.' },
-      ])}
-      <div class="card-grid" style="margin-top:var(--sp-4)">${moves.map((move) => MM.cardTile({
-      ...(resolved[move.card_name] || {}),
-      card_name: move.card_name,
-    }, {
-      // Aucun deck courant ici : la carte passe d'un deck a un autre, le
-      // reglage n'aurait pas de cible.
-      context: null,
-      // Cet ecran ne pose qu'une question — deplacer la carte, ou ne plus la
-      // proposer. L'achat, la vente et la recherche de commandant y ouvraient
-      // quatre chemins de plus sous chaque vignette, pour une liste qui en
-      // compte soixante.
-      market: false,
-      commander: false,
-      // Le gain se lit sous la carte, en tete de la ligne qui nomme les deux
-      // decks : pose sur l'illustration, il couvrait l'art et se confondait
-      // avec les pastilles que d'autres ecrans y mettent.
-      note: `<b class="accent" title="Gain de popularité si la carte change de deck"
-              >+${MM.fmt.pct(move.gain, 0)}</b> · ${MM.esc(move.from_commander)}
-             → ${MM.esc(move.to_commander)}`,
-      actions: [
-        { label: 'Déplacer', act: 'move',
-          title: `Retirer de ${MM.esc(move.from_commander)} et ajouter à `
-            + `${MM.esc(move.to_commander)}` },
-        { label: 'Écarter', act: 'hide',
-          title: 'Ne plus proposer ce déplacement' },
-      ],
-    })).join('')}</div>`;
+      <div class="stack-6">
+        <p class="small muted">Seules les rares et les mythiques sont comparées : une commune se
+          retrouve sans peine. Le chiffre est l’écart, en points, entre la part des decks qui jouent
+          la carte avec chaque commandant.</p>
+        <div class="card-grid">${moves.map((move, index) => MM.cardTile(move, {
+          variant: 'analysis',
+          // Aucun deck courant ici : la carte passe d'un deck a un autre, et
+          // l'ecran ne pose qu'une question. Acheter ou vendre ouvriraient
+          // d'autres chemins sous chaque vignette.
+          without: ['buylist', 'buy', 'sell', 'commander'],
+          primary: PROPOSAL,
+          menu: [{ label: 'Écarter', act: 'hide', icon: 'eye',
+                   hint: 'ne plus proposer ce déplacement' }],
+          note: `<b class="accent">+${fmt.int(move.gain)} points</b>`,
+          reason: `De « ${move.from_deck} » (${fmt.pct(move.from_rate, 0)}) vers `
+            + `« ${move.to_deck} » (${fmt.pct(move.to_rate, 0)})`,
+          data: { index },
+        })).join('')}</div>
+      </div>`;
+  }
+
+  const moveOf = (button) => moves[Number(button.closest('[data-tile]').dataset.index)];
+
+  /** Fait passer la carte d'un deck a l'autre. L'ajout d'abord : s'il echoue, la
+   *  carte n'a pas quitte son deck. Si c'est le retrait, l'ajout se defait, sans
+   *  quoi elle serait dans les deux. */
+  async function carry(card, from, to) {
+    const inside = (deck) => ({ deck_id: deck.id, commander: deck.commander, card_name: card });
+    try {
+      await MM.api.post('/api/deck-card/add', inside(to));
+    } catch (error) {
+      throw error.status === 404 ? new Error(`« ${to.name} » n’est plus dans vos decks.`) : error;
+    }
+    try {
+      await MM.api.post('/api/deck-card/remove', inside(from));
+    } catch {
+      const undone = await MM.api.post('/api/deck-card/remove', inside(to))
+        .then(() => true, () => false);
+      throw new Error(undone
+        ? `${card} n’a pas pu être retirée de « ${from.name} » : elle n’a pas été déplacée.`
+        : `${card} est maintenant dans « ${to.name} », sans avoir pu être retirée de `
+          + `« ${from.name} ».`);
+    }
+  }
+
+  /** Un geste a la fois par proposition : un double clic deplacait deux fois. */
+  async function once(button, gesture) {
+    const one = moveOf(button);
+    if (one.busy) return;
+    one.busy = true;
+    try {
+      await gesture(button, one);
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      one.busy = false;
+    }
+  }
+
+  async function move(button, one, back = false) {
+    const origin = { id: one.from_deck_id, commander: one.from_commander, name: one.from_deck };
+    const target = { id: one.to_deck_id, commander: one.to_commander, name: one.to_deck };
+    const [from, to] = back ? [target, origin] : [origin, target];
+    if (!back) {
+      const ok = await MM.confirm({
+        title: 'Déplacer cette carte ?',
+        text: `« ${one.card_name} » sera retirée de « ${from.name} » et ajoutée à « ${to.name} ».`,
+        confirmLabel: 'Déplacer',
+      });
+      if (!ok) return;
+    }
+    await carry(one.card_name, from, to);
+    // La vignette reste a sa place, avec de quoi revenir en arriere.
+    MM.updateTile(button, { options: { muted: !back, primary: back ? PROPOSAL
+      : { label: 'Annuler le déplacement', act: 'unmove', icon: 'refresh' } } });
+    MM.toast.ok(`${one.card_name} est maintenant dans « ${to.name} ».`);
+  }
+
+  async function hide(button, one) {
+    const tile = button.closest('[data-tile]');
+    await MM.api.post('/api/v2/hidden-moves', {
+      card_name: one.card_name,
+      from_commander: one.from_commander,
+      to_commander: one.to_commander,
+    });
+    MM.toast.ok(`${one.card_name} ne sera plus proposée pour ce déplacement.`);
+    loadHidden().catch(() => { /* le compte de l'onglet attendra la prochaine lecture */ });
+    const next = tile.nextElementSibling || tile.previousElementSibling;
+    tile.remove();
+    if (next) el('.mtg-card__name', next).focus();
+    // La derniere partie, les suivantes prennent sa place, ou la page dit pourquoi
+    // il n'y en a plus.
+    else show();
   }
 
   /* ── Propositions ecartees ────────────────────────────────────────────── */
@@ -150,109 +217,85 @@
   let hidden = [];
 
   async function loadHidden() {
+    hidden = (await MM.api.get('/api/v2/hidden-moves')).moves;
+    el('#hiddenCount').textContent = fmt.int(hidden.length);
+  }
+
+  async function showHidden() {
+    const mine = (ticket += 1);
+    results.innerHTML = '<div class="center"><span class="spinner spinner--lg"></span></div>';
     try {
-      hidden = (await MM.api.get('/api/v2/hidden-moves')).moves || [];
-    } catch { hidden = []; }
-    MM.el('#hiddenCount').textContent = hidden.length;
-  }
-
-  function renderHidden() {
-    if (!hidden.length) {
-      results.innerHTML = MM.empty({
-        icon: 'check', title: 'Aucune proposition écartée',
-        text: 'Les déplacements que vous écartez apparaîtront ici, et pourront être remis '
-          + 'dans les propositions.' });
+      await loadHidden();
+    } catch (error) {
+      if (mine === ticket) results.innerHTML = MM.failure(error.message);
       return;
     }
-    results.innerHTML = `<div class="rows">${hidden.map((move) => `
-      <div class="row">
-        <span class="row__main">
-          <span class="row__title truncate">${MM.esc(move.card_name)}</span>
-          <span class="row__sub">${MM.esc(move.from_commander)}
-            → ${MM.esc(move.to_commander)}</span>
-        </span>
-        <span class="row__aside">
-          <button class="btn btn--sm" data-restore="${move.id}">Remettre</button>
-        </span>
-      </div>`).join('')}</div>`;
-  }
-
-  function showView(view) {
-    MM.el('#topField').hidden = view !== 'open';
-    if (view === 'hidden') renderHidden(); else load();
-  }
-
-  MM.el('#views').addEventListener('click', (event) => {
-    const chip = event.target.closest('.chip');
-    if (!chip) return;
-    MM.els('#views .chip').forEach((other) =>
-      other.setAttribute('aria-pressed', String(other === chip)));
-    showView(chip.dataset.view);
-  });
-
-  results.addEventListener('click', async (event) => {
-    const restore = event.target.closest('[data-restore]');
-    if (restore) {
-      restore.disabled = true;
-      try {
-        await MM.api.del(`/api/v2/hidden-moves/${restore.dataset.restore}`);
-        MM.toast.ok('Proposition remise dans la liste.');
-        await loadHidden();
-        renderHidden();
-      } catch (err) { MM.toast.error(err.message); restore.disabled = false; }
-      return;
-    }
-
-    const skip = event.target.closest('[data-act="hide"]');
-    if (skip) {
-      const move = moves[Number(skip.dataset.hide)];
-      skip.disabled = true;
-      try {
-        await MM.api.post('/api/v2/hidden-moves', {
-          card_name: move.card_name,
-          from_commander: move.from_commander,
-          to_commander: move.to_commander,
-        });
-        skip.closest('.mtg-card').remove();
-        MM.toast.ok(`${move.card_name} ne sera plus proposée pour ce déplacement.`);
-        await loadHidden();
-      } catch (err) { MM.toast.error(err.message); skip.disabled = false; }
-      return;
-    }
-
-    const button = event.target.closest('[data-act="move"]');
-    if (!button) return;
-    const move = moves[Number(button.dataset.move)];
-
-    const ok = await MM.confirm({
-      title: 'Déplacer cette carte ?',
-      text: `« ${move.card_name} » sera retirée de ${move.from_commander} `
-        + `et ajoutée à ${move.to_commander}.`,
-      confirmLabel: 'Déplacer',
+    if (mine !== ticket) return;
+    results.innerHTML = hidden.length ? `
+      <div class="panel"><div class="rows">${hidden.map((one) => `
+        <div class="row">
+          <span class="row__main">
+            <button class="row__title truncate" type="button"
+                    data-card-detail="${esc(one.card_name)}">${esc(one.card_name)}</button>
+            <span class="row__sub">De ${esc(one.from_commander)} vers ${esc(one.to_commander)}</span>
+          </span>
+          <span class="row__aside">
+            <button class="btn btn--sm" type="button" data-restore="${esc(one.id)}"
+                    aria-label="Proposer à nouveau : ${esc(one.card_name)}">Proposer à nouveau</button>
+          </span>
+        </div>`).join('')}</div></div>` : MM.empty({
+      icon: 'check', title: 'Aucune proposition écartée',
+      text: 'Les déplacements que vous écartez apparaîtront ici, et pourront être proposés à nouveau.',
     });
-    if (!ok) return;
+  }
 
-    button.disabled = true;
-    button.textContent = 'Déplacement…';
+  async function restore(button) {
     try {
-      await MM.api.post('/api/deck-card/remove', {
-        commander: move.from_commander, card_name: move.card_name,
-      });
-      await MM.api.post('/api/deck-card/add', {
-        commander: move.to_commander, card_name: move.card_name,
-      });
-      button.closest('.mtg-card').classList.add('move--done');
-      button.textContent = 'Déplacée ✓';
-      MM.toast.ok(`${move.card_name} déplacée vers ${move.to_commander}.`);
-    } catch (err) {
-      MM.toast.error(err.message);
-      button.disabled = false;
-      button.textContent = 'Déplacer';
+      await MM.api.del(`/api/v2/hidden-moves/${button.dataset.restore}`);
+      MM.toast.ok('Proposition remise dans la liste.');
+      const next = button.closest('.row').nextElementSibling;
+      const id = next && el('[data-restore]', next).dataset.restore;
+      await showHidden();
+      // La ligne a disparu : la lecture reprend a la suivante.
+      const follow = id && el(`[data-restore="${id}"]`, results);
+      if (follow) follow.focus();
+    } catch (error) {
+      MM.toast.error(error.message);
     }
+  }
+
+  /* ── Vues ─────────────────────────────────────────────────────────────── */
+
+  const show = () => (state.vue === 'ecartees' ? showHidden() : loadMoves());
+  const tabs = MM.tabs(el('#views'), {
+    panel: results,
+    onSelect(key) {
+      state.vue = key;
+      MM.urlState.write(state, DEFAULTS);
+      el('#topField').hidden = key !== 'propositions';
+      show();
+    },
   });
 
-  loadHidden();
-  load();
+  el('#topCount').addEventListener('change', (event) => {
+    state.top = event.target.value;
+    MM.urlState.write(state, DEFAULTS);
+    loadMoves();
+  });
+
+  results.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act], [data-restore]');
+    if (!button || button.disabled) return;
+    const { act } = button.dataset;
+    if (button.dataset.restore) restore(button);
+    else if (act === 'retry') show();
+    else if (act === 'move') once(button, move);
+    else if (act === 'unmove') once(button, (...of) => move(...of, true));
+    else if (act === 'hide') once(button, hide);
+  });
+
+  if (state.vue !== 'ecartees') loadHidden().catch(() => { /* le compte reste a zero */ });
+  tabs.select(state.vue);
 })();
 </script>
 </body>

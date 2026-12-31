@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Commandant pour une carte</title>
+<title>ManaMind — Trouver un commandant pour une carte</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,560 +17,376 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  .search-hero { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
-  @media (max-width: 720px) {
-    /* « 1fr » garde un minimum egal a la largeur de son contenu : la liste des
-       commandants etirait la colonne a 393 px pour 380 px disponibles, et la
-       page entiere partait en defilement lateral. Le minmax(0, …) la borne. */
-    .search-hero { grid-template-columns: minmax(0, 1fr); }
-    /* La vignette ne prend plus toute la largeur : pleine page, elle repoussait
-       la liste des commandants sous la ligne de flottaison, et son bord droit
-       touchait l'ecran quand le gauche gardait sa marge. */
-    .search-hero > .mtg-card { width: min(240px, 100%); margin-inline: auto; }
+  /* La carte cherchee, puis les commandants qui la jouent. */
+  .card-search {
+    display: grid; grid-template-columns: 210px minmax(0, 1fr);
+    gap: var(--sp-6);
+    align-items: start;
   }
 
-  .cmd-row {
-    display: flex; align-items: center; gap: var(--sp-4);
-    padding: var(--sp-3) var(--sp-4);
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-    transition: border-color var(--dur) var(--ease);
+  /* A cote d'une colonne de 210 px, il ne restait la place que d'un commandant :
+     la carte se couche au-dessus de la liste. */
+  @media (max-width: 1080px) {
+    .card-search { grid-template-columns: minmax(0, 1fr); }
+    .card-search > .mtg-card { flex-direction: row; gap: var(--sp-4); }
+    .card-search > .mtg-card:hover { transform: none; }
+    .card-search .mtg-card__frame, .card-search > .mtg-card > .skeleton--card { flex: none; width: 112px; }
+    .card-search .mtg-card__foot { max-width: 320px; }
   }
-  /* Seules les lignes menant a un deck reagissent au survol : un liseret qui
-     s'allume sur une ligne inerte promet un clic qui n'arrive jamais. */
-  /* Le lien vers l'analyse ne couvre plus toute la ligne : le reglage du deck
-     s'y loge a droite, et un bouton ne peut vivre dans un lien. */
-  .cmd-row__link { display: flex; align-items: center; gap: var(--sp-4);
-    flex: 1; min-width: 0; color: inherit; }
-  .cmd-row:has(a.cmd-row__link:hover) { border-color: var(--line-accent); }
-  a.cmd-row__link:hover .cmd-row__go { opacity: 1; }
-  /* La fleche ne se montre qu'au survol : affichee en permanence, elle
-     alourdissait une liste ou la donnee compte plus que l'action. */
-  .cmd-row__go { opacity: 0; flex-shrink: 0; color: var(--accent);
-    transition: opacity var(--dur) var(--ease); }
-  /* Au clavier, la ligne se signale comme au survol. */
-  a.cmd-row__link:focus-visible .cmd-row__go { opacity: 1; }
-  /* Sans survol, une fleche qui ne parait jamais ne dit plus rien : sur
-     telephone, rien ne distinguait une ligne qui mene a un deck d'une ligne
-     inerte. Elle s'affiche alors d'emblee, en retrait. */
-  @media (hover: none) {
-    a.cmd-row__link .cmd-row__go { opacity: 0.55; }
-  }
-  .cmd-row__thumb { width: 48px; aspect-ratio: var(--card-ratio); object-fit: cover;
-    border-radius: 4px; background: var(--surface-2); flex-shrink: 0; }
-  /* La miniature ouvre la carte en grand. A 48 px on ne lit ni le texte ni le
-     cout de mana du commandant : c'etait la seule facon de le regarder
-     vraiment, et rien ne disait qu'elle etait cliquable. */
-  .cmd-row__thumb[data-zoom] { cursor: zoom-in; transition: outline-color var(--dur) var(--ease); outline: 2px solid transparent; }
-  .cmd-row__thumb[data-zoom]:hover,
-  .cmd-row__thumb[data-zoom]:focus-visible { outline-color: var(--accent); }
-  .cmd-row__bar { width: 120px; flex-shrink: 0; }
-  @media (max-width: 720px) { .cmd-row__bar { display: none; } }
-  /* Le reglage garde sa largeur : comprime, le chiffre passait sous les
-     boutons. */
-  .cmd-row__deck { flex-shrink: 0; display: flex; flex-direction: column;
-    align-items: center; gap: var(--sp-1); }
 </style>
 </head>
 <body>
 
 <div id="page">
   <div class="stack-2">
-    <h2 class="h2">Dans quel commandant jouer cette carte ?</h2>
-    <p class="muted small">
-      Saisissez une carte : nous cherchons les commandants dont les decks l'incluent
-      le plus souvent.
-    </p>
+    <h1 class="h2">Trouver un commandant</h1>
+    <p class="muted">Choisissez une carte : voici les commandants dont les decks la jouent le plus
+      souvent.</p>
   </div>
 
-  <div class="toolbar">
-    <div class="search toolbar__search autocomplete" style="max-width:460px">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
-           stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-      <input class="input" id="cardInput" data-recall type="text" autocomplete="off"
-             placeholder="Nom de la carte…" enterkeyhint="search">
+  <div class="stack">
+    <div class="toolbar">
+      <div class="search toolbar__search" style="flex-basis:200px;max-width:460px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"
+             stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+        <input class="input" id="cardInput" data-recall type="text" autocomplete="off"
+               enterkeyhint="search" placeholder="Nom de la carte…"
+               aria-label="Nom de la carte, en français ou en anglais">
+      </div>
+      <button class="btn" type="button" id="openFilters" hidden>Filtres</button>
     </div>
-    <div class="btn-group" role="group" aria-label="Périmètre">
-      <button class="btn btn--sm" data-mode="mine" aria-pressed="true">Mes commandants</button>
-      <button class="btn btn--sm" data-mode="all" aria-pressed="false">Tous</button>
-    </div>
-    <label class="switch" id="significantWrap" style="display:none">
-      <input type="checkbox" id="significant" checked>
-      <span class="switch__track"></span>
-      <span class="small">Écarter les résultats peu significatifs</span>
-    </label>
-  </div>
-
-  <div id="results">
-    <div class="empty">
-      <span class="empty__mark" id="emptyIcon"></span>
-      <div class="stack-2" style="align-items:center">
-        <p class="empty__title">Choisissez une carte</p>
-        <p class="empty__text">Vous saurez quels commandants en tirent le meilleur parti.</p>
+    <div class="cmd-filters" id="filters" hidden>
+      <div class="filter-group" role="group" aria-labelledby="modeLabel">
+        <span class="label" id="modeLabel">Commandants</span>
+        <div class="btn-group">
+          <button class="btn" type="button" data-set="mode" data-value="mine">Mes commandants</button>
+          <button class="btn" type="button" data-set="mode" data-value="all"
+                  data-recap="Tous les commandants">Tous</button>
+        </div>
       </div>
     </div>
+    <div id="activeFilters" hidden></div>
   </div>
+
+  <div id="results"></div>
 </div>
 
 <script src="/static/js/mm.js"></script>
+<script src="/static/js/commandants.js"></script>
 <script>
 (async () => {
-  const user = await MM.boot({ title: 'Trouver un commandant pour une carte', nav: 'card' });
+  const { el, els, esc, fmt } = MM;
+  const { carry, loader, minDecks, sheet, skeletons, tile } = MMCommanders;
+
+  const DEFAULTS = { card: '', q: '', mode: 'mine', significant: '1' };
+  const state = MM.urlState.read(DEFAULTS);
+
+  const TOP = 24;
+  // Au-dela de 60 cartes, la saisie est trop vague pour y chercher a l'oeil :
+  // mieux vaut taper une lettre de plus.
+  const MATCHES = 60;
+
+  const panel = el('#filters');
+  panel.insertAdjacentHTML('beforeend', MMCommanders.significance);
+
+  const user = await MM.boot({
+    title: 'Trouver un commandant pour une carte', nav: 'commander', sub: 'card' });
   if (!user) return;
 
-  MM.el('#emptyIcon').innerHTML = MM.icons.crown;
+  const input = el('#cardInput');
+  const results = el('#results');
+  const place = MM.place();
 
-  const results = MM.el('#results');
-  const state = { card: null, mode: 'mine', significant: true };
-
-  // Au moins 8 decks : en deçà, un taux de 100 % ne veut rien dire.
-  const MIN_DECKS = 8;
-  // Ecran intermediaire : au-dela de 60 cartes, la saisie est trop vague pour
-  // qu'on y cherche a l'oeil ; mieux vaut taper une lettre de plus.
-  const MATCH_LIMIT = 60;
-
-  /** Vos decks, indexés par nom de commandant, pour rendre une suggestion
-   *  cliquable. Chargés une fois : la liste ne bouge pas pendant la visite. */
-  const decksByCommander = new Map();
-  /** Les memes decks en liste, pour proposer d'y ajouter la carte. */
-  let myDecks = [];
-  /** Noms des cartes de chaque deck : le reglage de chaque ligne part de la
-   *  presence de la carte cherchee dans le deck. */
-  let deckCards = {};
-
-  /** Clé de comparaison d'un nom de commandant : sans casse, et repli sur la
-   *  face avant, un commandant recto-verso s'écrivant « A // B » ici et « A »
-   *  là selon le deckbuilder d'origine. Même règle que MM.isCommander. */
-  function commanderKey(name) {
-    return String(name || '').trim().toLowerCase();
+  /** Des decks nommes, chacun menant a sa fiche. Au-dela de trois, la phrase
+   *  repoussait les commandants : la liste se deplie. */
+  function deckNote(decks, few, many) {
+    if (!decks.length) return '';
+    const links = decks.map((deck) =>
+      `<a href="/decks/${encodeURIComponent(deck.deck_id)}">${esc(deck.name)}</a>`).join(', ');
+    return decks.length <= 3 ? `<p class="small">${few} ${links}.</p>`
+      : `<details class="fold"><summary>${many}</summary>
+           <p class="fold__body small">${links}</p></details>`;
   }
 
-  function frontFace(key) {
-    return key.split(' // ')[0].trim();
+  /* ── La carte choisie, et ses commandants ─────────────────────────────── */
+
+  let found = null;        // nombre de commandants montres
+  let single = true;       // un seul exemplaire par deck
+  let unknownCard = '';    // nom demande que le catalogue ne connait pas
+
+  const suggest = (card) => MM.api.get('/api/commander-suggest' + MM.api.qs({
+    card, mode: state.mode, top: TOP, min_decks: state.mode === 'all' ? minDecks(state) : '' }));
+
+  function commanderTile(entry, card) {
+    return tile(entry, {
+      value: fmt.pct(entry.inclusion_rate), label: 'de ses decks la jouent',
+      percent: entry.inclusion_rate,
+      open: { label: 'Voir ses cartes', href: sheet(entry.commander) },
+      control: entry.decks.map((deck) => `<div data-deck-target="${esc(deck.deck_id)}">${
+        MM.quantity('deck', { name: card, value: deck.deck_quantity, label: deck.name })
+      }</div>`).join(''),
+    });
   }
 
-  async function loadDecks() {
-    try {
-      const [data, index] = await Promise.all([
-        MM.api.get('/api/v2/decks'),
-        // Sans le contenu, les reglages partent de zero : l'ajout reste possible.
-        MM.api.get('/api/v2/decks/cards-index').catch(() => ({ decks: {} })),
-      ]);
-      deckCards = index.decks || {};
-      myDecks = data.decks || [];
-      myDecks.forEach((deck) => {
-        const key = commanderKey(deck.commander);
-        if (!key) return;
-        // Les deux écritures pointent vers le même deck : on indexe les deux
-        // plutôt que de normaliser à la lecture, plus court et plus sûr.
-        decksByCommander.set(key, deck.deck_id);
-        if (!decksByCommander.has(frontFace(key))) {
-          decksByCommander.set(frontFace(key), deck.deck_id);
+  /** Ce qu'il reste a essayer quand la liste est vide. */
+  function noCommander({ my_decks: decks, already }) {
+    if (state.mode === 'mine') {
+      const known = `Aucun deck connu de vos ${already.length ? 'autres ' : ''}commandants ne la joue. `;
+      return MM.empty({ icon: 'crown',
+        title: decks ? 'Aucun de vos commandants à proposer' : 'Vous n’avez pas encore de deck',
+        text: `${decks ? known : ''}Cherchez parmi tous les commandants connus.`,
+        action: { label: 'Chercher parmi tous', act: 'all' } });
+    }
+    return MM.empty({ icon: 'crown', title: 'Aucun commandant trouvé',
+      text: state.significant === '1'
+        ? 'Aucun commandant dont on connaît assez de decks ne la joue.'
+        : 'Aucun deck connu ne la joue.',
+      action: state.significant === '1'
+        ? { label: 'Compter aussi les autres', act: 'insignificant' } : null });
+  }
+
+  const chosen = {
+    grey: () => `<div class="card-search">${MM.cardSkeletons(1)}${skeletons()}</div>`,
+
+    async read() {
+      const { card } = state;
+      // « A & B » nomme un duo et aucune carte : on cherche pour la premiere.
+      const names = [...new Set([card, ...MM.commanders(card)])];
+      const [cards, data] = await Promise.all([MM.resolveCards(names), suggest(card)]);
+      const name = names.find((entry) => cards[entry] && cards[entry].scryfall_id);
+      return { name, item: cards[name],
+        data: !name || name === card ? data : await suggest(name) };
+    },
+
+    show({ name, item, data }) {
+      // Nom incomplet ou mal ecrit : les cartes qui lui ressemblent.
+      if (!name) { unknownCard = state.card; correct({ q: state.card }); return; }
+      if (name !== state.card) { correct({ card: name }); return; }
+      if (!data.my_decks && DEFAULTS.mode === 'mine') {
+        // Sans aucun deck, la recherche part de tous les commandants, et ce
+        // n'est pas un filtre : seul un choix fait dans l'adresse l'emporte.
+        DEFAULTS.mode = 'all';
+        if (!new URLSearchParams(location.search).has('mode')) {
+          state.mode = 'all';
+          arrange();
+          load();
+          return;
         }
-      });
-    } catch {
-      // Sans la liste, les lignes restent inertes : la page garde son sens.
+      }
+
+      const { suggestions, already, total } = data;
+      const aside = state.mode === 'mine' ? data.unknown_decks : [];
+      found = suggestions.length;
+      single = !/^Basic\b/.test(item.type_line);
+      MM.setTitle(`Commandants pour ${name}`);
+      MM.announce(total ? fmt.plural(total, 'commandant') : 'Aucun commandant');
+
+      results.innerHTML = `
+        <div class="card-search">
+          ${MM.cardTile({ ...item, card_name: name },
+            { variant: 'collection', without: ['commander'] })}
+          <section class="section">
+            <div class="between">
+              <h2 class="h3">Commandants pour ${esc(name)}</h2>
+              <button class="btn btn--sm btn--ghost" type="button" data-act="other"
+                >Changer de carte</button>
+            </div>
+            ${suggestions.length ? `<p class="muted small">${total > suggestions.length
+              ? `Les ${fmt.int(suggestions.length)} premiers sur ${fmt.int(total)}. ` : ''
+              }Le pourcentage : la part des decks connus qui jouent la carte. Les copies d’un deck
+              préconstruit y pèsent peu.</p>` : ''}
+            ${deckNote(already, 'Déjà jouée dans',
+              `Déjà jouée dans ${fmt.int(already.length)} de vos decks`)}
+            ${suggestions.length ? `<div class="cmd-grid">${suggestions.map((entry) =>
+              commanderTile(entry, name)).join('')}</div>` : noCommander(data)}
+            ${deckNote(aside, 'Laissés de côté, leur commandant n’étant pas reconnu :',
+              `${fmt.int(aside.length)} de vos decks laissés de côté, leur commandant n’étant pas
+               reconnu`)}
+          </section>
+        </div>`;
+      limit();
+    },
+  };
+
+  /** Dans un deck, « + » s'eteint des que la carte y est : le format n'en permet
+   *  qu'une. */
+  function limit() {
+    els('[data-deck-target]', results).forEach((host) => {
+      el('[data-mm="deck-inc"]', host).disabled = single
+        && Number(el('.stepper__value', host).textContent) > 0;
+    });
+  }
+
+  // Le socle regle le deck de MM.deckContext : ici, chaque reglage a le sien.
+  let pressed = null;
+  window.addEventListener('click', ({ target }) => {
+    const host = target.closest('[data-deck-target]');
+    MM.deckContext = host ? { deck_id: host.dataset.deckTarget } : null;
+    pressed = host && target.closest('button');
+  }, true);
+
+  document.addEventListener('mm:card-change', () => {
+    limit();
+    // Un bouton qui s'eteint sous le doigt perd le focus : son voisin le reprend.
+    if (pressed && pressed.disabled
+        && [pressed, document.body].includes(document.activeElement)) {
+      el('button:enabled', pressed.parentElement).focus();
+    }
+  });
+
+  /* ── Une carte a choisir ──────────────────────────────────────────────── */
+
+  const cardList = ({ title, count, text, cards, note = () => '' }) => `
+    <section class="section">
+      <div class="section-head__title"><h2 class="h3">${esc(title)}</h2>
+        <span class="muted small">${count}</span></div>
+      <p class="muted small">${esc(text)}</p>
+      <div class="card-grid">${cards.map((card) => MM.cardTile(card,
+        { variant: 'discover', note: note(card) })).join('')}</div>
+    </section>`;
+
+  const greyCards = () => `<div class="card-grid">${MM.cardSkeletons(8)}</div>`;
+
+  /** Les cartes dont le nom contient la saisie, les plus jouees d'abord. */
+  const matching = {
+    grey: greyCards,
+    read: () => MM.api.get('/api/v2/cards/suggest' + MM.api.qs({
+      q: state.q, limit: MATCHES, order: 'popularity' })),
+    show({ cards }) {
+      const term = state.q.toLowerCase();
+      // Le nom entier, anglais ou traduit, tape ou repris d'une recherche
+      // recente : il n'y a plus rien a choisir. « Life » n'est que la moitie de
+      // Life // Death, et repond a soixante cartes : la liste reste ouverte.
+      const exact = cards.find((card) => (cards.length === 1 || !card.name.includes(' // '))
+        && [card.name, card.printed_name].some((name) => MM.cardKey(name) === MM.cardKey(state.q)));
+      if (exact && exact.name !== unknownCard) { correct({ card: exact.name }); return; }
+      MM.announce(cards.length ? fmt.plural(cards.length, 'carte trouvée', 'cartes trouvées')
+        : 'Aucune carte trouvée');
+      results.innerHTML = cards.length ? cardList({
+        title: `Cartes correspondant à «\u00a0${state.q}\u00a0»`,
+        count: `${fmt.int(cards.length)}${cards.length < MATCHES ? '' : ' premières'}`,
+        text: 'Les plus jouées dans les decks d’abord.',
+        cards,
+        // Trouvee par un nom traduit : sans lui, rien ne dit pourquoi la carte
+        // repond a la saisie.
+        note: (card) => (card.printed_name && !card.name.toLowerCase().includes(term)
+          ? esc(card.printed_name) : ''),
+      }) : MM.empty({ icon: 'search', title: 'Aucune carte trouvée',
+        text: `Aucun nom de carte ne contient «\u00a0${state.q}\u00a0».` });
+    },
+  };
+
+  /** Au depart, les rares et mythiques qu'aucun deck n'utilise : c'est souvent
+   *  pour l'une d'elles que l'on cherche un commandant. */
+  const sleeping = {
+    grey: greyCards,
+    read: () => MM.api.get(`/api/v2/collection/dormant?limit=${MATCHES}`),
+    show({ items }) {
+      results.innerHTML = items.length ? cardList({
+        title: 'Vos cartes qui dorment',
+        count: fmt.int(items.length),
+        text: 'Rares et mythiques qu’aucun de vos decks n’utilise, de la plus chère à la moins '
+          + 'chère. Pour une autre carte, saisissez son nom ci-dessus.',
+        cards: items,
+      }) : MM.empty({ icon: 'search', title: 'Cherchez une carte',
+        text: 'Saisissez son nom ci-dessus pour voir quels commandants la jouent le plus.' });
+    },
+  };
+
+  /* ── Passer de l'un a l'autre ─────────────────────────────────────────── */
+
+  const screen = () => (state.card ? chosen : state.q ? matching : sleeping);
+
+  const load = loader(results, {
+    grey: () => screen().grey(),
+    read: () => screen().read(),
+    show: (data) => screen().show(data),
+    onEnd() { settings.refresh(); place.restore(); },
+  });
+
+  /** Les reglages ne valent que pour une carte choisie, et l'interrupteur que
+   *  pour tous les commandants : les votres, vous les connaissez. */
+  function arrange() {
+    panel.hidden = !state.card;
+    el('#openFilters').hidden = !state.card;
+    el('[data-set="significant"]').closest('.filter-group').hidden = state.mode !== 'all';
+    settings.sync();
+  }
+
+  const settings = MMCommanders.settings({
+    state, defaults: DEFAULTS, list: results,
+    count: () => (results.hasAttribute('aria-busy') ? null : found),
+    onChange() { arrange(); load(); },
+  });
+
+  /** L'ecran suit l'etat : adresse, champ, reglages, liste. */
+  function follow() {
+    shown = location.search;
+    input.value = state.card || state.q;
+    MM.setTitle('Trouver un commandant pour une carte');
+    carry();
+    arrange();
+    return load();
+  }
+
+  /** Montre autre chose a la meme etape de l'historique. */
+  function correct(values) {
+    Object.assign(state, { card: '', q: '' }, values);
+    MM.urlState.write(state, DEFAULTS);
+    return follow();
+  }
+
+  /** Ouvre un autre ecran : « Precedent » rend celui-ci, a la meme place. */
+  function go(values) {
+    history.replaceState({ y: window.scrollY }, '');
+    history.pushState(null, '', location.href);
+    window.scrollTo(0, 0);
+    return correct(values);
+  }
+
+  let shown = '';
+  window.addEventListener('popstate', async (event) => {
+    // Une ancre — « Aller au contenu » — ne change pas d'ecran.
+    if (location.search === shown) return;
+    Object.assign(state, MM.urlState.read(DEFAULTS));
+    await follow();
+    window.scrollTo(0, (event.state && event.state.y) || 0);
+  });
+
+  /** Le champ ne prend le curseur qu'a la souris : au telephone, le clavier
+   *  couvrait l'ecran. */
+  function invite() {
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      input.focus({ preventScroll: true });
     }
   }
 
-  // Lancé sans être attendu : la liste ne sert qu'au rendu des suggestions,
-  // elle n'a pas à retarder le premier affichage de la page.
-  const decksReady = loadDecks();
-
-  /** L'identifiant du deck où vous jouez ce commandant, ou null. */
-  function deckFor(commander) {
-    const key = commanderKey(commander);
-    return decksByCommander.get(key) || decksByCommander.get(frontFace(key)) || null;
-  }
-
-  /** Le prix de la carte cherchée. L'autocomplétion ne le renvoie pas : on le
-   *  résout par le même chemin que le reste du projet — la plus petite cote
-   *  de la carte, toutes éditions confondues. */
-  async function ensurePrice() {
-    if (!state.card || state.card.unit_price !== undefined) return;
-    try {
-      const resolved = await MM.resolveCards([state.card.name]);
-      const info = resolved[state.card.name];
-      state.card.unit_price = info ? (info.unit_price ?? null) : null;
-    } catch {
-      // Le prix est un complément : son absence n'empêche pas d'afficher la carte.
-      state.card.unit_price = null;
-    }
-  }
-
-  function pick(card) {
-    MM.el('#cardInput').value = card.name;
-    state.card = card;
-    load();
-  }
-
-  const completion = MM.autocomplete(MM.el('#cardInput'), pick);
-
-  // Entree sans proposition choisie : plutot que rien, toutes les cartes qui
-  // repondent a la saisie, pour choisir celle que l'on cherchait.
-  MM.el('#cardInput').addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.defaultPrevented) return;
-    const term = MM.el('#cardInput').value.trim();
-    if (term.length < 2) return;
+  const completion = MM.autocomplete(input, (card) => go({ card: card.name }));
+  input.addEventListener('keydown', (event) => {
+    const term = input.value.trim();
+    if (event.key !== 'Enter' || event.defaultPrevented || term.length < 2) return;
     event.preventDefault();
     completion.close();
-    showMatches(term);
+    go({ q: term });
   });
 
-  // Cartes de l'ecran intermediaire, par nom : « Dans quel commandant ? » y
-  // lance la recherche sur place au lieu de recharger la page.
-  let matches = new Map();
-
-  /** Ecran intermediaire : les cartes dont le nom contient la saisie, les
-   *  plus jouees dans les decks d'abord. */
-  async function showMatches(term) {
-    state.card = null;
-    results.innerHTML = `<div class="stack-2">
-      <h3 class="h3">Cartes correspondant à « ${MM.esc(term)} »</h3>
-      <div class="card-grid">${MM.cardSkeletons(8)}</div></div>`;
-    try {
-      const data = await MM.api.get('/api/v2/cards/suggest' + MM.api.qs({
-        q: term, limit: MATCH_LIMIT, order: 'popularity' }));
-      // Une autre saisie a pu etre validee pendant le chargement.
-      if (MM.el('#cardInput').value.trim() !== term) return;
-      const cards = data.cards || [];
-      matches = new Map(cards.map((card) => [card.name, card]));
-      if (!cards.length) {
-        results.innerHTML = MM.empty({
-          icon: 'search', title: 'Aucune carte trouvée',
-          text: `Aucun nom de carte ne contient « ${MM.esc(term)} ».` });
-        return;
-      }
-      results.innerHTML = `
-        <div class="stack-2">
-          <div class="between">
-            <h3 class="h3">Cartes correspondant à « ${MM.esc(term)} »</h3>
-            <span class="badge">${MM.fmt.int(cards.length)}${cards.length >= MATCH_LIMIT ? '+' : ''}</span>
-          </div>
-          <p class="muted small">Les plus jouées dans les decks d’abord. « Dans quel
-            commandant ? », sous une carte, lance la recherche.</p>
-          <div class="card-grid">
-            ${cards.map((card) => MM.cardTile(card, {
-              context: 'collection',
-              // Trouvee par un nom traduit : sans lui, rien ne dit pourquoi
-              // la carte repond a la saisie.
-              note: card.printed_name
-                && !card.name.toLowerCase().includes(term.toLowerCase())
-                ? MM.esc(card.printed_name) : '',
-            })).join('')}
-          </div>
-        </div>`;
-    } catch (err) {
-      results.innerHTML = MM.empty({
-        icon: 'warning', title: 'Recherche impossible', text: err.message });
-    }
-  }
-
-  MM.els('[data-mode]').forEach((button) => {
-    button.addEventListener('click', () => {
-      state.mode = button.dataset.mode;
-      MM.els('[data-mode]').forEach((other) =>
-        other.setAttribute('aria-pressed', String(other === button)));
-      MM.el('#significantWrap').style.display = state.mode === 'all' ? 'inline-flex' : 'none';
-      load();
-    });
-  });
-
-  MM.el('#significant').addEventListener('change', (event) => {
-    state.significant = event.target.checked;
-    load();
-  });
-
-  async function load() {
-    if (!state.card) return;
-    results.innerHTML = `<div class="stack-2">${Array.from({ length: 6 }, () =>
-      '<div class="skeleton" style="height:74px"></div>').join('')}</div>`;
-
-    try {
-      // Les trois chargements sont indépendants : le prix de la carte et la
-      // liste de vos decks n'ont pas à attendre la suggestion, ni l'inverse.
-      const [data] = await Promise.all([
-        // Le seuil part au serveur : applique apres coup aux dix premiers,
-        // presque tous des commandants d'un seul deck, il vidait la liste.
-        MM.api.get('/api/commander-suggest' + MM.api.qs({
-          card: state.card.name, top: 10, mode: state.mode,
-          min_decks: state.mode === 'all' && state.significant ? MIN_DECKS : '',
-        })),
-        ensurePrice(),
-        decksReady,
-      ]);
-      render(data.suggestions || []);
-    } catch (err) {
-      results.innerHTML = MM.empty({
-        icon: 'warning', title: 'Recherche impossible', text: err.message });
-    }
-  }
-
-  function render(all) {
-    const filtered = (state.mode === 'all' && state.significant)
-      ? all.filter((entry) => entry.total_decks >= MIN_DECKS)
-      : all;
-    const hidden = all.length - filtered.length;
-
-    if (!filtered.length) {
-      results.innerHTML = `
-        <div class="search-hero">
-          ${cardTile()}
-          <div>${MM.empty({
-            icon: 'crown',
-            title: 'Aucun commandant trouvé',
-            text: state.mode === 'mine'
-              ? `Aucun de vos commandants ne joue « ${state.card.name} ». `
-                + 'Essayez avec « Tous » pour élargir la recherche.'
-              : `Aucune donnée exploitable pour « ${state.card.name} ».`,
-          })}</div>
-        </div>`;
-      return;
-    }
-
-    const best = Math.max(...filtered.map((entry) => entry.inclusion_rate)) || 1;
-    const image = MM.img.card(state.card);
-
-    results.innerHTML = `
-      <div class="search-hero">
-        ${cardTile()}
-
-        <div class="stack-2">
-          ${MM.legend([
-            { icon: 'chart', strong: 'Le pourcentage :',
-              text: 'part des decks de ce commandant qui jouent la carte.' },
-            { icon: 'layers', strong: 'La barre :',
-              text: 'situe chaque commandant par rapport au mieux classé de la liste.' },
-            { icon: 'eye', strong: 'Le périmètre :',
-              text: '« Mes commandants » se limite à vos decks, « Tous » ouvre à l’ensemble des commandants connus.' },
-          ])}
-          ${hidden ? `<p class="xs dim">${hidden} résultat${hidden > 1 ? 's' : ''}
-            écarté${hidden > 1 ? 's' : ''} faute de decks suffisants
-            (moins de ${MIN_DECKS}).</p>` : ''}
-          ${filtered.map((entry) => {
-            // La suggestion ne porte qu'un nom de commandant. La ligne ne
-            // devient un lien que si ce commandant correspond a l'un de vos
-            // decks : sans deck, la page d'analyse n'aurait rien a analyser.
-            const deckId = deckFor(entry.commander);
-            const balise = deckId ? 'a' : 'div';
-            const lien = deckId
-              ? ` href="/decks/analyse?deck=${encodeURIComponent(deckId)}&run=popular"
-                  title="Analyser votre deck ${MM.esc(entry.commander)}"`
-              : ' title="Vous ne jouez pas ce commandant : aucun deck à analyser"';
-            return `
-            <div class="cmd-row">
-            <${balise} class="cmd-row__link"${lien}>
-              ${entry.image_url
-                ? `<img class="cmd-row__thumb" src="${MM.esc(entry.image_url)}"
-                     alt="" loading="lazy" data-zoom="${MM.esc(entry.commander)}"
-                     role="button" tabindex="0"
-                     title="Voir ${MM.esc(entry.commander)} en grand">`
-                : `<span class="cmd-row__thumb" data-zoom="${MM.esc(entry.commander)}"
-                     role="button" tabindex="0"
-                     title="Voir ${MM.esc(entry.commander)} en grand"></span>`}
-              <div class="grow" style="min-width:0">
-                <p class="strong truncate">${MM.esc(entry.commander)}
-                  ${entry.in_my_decks
-                    ? '<span class="badge badge--info">dans vos decks</span>' : ''}</p>
-                <p class="xs dim">${MM.fmt.int(entry.decks_with_card)} decks sur
-                  ${MM.fmt.int(entry.total_decks)} l'incluent</p>
-              </div>
-              <div class="cmd-row__bar">
-                <div class="progress">
-                  <div class="progress__bar"
-                       style="width:${(entry.inclusion_rate / best) * 100}%"></div>
-                </div>
-              </div>
-              <span class="strong num" style="width:64px;text-align:right">
-                ${MM.fmt.pct(entry.inclusion_rate)}</span>
-              ${deckId ? `<span class="cmd-row__go">${MM.icons.chevron}</span>` : ''}
-            </${balise}>
-            ${deckId ? deckStepper(deckId) : ''}
-            </div>`;
-          }).join('')}
-        </div>
-      </div>`;
-  }
-
-  /** Exemplaires de la carte cherchee dans un deck. */
-  function copiesIn(deckId) {
-    const key = state.card.name.toLowerCase();
-    return (deckCards[deckId] || []).filter((name) => name.toLowerCase() === key).length;
-  }
-
-  /** Reglage de la carte cherchee dans le deck d'une ligne. Format singleton :
-   *  « + » s'eteint des que la carte y est, « − » tant qu'elle n'y est pas. */
-  function deckStepper(deckId) {
-    const qty = copiesIn(deckId);
-    const deck = myDecks.find((entry) => entry.deck_id === deckId);
-    const label = MM.esc(deck ? deck.name : '');
-    return `
-      <div class="cmd-row__deck" data-deck-step="${MM.esc(deckId)}">
-        <span class="stepper">
-          <button type="button" data-step="-1" ${qty ? '' : 'disabled'}
-                  aria-label="Retirer la carte de ${label}"
-                  title="Retirer la carte de ${label}">−</button>
-          <span class="stepper__value">${MM.fmt.int(qty)}</span>
-          <button type="button" data-step="1" ${qty ? 'disabled' : ''}
-                  aria-label="Ajouter la carte à ${label}"
-                  title="Ajouter la carte à ${label}">+</button>
-        </span>
-        <span class="xs dim">${qty ? 'dans le deck' : 'ajouter'}</span>
-      </div>`;
-  }
-
-  /** Vignette de la carte cherchee : illustration, possession et actions.
-   *  Elle s'affiche qu'un commandant ait ete trouve ou non — c'est la carte
-   *  qui interesse l'utilisateur, pas seulement le resultat de l'analyse. */
-  function cardTile() {
-    return MM.cardTile(
-      { ...state.card, card_name: state.card.name, owned: state.card.owned },
-      {
-        context: 'collection',
-        // Le bouton « Dans quel commandant ? » ramenerait a cet ecran, pour
-        // cette carte : c'est celui qu'on regarde.
-        commander: false,
-        actions: [
-          { label: 'Regarder une autre carte', act: 'back', variant: 'ghost',
-            title: 'Revenir à la liste des cartes qui dorment' },
-        ],
-      });
-  }
-
-
-  /** Ouvre la fiche d'un commandant : son illustration en grand, son texte et
-   *  ce que vous en possedez. Le clic est intercepte avant la ligne, qui mene
-   *  sinon a l'analyse du deck — c'est ce qui arrivait quand la vignette
-   *  n'avait pas d'illustration a montrer.
-   *  Un duo de partenaires est stocke « A & B » et ne nomme aucune carte : la
-   *  fiche s'ouvre alors sur le premier des deux. */
-  function zoom(cible) {
-    MM.cardDetail(String(cible.dataset.zoom).split(' & ')[0].trim());
-  }
-
-  results.addEventListener('click', async (event) => {
-    const step = event.target.closest('[data-step]');
-    if (step) {
-      const host = step.closest('[data-deck-step]');
-      const deck = myDecks.find((entry) => entry.deck_id === host.dataset.deckStep);
-      if (!deck) return;
-      const name = state.card.name;
-      const adding = step.dataset.step === '1';
-      host.querySelectorAll('button').forEach((button) => { button.disabled = true; });
-      try {
-        await MM.api.post(adding ? '/api/deck-card/add' : '/api/deck-card/remove',
-          { deck_id: deck.deck_id, commander: deck.commander, card_name: name });
-        const list = deckCards[deck.deck_id] || [];
-        const key = name.toLowerCase();
-        deckCards[deck.deck_id] = adding ? [...list, name]
-          : list.filter((card) => card.toLowerCase() !== key);
-        MM.toast.ok(adding ? `${name} ajoutée à ${deck.name}.`
-          : `${name} retirée de ${deck.name}.`);
-      } catch (err) {
-        MM.toast.error(err.message);
-      }
-      host.outerHTML = deckStepper(deck.deck_id);
-      return;
-    }
-
-    const chosen = event.target.closest('.mtg-card__commander');
-    const card = chosen && matches.get(chosen.closest('.mtg-card').dataset.name);
-    if (card) {
+  results.addEventListener('click', (event) => {
+    // « Trouver un commandant », sous une carte : la recherche se fait sur place.
+    const link = event.target.closest('a[href^="/cartes/commandant?"]');
+    if (link && !(event.ctrlKey || event.metaKey || event.shiftKey)) {
       event.preventDefault();
-      matches = new Map();
-      pick(card);
+      go({ card: new URL(link.href).searchParams.get('card') });
       return;
     }
-
-    const vignette = event.target.closest('[data-zoom]');
-    if (vignette) {
-      event.preventDefault();
-      event.stopPropagation();
-      zoom(vignette);
-      return;
-    }
-
-    if (event.target.closest('[data-act="back"]')) {
-      // Retour a l'ecran de depart : le champ se vide et l'URL oublie la carte,
-      // pour qu'un rechargement ramene bien la liste et non le resultat.
-      MM.el('#cardInput').value = '';
-      state.card = null;
-      history.replaceState(null, '', '/cartes/commandant');
-      showDormant();
-    }
+    const act = event.target.closest('[data-act]');
+    if (!act) return;
+    if (act.dataset.act === 'other') { go({}); invite(); }
+    if (act.dataset.act === 'all') el('[data-value="all"]', panel).click();
+    if (act.dataset.act === 'insignificant') el('[data-set="significant"]', panel).click();
   });
 
-  // Au clavier, la miniature repond comme le bouton qu'elle annonce etre.
-  results.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    const vignette = event.target.closest('[data-zoom]');
-    if (!vignette) return;
-    event.preventDefault();
-    zoom(vignette);
-  });
-
-  /** Ecran d'accueil : les cartes rares et mythiques qu'aucun deck n'utilise,
-   *  les plus cheres d'abord. Un clic lance la recherche de commandant pour
-   *  cette carte — c'est le point de depart naturel de cet ecran. */
-  async function showDormant() {
-    results.innerHTML = `<div class="stack-2">
-      <h3 class="h3">Vos cartes qui dorment</h3>
-      <div class="card-grid">${MM.cardSkeletons(8)}</div></div>`;
-    try {
-      const data = await MM.api.get('/api/v2/collection/dormant?limit=60');
-      const items = data.items || [];
-      if (!items.length) {
-        results.innerHTML = MM.empty({
-          icon: 'search', title: 'Cherchez une carte',
-          text: 'Saisissez le nom d’une carte pour voir dans quels commandants elle est '
-            + 'le plus jouée.' });
-        return;
-      }
-      results.innerHTML = `
-        <div class="stack-2">
-          <div class="between">
-            <h3 class="h3">Vos cartes qui dorment</h3>
-            <span class="badge">${MM.fmt.int(items.length)}</span>
-          </div>
-          <p class="muted small">Rares et mythiques qu’aucun de vos decks n’utilise, de la
-            plus chère à la moins chère. « Dans quel commandant ? », sous une carte,
-            lance la recherche ; saisissez un autre nom ci-dessus pour en viser
-            une qui n’est pas dans cette liste.</p>
-          <div class="card-grid">
-            ${items.map((item) => MM.cardTile(item, {
-              context: 'collection',
-            })).join('')}
-          </div>
-        </div>`;
-    } catch (err) {
-      results.innerHTML = MM.empty({
-        icon: 'warning', title: 'Chargement impossible', text: err.message });
-    }
-  }
-
-  // Permet d'arriver depuis un lien : /cartes/commandant?card=Sol+Ring
-  const requested = new URLSearchParams(location.search).get('card');
-  if (requested) {
-    MM.el('#cardInput').value = requested;
-    try {
-      const data = await MM.api.get(
-        `/api/v2/cards/suggest?q=${encodeURIComponent(requested)}&limit=1`);
-      state.card = (data.cards && data.cards[0]) || { name: requested };
-    } catch { state.card = { name: requested }; }
-    load();
-  } else {
-    showDormant();
-  }
-
-  // Le champ ne prend le curseur qu'a la souris, et seulement si l'on arrive
-  // les mains vides. Sur telephone, l'ancien `autofocus` levait le clavier
-  // alors que « Dans quel commandant ? » venait deja de poser la carte et de
-  // lancer la recherche : il ne restait plus qu'a refermer un clavier pour
-  // lire un resultat qu'on n'avait pas demande a saisir.
-  if (!requested && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    MM.el('#cardInput').focus();
-  }
+  if (!state.card && !state.q) invite();
+  follow();
 })();
 </script>
 </body>

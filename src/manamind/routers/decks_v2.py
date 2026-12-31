@@ -8,23 +8,33 @@ n'ont ainsi pas a interroger l'API carte par carte.
 from __future__ import annotations
 
 import uuid
+from collections import Counter, defaultdict
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import text
+from mtgdb.db.models.card import normalize_card_name
+from sqlalchemy import Row, bindparam, text
+from sqlalchemy.orm import Session
 
 from manamind.auth import COOKIE_NAME, get_current_user
-from manamind import deck_categories
+from manamind import collection_store, deck_categories, user_decks
 from manamind.commander_curve import reference_for
-from manamind.commanders import MAX_COMMANDERS, join_commanders, split_commanders
+from manamind.commanders import (
+    MAX_COMMANDERS, SEPARATOR, commander_names, is_commander, join_commanders, split_commanders,
+)
 from manamind.db.engine import SessionLocal
 from manamind.deck_bracket import (
-    BRACKETS, bracket_summary, compatible_game_changers, deck_flags, manual_brackets,
+    BRACKETS, bracket_detail, compatible_game_changers, deck_brackets,
 )
+from manamind.disponibilite import Inventaire, cle_sql, nom_sql
 
 from ._shared import _json_response
 
 router = APIRouter()
+
+# Au-delà, un nom de deck ne tient plus dans aucun écran. L'import coupe au même
+# endroit.
+MAX_DECK_NAME = 120
 
 # Impression illustrant une carte : on ecarte les promos, moins representatives.
 _ART_SQL = """
@@ -60,12 +70,19 @@ _ART_SQL = """
 # Commandant principal d'un deck : celui que l'utilisateur a designe, sinon
 # le premier qui n'est pas un Background — la paire s'ecrit par ordre
 # alphabetique, et « Acolyte of Bahamut » passerait devant la creature qu'il
-# accompagne. Attend l'alias `d` sur user_moxfield_decks.
+# accompagne. Un nom peut porter un « & » : « Minsc & Boo, Timeless Heroes »
+# n'est qu'une carte, « Bebop, Skull & Crossbones » a une partenaire. Des
+# morceaux voisins, quatre au plus, ne font un nom que si le catalogue le connait.
+# Attend l'alias `d` sur user_moxfield_decks.
 _LEAD_SQL = """
     LEFT JOIN LATERAL (
         SELECT cmd.name
-        FROM unnest(string_to_array(d.commander, ' & '))
-             WITH ORDINALITY AS cmd(name, pos)
+        FROM (SELECT (regexp_split_to_array(NULLIF(TRIM(d.commander), ''), ' *[&+] *'))[1 : 4]
+                     AS names) part
+        CROSS JOIN LATERAL generate_series(1, cardinality(part.names)) AS f(pos)
+        CROSS JOIN LATERAL generate_series(f.pos, cardinality(part.names)) AS l(pos)
+        CROSS JOIN LATERAL (
+            SELECT array_to_string(part.names[f.pos : l.pos], ' & ') AS name) cmd
         LEFT JOIN user_deck_lead pick
           ON pick.user_id = d.user_id AND pick.deck_id = d.deck_id
         LEFT JOIN LATERAL (
@@ -73,9 +90,11 @@ _LEAD_SQL = """
             WHERE c.normalized_name = mm_normalize_name(cmd.name)
             LIMIT 1
         ) t ON TRUE
-        ORDER BY (LOWER(cmd.name) = LOWER(pick.card_name)) DESC NULLS LAST,
+        WHERE f.pos = l.pos OR t.type_line IS NOT NULL
+        ORDER BY (f.pos = 1 AND l.pos = cardinality(part.names)) DESC,
+                 (LOWER(cmd.name) = LOWER(pick.card_name)) DESC NULLS LAST,
                  (COALESCE(t.type_line, '') ILIKE '%Background%'),
-                 cmd.pos
+                 f.pos, l.pos DESC
         LIMIT 1
     ) lead ON TRUE
 """
@@ -92,21 +111,76 @@ _PRICE_SQL = """
     ) price ON TRUE
 """
 
-
-# Noms possedes, normalises et agreges une seule fois. Correlee carte par carte,
-# la meme condition relancait un parcours complet de user_collection pour chaque
-# ligne de deck (~2 s sur 20 decks) : le CTE la ramene a un unique parcours.
-_OWNED_SQL = """
-    SELECT split_part(mm_normalize_name(uc.card_name), ' // ', 1) AS key,
-           SUM(uc.quantity) AS qty
-    FROM user_collection uc
-    WHERE uc.user_id = :uid
-    GROUP BY 1
+# Les cartes d'un deck, chacune sous le nom que lui donne le catalogue (`nn`).
+# « A / B » s'y lit « A // B ». Un recto verso que le deck ne nomme que par sa
+# face avant sortait sans image, sans type, sans prix et sans ses jetons : son
+# nom complet se cherche à part, pour ne parcourir le catalogue que s'il en reste.
+_LISTED_SQL = f"""
+    written AS MATERIALIZED (
+        SELECT card_name, quantity,
+               {nom_sql("card_name")} AS nn
+        FROM user_deck_cards
+        WHERE user_id = :uid AND deck_id = :did
+    ),
+    unmatched AS MATERIALIZED (
+        SELECT w.nn FROM written w
+        WHERE NOT EXISTS (
+            SELECT 1 FROM scryfall_cards c WHERE c.normalized_name = w.nn)
+    ),
+    faces AS MATERIALIZED (
+        SELECT u.nn, MIN(c.normalized_name) AS full_name
+        FROM unmatched u
+        JOIN scryfall_cards c ON split_part(c.normalized_name, ' // ', 1) = u.nn
+        WHERE c.normalized_name LIKE '% // %' AND c.type_line NOT LIKE 'Card%'
+        GROUP BY u.nn
+    ),
+    listed AS MATERIALIZED (
+        SELECT w.card_name, w.quantity, COALESCE(f.full_name, w.nn) AS nn
+        FROM written w
+        LEFT JOIN faces f ON f.nn = w.nn
+    )
 """
 
 
 def _user(request: Request) -> dict:
     return get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
+
+
+def _totals(session: Session, user_id: int, inventaire: Inventaire) -> dict[str, Counter]:
+    """Cartes, exemplaires possédés et valeur de chaque deck d'un compte.
+
+    Les noms se rapprochent ici, et non en SQL : tant que PostgreSQL ignore
+    combien de lignes a un compte neuf, il compare chaque carte jouée à toute la
+    collection, et la liste mettait vingt secondes à s'ouvrir.
+    """
+    played = session.execute(text("""
+        SELECT deck_id, card_name, COALESCE(quantity, 1) AS quantity
+        FROM user_deck_cards WHERE user_id = :uid
+    """), {"uid": user_id}).fetchall()
+    totals: dict[str, Counter] = defaultdict(Counter)
+    if not played:
+        return totals
+
+    names = {row.card_name: normalize_card_name(row.card_name) for row in played}
+    owned = {name: inventaire.faits(name).possedees for name in names}
+    # Le prix de référence de chaque nom, au même sens que _PRICE_SQL.
+    prices = dict(session.execute(text("""
+        SELECT c.normalized_name, MIN(cmp.price)
+        FROM scryfall_cards c
+        JOIN card_min_price cmp ON cmp.card_id = c.id
+        WHERE c.normalized_name IN :names
+        GROUP BY 1
+    """).bindparams(bindparam("names", expanding=True)), {"names": list(names.values())}).all())
+
+    for row in played:
+        totals[row.deck_id].update(
+            cards=row.quantity,
+            # Autant d'exemplaires que la collection en compte, au plus : une seule
+            # Forêt possédée couvrait les trente du deck, et la liste annonçait
+            # 100 % là où la fiche disait le contraire.
+            owned=min(row.quantity, owned[row.card_name]),
+            value=row.quantity * (prices.get(names[row.card_name]) or 0))
+    return totals
 
 
 @router.get("/api/v2/decks")
@@ -116,75 +190,46 @@ def api_decks(request: Request) -> Response:
 
     with SessionLocal() as session:
         rows = session.execute(text(f"""
-            WITH owned_idx AS ({_OWNED_SQL}),
-            -- Prix de reference de chaque nom joue, au meme sens que _PRICE_SQL.
-            -- Les noms sont normalises une fois ici : normalises des deux
-            -- cotes de la jointure, ils imposaient une boucle imbriquee.
-            names AS (
-                SELECT DISTINCT mm_normalize_name(card_name) AS nn
-                FROM user_deck_cards WHERE user_id = :uid
-            ),
-            prices AS (
-                SELECT n.nn, MIN(cmp.price) AS unit_price
-                FROM names n
-                JOIN scryfall_cards c2 ON c2.normalized_name = n.nn
-                JOIN card_min_price cmp ON cmp.card_id = c2.id
-                GROUP BY 1
-            ),
-            -- Un seul parcours de user_deck_cards, groupe par commandant :
-            -- le LATERAL correle en refaisait un par deck.
-            agg AS (
-                SELECT dc.deck_id,
-                       SUM(dc.quantity) AS cards,
-                       SUM(dc.quantity) FILTER (WHERE o.key IS NOT NULL) AS owned,
-                       SUM(COALESCE(dc.quantity, 1) * pr.unit_price) AS value_eur
-                FROM user_deck_cards dc
-                LEFT JOIN owned_idx o
-                  ON o.key = split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-                LEFT JOIN prices pr ON pr.nn = mm_normalize_name(dc.card_name)
-                WHERE dc.user_id = :uid
-                GROUP BY 1
-            )
             SELECT d.deck_id, d.name, d.commander, d.moxfield_url,
                    COALESCE(d.fetched_at, d.created_at) AS updated_at,
                    d.locally_modified,
-                   COALESCE(agg.cards, 0)  AS card_count,
-                   COALESCE(agg.owned, 0)  AS owned_count,
-                   COALESCE(agg.value_eur, 0) AS value_eur,
                    lead.name AS lead_commander,
                    art.scryfall_id, art.image_small, art.image_normal
             FROM user_moxfield_decks d
-            LEFT JOIN agg ON agg.deck_id = d.deck_id
             {_LEAD_SQL}
-            -- Le commandant principal illustre le deck : la chaine entiere
-            -- d'une paire, « A & B », ne designe aucune carte du catalogue.
-            {_ART_SQL.format(name_expr="split_part(COALESCE(lead.name, d.commander), '//', 1)")}
+            -- Le commandant principal illustre le deck : la chaîne entière
+            -- d'une paire, « A & B », ne désigne aucune carte du catalogue.
+            {_ART_SQL.format(name_expr="COALESCE(lead.name, d.commander)")}
             WHERE d.user_id = :uid
             ORDER BY COALESCE(d.fetched_at, d.created_at) DESC NULLS LAST
         """), {"uid": user["id"]}).fetchall()
-        flags = deck_flags(session, user["id"])
-        manual = manual_brackets(session, user["id"])
+        inventaire = Inventaire.charger(session, user["id"])
+        totals = _totals(session, user["id"], inventaire)
+        brackets = deck_brackets(session, user["id"], [row.deck_id for row in rows])
 
     decks = []
     for row in rows:
-        cards = int(row.card_count or 0)
-        owned = int(row.owned_count or 0)
+        total = totals[row.deck_id]
+        cards, owned = total["cards"], total["owned"]
         decks.append({
             "deck_id": row.deck_id,
-            "name": row.name or row.commander,
+            "name": row.name or row.commander or "Deck sans nom",
             "commander": row.commander,
             "lead_commander": row.lead_commander,
             "url": row.moxfield_url,
             "card_count": cards,
             "owned_count": owned,
             "owned_ratio": round(owned / cards, 3) if cards else 0,
-            "value_eur": round(float(row.value_eur or 0), 2),
+            # Collection vide : « 0 % en collection » dirait que rien n'est
+            # possédé, alors qu'on n'en sait rien.
+            "collection_known": inventaire.renseignee,
+            "value_eur": round(float(total["value"]), 2),
             "locally_modified": bool(row.locally_modified),
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             "scryfall_id": row.scryfall_id,
             "image_small": row.image_small,
             "image_normal": row.image_normal,
-            "bracket": bracket_summary(flags.get(row.deck_id), manual.get(row.deck_id)),
+            "bracket": brackets[row.deck_id],
         })
 
     # Le dernier deck choisi, pour que les ecrans d'analyse s'ouvrent dessus.
@@ -227,7 +272,7 @@ def api_decks_cards_index(request: Request) -> Response:
 
 
 @router.post("/api/v2/decks/last")
-async def api_set_last_deck(request: Request) -> Response:
+def api_set_last_deck(request: Request, deck_id: str = Body("", embed=True)) -> Response:
     """Retient le deck sur lequel l'utilisateur travaille.
 
     Les ecrans d'analyse s'ouvrent dessus a la visite suivante, quel que soit
@@ -235,14 +280,9 @@ async def api_set_last_deck(request: Request) -> Response:
     vivant avec le compte.
     """
     user = _user(request)
-    try:
-        body = await request.json()
-    except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
-
-    deck_id = (body.get("deck_id") or "").strip()
+    deck_id = deck_id.strip()
     if not deck_id:
-        return _json_response({"error": "deck_id requis"}, status_code=400)
+        return _json_response({"error": "Aucun deck indiqué."}, status_code=400)
 
     with SessionLocal() as session:
         owned = session.execute(text("""
@@ -263,46 +303,65 @@ async def api_set_last_deck(request: Request) -> Response:
     return _json_response({"ok": True, "last_deck_id": deck_id})
 
 
-@router.post("/api/v2/decks")
-async def api_create_deck(request: Request) -> Response:
-    """Cree un deck vide autour d'un commandant.
+def _commander_cards(session: Session, commander: str | None) -> dict[str, Row | None]:
+    """{nom écrit dans la chaîne: sa carte au catalogue, ou None} de chaque commandant.
 
-    Les cartes etant rattachees au deck par le nom de son commandant, deux
-    decks ne peuvent pas partager le meme : leurs listes se confondraient.
+    Des cartes, et non des morceaux de nom : « Minsc & Boo, Timeless Heroes »
+    comptait pour deux.
     """
-    user = _user(request)
-    try:
-        body = await request.json()
-    except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
-
-    commander = (body.get("commander") or "").strip()
-    name = (body.get("name") or "").strip() or commander
-    if not commander:
-        return _json_response({"error": "Commandant manquant"}, status_code=400)
-
-    with SessionLocal() as session:
-        # L'identite de couleur du commandant borne ce que le deck peut jouer.
-        identity = session.execute(text("""
-            SELECT color_identity FROM scryfall_cards
-            WHERE normalized_name = mm_normalize_name(:cmd)
+    def card(name: str) -> Row | None:
+        return session.execute(text("""
+            SELECT name, color_identity FROM scryfall_cards
+            WHERE normalized_name = mm_normalize_name(:name) AND type_line NOT LIKE 'Card%'
             ORDER BY id
             LIMIT 1
-        """), {"cmd": commander}).scalar()
+        """), {"name": name}).one_or_none()
 
-        deck_id = f"new-{uuid.uuid4().hex[:12]}"
-        session.execute(text("""
-            INSERT INTO user_moxfield_decks
-                   (user_id, deck_id, moxfield_url, commander, name, locally_modified)
-            VALUES (:uid, :did, '', :cmd, :name, TRUE)
-        """), {"uid": user["id"], "did": deck_id, "cmd": commander, "name": name})
-        session.commit()
+    # Quatre morceaux couvrent toutes les cartes et toutes les paires du catalogue.
+    parts = split_commanders(commander)[:2 * MAX_COMMANDERS]
+    spans = {SEPARATOR.join(parts[first:last]) for first in range(len(parts))
+             for last in range(first + 1, len(parts) + 1)}
+    known = {name: found for name in spans if (found := card(name))}
+    return {name: known.get(name) for name in commander_names(SEPARATOR.join(parts), known)}
 
+
+def _leaders(session: Session, commander: str | None) -> list[str]:
+    """Les commandants d'un deck, écrits comme le deck les écrit."""
+    return [name for name in _commander_cards(session, commander) if name.lower() != "unknown"]
+
+
+@router.post("/api/v2/decks")
+def api_create_deck(request: Request, commander: str = Body("", embed=True),
+                    name: str = Body("", embed=True)) -> Response:
+    """Crée un deck autour de son commandant, seule carte de sa liste au départ.
+
+    Il y entre comme à l'import et pour un deck préconstruit : absent de la
+    liste, son exemplaire passait pour libre alors que ce deck l'emploie.
+    """
+    user = _user(request)
+    commander = commander.strip()
+    if not split_commanders(commander):
+        return _json_response({"error": "Choisissez d’abord un commandant."}, status_code=400)
+
+    deck_id = f"new-{uuid.uuid4().hex[:12]}"
+    with SessionLocal() as session, session.begin():
+        # Un nom que le catalogue ignore est gardé tel quel.
+        asked = list(_commander_cards(session, commander).items())[:MAX_COMMANDERS]
+        leaders = {card.name if card else written: card for written, card in asked}
+        commander = join_commanders(leaders)
+        name = name.strip()[:MAX_DECK_NAME] or commander
+        user_decks.create_deck_with_cards(
+            session, user["id"], deck_id=deck_id, commander=commander, name=name,
+            cards=[(leader, 1) for leader in leaders])
+    collection_store.invalidate_stats(user["id"])
+
+    # L'identité de couleur des commandants borne ce que le deck peut jouer.
+    identity = {color for card in leaders.values() if card for color in card.color_identity or []}
     return _json_response({
         "deck_id": deck_id,
         "commander": commander,
         "name": name,
-        "color_identity": list(identity or []),
+        "color_identity": [color for color in "WUBRG" if color in identity],
     })
 
 
@@ -325,56 +384,30 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
             return _json_response({"error": "Deck introuvable"}, status_code=404)
 
         rows = session.execute(text(f"""
-            WITH owned_idx AS ({_OWNED_SQL}),
-            -- Exemplaires engages dans un deck, pour dire ce qui reste libre.
-            deck_use AS (
-                SELECT split_part(mm_normalize_name(dc.card_name), ' // ', 1) AS key,
-                       count(DISTINCT dc.deck_id) AS decks
-                FROM user_deck_cards dc
-                WHERE dc.user_id = :uid
-                  -- Les cartes d'un deck supprime restent en table : comptees,
-                  -- elles retenaient des exemplaires pour un deck qui n'est
-                  -- plus, et la carte passait pour entierement engagee.
-                  AND EXISTS (
-                      SELECT 1 FROM user_moxfield_decks d
-                      WHERE d.user_id = dc.user_id AND d.deck_id = dc.deck_id
-                  )
-                GROUP BY 1
-            )
-            SELECT dc.card_name, dc.quantity,
+            WITH {_LISTED_SQL}
+            SELECT l.card_name, l.quantity,
                    sc.type_line, sc.mana_cost, sc.mana_value,
                    sc.color_identity, sc.oracle_text,
                    COALESCE(sc.game_changer, false) AS game_changer,
                    art.scryfall_id, art.image_small, art.image_normal,
                    art.rarity, art.set_code, art.collector_number,
-                   COALESCE(owned.qty, 0) AS owned,
-                   COALESCE(du.decks, 0) AS decks_used,
                    price.unit_price
-            FROM user_deck_cards dc
+            FROM listed l
             LEFT JOIN LATERAL (
                 SELECT c.type_line, c.mana_cost, c.mana_value, c.color_identity,
                        c.oracle_text, c.game_changer, c.normalized_name
                 FROM scryfall_cards c
-                WHERE c.normalized_name = mm_normalize_name(dc.card_name)
+                WHERE c.normalized_name = l.nn
                   AND c.type_line NOT LIKE 'Card%'
                 ORDER BY (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = c.id AND q.digital IS NOT TRUE)) DESC, (c.type_line NOT ILIKE '%Token%') DESC, c.id
                 LIMIT 1
             ) sc ON TRUE
-            {_ART_SQL.format(name_expr="dc.card_name")}
-            {_PRICE_SQL.format(name_expr="dc.card_name")}
-            LEFT JOIN owned_idx owned
-              ON owned.key = split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-            LEFT JOIN deck_use du
-              ON du.key = split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-            WHERE dc.user_id = :uid AND dc.deck_id = :did
-            ORDER BY dc.card_name
+            {_ART_SQL.format(name_expr="l.nn")}
+            {_PRICE_SQL.format(name_expr="l.nn")}
+            ORDER BY l.card_name
         """), {"uid": user["id"], "did": deck_id}).fetchall()
-
-        flags = deck_flags(session, user["id"], deck_id).get(deck_id)
-        manual = session.execute(text("""
-            SELECT bracket FROM user_deck_bracket
-            WHERE user_id = :uid AND deck_id = :did
-        """), {"uid": user["id"], "did": deck_id}).scalar()
+        inventaire = Inventaire.charger(session, user["id"])
+        bracket = bracket_detail(session, user["id"], deck_id)
 
     cards = []
     total_value = 0.0
@@ -383,16 +416,15 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
     for row in rows:
         price = float(row.unit_price) if row.unit_price is not None else None
         quantity = int(row.quantity or 1)
+        faits = inventaire.faits(row.card_name)
         total_copies += quantity
-        owned_copies += min(int(row.owned or 0), quantity)
+        owned_copies += min(faits.possedees, quantity)
         if price:
             total_value += price * quantity
         cards.append({
             "card_name": row.card_name,
             "quantity": quantity,
-            "owned": int(row.owned or 0),
-            "used": int(row.decks_used or 0),
-            "free": max(0, int(row.owned or 0) - int(row.decks_used or 0)),
+            **faits.champs(),
             "type_line": row.type_line or "",
             "mana_cost": row.mana_cost or "",
             "mana_value": row.mana_value,
@@ -411,7 +443,7 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
     return _json_response({
         "deck": {
             "deck_id": deck.deck_id,
-            "name": deck.name or deck.commander,
+            "name": deck.name or deck.commander or "Deck sans nom",
             "commander": deck.commander,
             "lead_commander": deck.lead_commander,
             "url": deck.moxfield_url,
@@ -421,7 +453,9 @@ def api_deck_detail(deck_id: str, request: Request) -> Response:
             "owned_count": owned_copies,
             "owned_ratio": round(owned_copies / total_copies, 3) if total_copies else 0,
             "value_eur": round(total_value, 2),
-            "bracket": bracket_summary(flags, manual, detail=True),
+            "bracket": bracket,
+            # Collection vide : l'écran ne peut pas parler de cartes absentes.
+            "collection_known": inventaire.renseignee,
         },
         "cards": cards,
     })
@@ -499,7 +533,7 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     card_name = (body.get("card_name") or "").strip()
     if not card_name:
@@ -510,41 +544,43 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
         return _json_response({"error": "Mode inconnu"}, status_code=400)
 
     with SessionLocal() as session:
-        current = session.execute(text("""
+        # La ligne, et non sa valeur : un deck sans commandant existe bel et
+        # bien, et c'est ici qu'il en reçoit un.
+        deck = session.execute(text("""
             SELECT commander FROM user_moxfield_decks
             WHERE user_id = :uid AND deck_id = :did
-        """), {"uid": user["id"], "did": deck_id}).scalar()
-        if current is None:
+        """), {"uid": user["id"], "did": deck_id}).one_or_none()
+        if deck is None:
             return _json_response({"error": "Deck introuvable"}, status_code=404)
 
-        existing = split_commanders(current)
-
+        existing = _leaders(session, deck.commander)
         if mode == "remove":
-            remaining = [n for n in existing if n.lower() != card_name.lower()]
+            remaining = [n for n in existing if not is_commander(n, card_name)]
             if len(remaining) == len(existing):
                 return _json_response(
-                    {"error": "Cette carte n'est pas un commandant de ce deck"},
+                    {"error": "Cette carte n’est pas un commandant de ce deck"},
                     status_code=400)
             if not remaining:
                 return _json_response(
                     {"error": "Un deck garde au moins un commandant"}, status_code=400)
-            commander = join_commanders(remaining)
+            leaders = remaining
         else:
-            in_deck = session.execute(text("""
+            in_deck = session.execute(text(f"""
                 SELECT 1 FROM user_deck_cards
                 WHERE user_id = :uid AND deck_id = :did
-                  AND mm_normalize_name(card_name) = mm_normalize_name(:card)
+                  AND {cle_sql("card_name")} = {cle_sql(":card")}
             """), {"uid": user["id"], "did": deck_id, "card": card_name}).scalar()
             if not in_deck:
                 return _json_response(
                     {"error": "Cette carte ne fait pas partie du deck"}, status_code=400)
 
-            wanted = [card_name] if mode == "replace" else [*existing, card_name]
-            commander = join_commanders(wanted)
-            if len(split_commanders(commander)) > MAX_COMMANDERS:
+            leaders = ([card_name] if mode == "replace" else
+                       [*(n for n in existing if not is_commander(n, card_name)), card_name])
+            if len(leaders) > MAX_COMMANDERS:
                 return _json_response(
                     {"error": f"Un deck ne peut pas avoir plus de {MAX_COMMANDERS} "
                               "commandants"}, status_code=400)
+        commander = join_commanders(leaders)
 
         # Les SELECT ci-dessus ont deja ouvert la transaction : les deux UPDATE
         # y prennent place et sont valides ensemble par le commit final.
@@ -558,13 +594,23 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
             UPDATE user_moxfield_decks SET commander = :new, locally_modified = TRUE
             WHERE user_id = :uid AND deck_id = :did
         """), {"uid": user["id"], "did": deck_id, "new": commander})
+        if mode == "add" and existing:
+            # La paire se range par ordre alphabétique : « Ajouter en second »
+            # faisait parfois du nouveau venu le principal. Un arrière-plan, lui,
+            # laisse la place à la créature qu'il accompagne.
+            session.execute(text("""
+                INSERT INTO user_deck_lead (user_id, deck_id, card_name)
+                SELECT CAST(:uid AS INTEGER), CAST(:did AS TEXT), CAST(:name AS TEXT)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM scryfall_cards c
+                    WHERE c.normalized_name = mm_normalize_name(:name)
+                      AND c.type_line LIKE '%Background%')
+                ON CONFLICT (user_id, deck_id) DO UPDATE
+                  SET card_name = EXCLUDED.card_name, updated_at = NOW()
+            """), {"uid": user["id"], "did": deck_id, "name": existing[0]})
         session.commit()
 
-    return _json_response({
-        "ok": True,
-        "commander": commander,
-        "commanders": split_commanders(commander),
-    })
+    return _json_response({"ok": True, "commander": commander, "commanders": leaders})
 
 
 @router.post("/api/v2/decks/{deck_id}/lead")
@@ -579,25 +625,25 @@ async def api_set_lead_commander(deck_id: str, request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     card_name = (body.get("card_name") or "").strip()
     if not card_name:
         return _json_response({"error": "Nom de carte manquant"}, status_code=400)
 
     with SessionLocal() as session:
-        current = session.execute(text("""
+        deck = session.execute(text("""
             SELECT commander FROM user_moxfield_decks
             WHERE user_id = :uid AND deck_id = :did
-        """), {"uid": user["id"], "did": deck_id}).scalar()
-        if current is None:
+        """), {"uid": user["id"], "did": deck_id}).one_or_none()
+        if deck is None:
             return _json_response({"error": "Deck introuvable"}, status_code=404)
 
-        match = next((n for n in split_commanders(current)
-                      if n.lower() == card_name.lower()), None)
+        match = next((n for n in _leaders(session, deck.commander)
+                      if is_commander(n, card_name)), None)
         if match is None:
             return _json_response(
-                {"error": "Cette carte n'est pas un commandant de ce deck"},
+                {"error": "Cette carte n’est pas un commandant de ce deck"},
                 status_code=400)
 
         session.execute(text("""
@@ -621,7 +667,7 @@ async def api_set_bracket(deck_id: str, request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     bracket = body.get("bracket")
     if bracket is not None and (isinstance(bracket, bool) or bracket not in BRACKETS):
@@ -648,11 +694,10 @@ async def api_set_bracket(deck_id: str, request: Request) -> Response:
                   SET bracket = EXCLUDED.bracket, updated_at = NOW()
             """), {"uid": user["id"], "did": deck_id, "bracket": bracket})
 
-        flags = deck_flags(session, user["id"], deck_id).get(deck_id)
+        summary = bracket_detail(session, user["id"], deck_id)
         session.commit()
 
-    return _json_response({"ok": True,
-                           "bracket": bracket_summary(flags, bracket, detail=True)})
+    return _json_response({"ok": True, "bracket": summary})
 
 
 @router.get("/api/v2/buylist")
@@ -692,11 +737,12 @@ async def api_buylist_hide(request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
     card_name = (body.get("card_name") or "").strip()
     deck_ids = [str(d) for d in (body.get("deck_ids") or []) if d]
     if not card_name or not deck_ids:
-        return _json_response({"error": "card_name et deck_ids requis"}, status_code=400)
+        return _json_response({"error": "Indiquez la carte à masquer et ses decks."},
+                              status_code=400)
     return _json_response({"ok": True, "decks": hide_card(user["id"], card_name, deck_ids)})
 
 
@@ -726,10 +772,10 @@ async def api_buylist_set_decks(request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
     excluded = body.get("excluded")
     if not isinstance(excluded, list):
-        return _json_response({"error": "excluded doit être une liste"}, status_code=400)
+        return _json_response({"error": "Indiquez la liste des decks à écarter."}, status_code=400)
     count = set_excluded(user["id"], [str(d) for d in excluded if d])
     return _json_response({"ok": True, "excluded": count})
 
@@ -755,10 +801,10 @@ async def api_buylist_pin(request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
     card_name = (body.get("card_name") or "").strip()
     if not card_name:
-        return _json_response({"error": "Nom de carte manquant"}, status_code=400)
+        return _json_response({"error": "Indiquez le nom de la carte à ajouter."}, status_code=400)
     deck_id = (body.get("deck_id") or "").strip() or None
     name = pin_card(user["id"], card_name, deck_id)
     if name is None:
@@ -813,14 +859,14 @@ async def api_hide_move(request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     card = (body.get("card_name") or "").strip()
     origin = (body.get("from_commander") or "").strip()
     target = (body.get("to_commander") or "").strip()
     if not (card and origin and target):
         return _json_response(
-            {"error": "card_name, from_commander et to_commander sont requis"},
+            {"error": "Carte, deck de départ ou deck d’arrivée non précisé."},
             status_code=400)
 
     with SessionLocal() as session:
@@ -848,13 +894,27 @@ def api_restore_move(move_id: int, request: Request) -> Response:
     return _json_response({"ok": True})
 
 
+def _missing(rows: list[Row], inventaire: Inventaire) -> list[dict]:
+    """Les exemplaires qu'il manque pour tenir chaque ligne d'un deck.
+
+    Le compte de la liste et de la fiche : trente Forêts dont une seule est
+    possédée en réclament vingt-neuf, et leur somme est « N manquantes ».
+    """
+    missing = []
+    for row in rows:
+        lacking = int(row.quantity or 1) - inventaire.faits(row.card_name).possedees
+        if lacking > 0:
+            missing.append({
+                "card_name": row.card_name,
+                "quantity": lacking,
+                "unit_price": float(row.unit_price) if row.unit_price is not None else None,
+            })
+    return missing
+
+
 @router.get("/api/v2/decks/{deck_id}/missing")
-def api_deck_missing(
-    deck_id: str,
-    request: Request,
-    limit: int = Query(60, ge=1, le=200),
-) -> Response:
-    """Cartes du deck absentes de la collection, les plus cheres d'abord."""
+def api_deck_missing(deck_id: str, request: Request) -> Response:
+    """Ce qu'il manque à la collection pour tenir le deck, le plus cher d'abord."""
     user = _user(request)
 
     with SessionLocal() as session:
@@ -865,37 +925,14 @@ def api_deck_missing(
             return _json_response({"error": "Deck introuvable"}, status_code=404)
 
         rows = session.execute(text(f"""
-            SELECT dc.card_name, dc.quantity,
-                   art.scryfall_id, art.image_small, art.image_normal,
-                   art.rarity, art.set_code,
-                   price.unit_price
-            FROM user_deck_cards dc
-            {_ART_SQL.format(name_expr="dc.card_name")}
-            {_PRICE_SQL.format(name_expr="dc.card_name")}
-            WHERE dc.user_id = :uid AND dc.deck_id = :did
-              AND NOT EXISTS (
-                  SELECT 1 FROM user_collection uc
-                  WHERE uc.user_id = :uid
-                    AND split_part(mm_normalize_name(uc.card_name), ' // ', 1)
-                    = split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-              )
-            ORDER BY price.unit_price DESC NULLS LAST
-            LIMIT :limit
-        """), {"uid": user["id"], "did": deck_id, "limit": limit}).fetchall()
+            WITH {_LISTED_SQL}
+            SELECT l.card_name, l.quantity, price.unit_price
+            FROM listed l
+            {_PRICE_SQL.format(name_expr="l.nn")}
+            ORDER BY price.unit_price DESC NULLS LAST, l.card_name
+        """), {"uid": user["id"], "did": deck_id}).fetchall()
+        missing = _missing(rows, Inventaire.charger(session, user["id"]))
 
-    missing = [
-        {
-            "card_name": r.card_name,
-            "quantity": int(r.quantity or 1),
-            "scryfall_id": r.scryfall_id,
-            "image_small": r.image_small,
-            "image_normal": r.image_normal,
-            "rarity": r.rarity,
-            "set_code": r.set_code,
-            "unit_price": float(r.unit_price) if r.unit_price is not None else None,
-        }
-        for r in rows
-    ]
     total = sum(item["unit_price"] * item["quantity"]
                 for item in missing if item["unit_price"])
     return _json_response({"missing": missing, "total_eur": round(total, 2)})
@@ -910,21 +947,17 @@ def api_deck_missing(
 # meme Tresor est reference par autant d'impressions qu'il a d'editions, et il
 # ne doit paraitre qu'une fois. Repli sur le nom en minuscules quand
 # l'impression citee manque du catalogue.
-_DECK_TOKENS_SQL = """
-    WITH deck AS (
-        SELECT DISTINCT dc.card_name, mm_normalize_name(dc.card_name) AS nname
-        FROM user_deck_cards dc
-        WHERE dc.user_id = :uid AND dc.deck_id = :did
-    ),
+_DECK_TOKENS_SQL = f"""
+    WITH {_LISTED_SQL},
     -- Un LATERAL par carte, et non une jointure large : un nom normalise peut
     -- designer a la fois une carte et un jeton du meme nom (Clue, Treasure),
     -- et c'est la carte qu'il faut retenir. Le meme depart que le detail du deck.
     cartes AS (
-        SELECT d.card_name, sc.id AS card_id
-        FROM deck d
+        SELECT l.card_name, sc.id AS card_id
+        FROM listed l
         JOIN LATERAL (
             SELECT c.id FROM scryfall_cards c
-            WHERE c.normalized_name = d.nname
+            WHERE c.normalized_name = l.nn
               AND c.type_line NOT LIKE 'Card%%'
             ORDER BY (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = c.id AND q.digital IS NOT TRUE)) DESC, (c.type_line NOT ILIKE '%%Token%%') DESC, c.id
             LIMIT 1
@@ -1022,18 +1055,18 @@ async def api_add_deck_token(deck_id: str, request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     key = (body.get("key") or "").strip()
     name = (body.get("name") or "").strip()
     type_line = (body.get("type_line") or "").strip() or None
     if not (key and name):
-        return _json_response({"error": "key et name sont requis"}, status_code=400)
+        return _json_response({"error": "Jeton non précisé."}, status_code=400)
 
     try:
         quantity = int(body.get("quantity") or 1)
     except (TypeError, ValueError):
-        return _json_response({"error": "quantity doit être un entier"}, status_code=400)
+        return _json_response({"error": "La quantité doit être un nombre entier."}, status_code=400)
     # Bornee : la colonne est un smallint, et aucune partie ne demande mille
     # exemplaires du meme jeton.
     quantity = max(1, min(quantity, 99))

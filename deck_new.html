@@ -17,675 +17,697 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  #build .card-grid { --card-min: 168px; }
-
-  /* Bandeau du commandant retenu, une fois le deck cree */
-  .cmd-bar { display: flex; gap: var(--sp-4); align-items: center; flex-wrap: wrap; }
-  .cmd-bar__art { width: 76px; border-radius: 4.7% / 3.5%; box-shadow: var(--shadow-card); }
-
-  /* Les deux colonnes de la construction : la liste du deck a gauche, les
-     cartes proposees a droite. La colonne de gauche etait posee a
-     « minmax(300px, 1fr) » : sous 316 px de large, ce plancher debordait la
-     page. Le min() le ramene a la largeur disponible quand elle manque. */
-  .build-split {
-    display: grid; align-items: start; gap: var(--sp-4);
-    grid-template-columns: minmax(min(300px, 100%), 1fr) minmax(0, 2fr);
+  /* A cote de la liste du deck, la taille de « Ma collection » ne laissait que
+     deux cartes par rangee. */
+  @media (min-width: 861px) {
+    .compo .card-grid { --card-min: 168px; }
   }
-  /* Sous 860 px, deux colonnes ne laissent a aucune de quoi montrer une carte :
-     la liste du deck passe au-dessus des propositions. */
-  @media (max-width: 860px) {
-    .build-split { grid-template-columns: 1fr; }
-  }
+  /* Dans une colonne, le nom du repere se coupait en deux. */
 
-  /* Liste du deck en cours, a droite */
-  .deck-side {
+  /* Le deck, puis son mana : cote a cote, ou l'un sous l'autre faute de largeur.
+     Sans ces bases, la courbe ecrasait le nom du commandant. */
+  .compo-head {
+    display: flex; flex-wrap: wrap; align-items: center;
+    gap: var(--sp-5) var(--sp-8);
+    padding: var(--sp-5);
+  }
+  .compo-head__deck { flex: 1 1 280px; min-width: 0; display: flex; align-items: center; gap: var(--sp-4); }
+  .compo-head__art { flex: none; width: 76px; border-radius: 4.6% / 3.3%; box-shadow: var(--shadow-card); }
+  .compo-head .compo-mana { flex: 2 1 560px; min-width: 0; }
+  .compo-mana .mana-rows { flex: 1 1 260px; margin-left: 0; }
+  /* Une part passe entiere sous son compte, plutot que son signe seul. */
+
+  .compo-split {
+    display: grid; align-items: start; gap: var(--sp-6);
+    grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr);
+  }
+  /* La recherche suit la lecture : apres un ajout, le champ qui reprend le
+     curseur est deja sous les yeux. */
+  .compo-side {
     position: sticky; top: var(--sp-4);
     display: flex; flex-direction: column; gap: var(--sp-4);
   }
-  /* Empilee, elle ne colle plus : elle occuperait la hauteur de l'ecran
-     au-dessus des cartes qu'on vient y chercher. */
+  /* Une liste plus haute que l'ecran defile en elle-meme, sans quoi sa fin ne
+     venait qu'au bas de la page. 240 px : le champ, le titre et les marges. */
+  .compo-list {
+    display: flex; flex-direction: column; gap: var(--sp-1);
+    max-height: calc(100dvh - 240px); overflow-y: auto;
+  }
+
+  .compo-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+  .compo-line .deck-line__name { flex: 1 1 120px; min-width: 0; text-align: left; font-size: var(--text-sm); }
+
+  /* Trois onglets sur les deux tiers de l'ecran : le dernier en sortait. */
+  @media (min-width: 861px) and (max-width: 1080px) {
+    .compo .view-tab { padding-inline: var(--sp-2); font-size: var(--text-sm); }
+  }
+
+  /* Sous 860 px, deux colonnes ne laissent a aucune de quoi montrer une carte.
+     La liste, repliee, passe devant la recherche, qui touche alors ses resultats. */
   @media (max-width: 860px) {
-    .deck-side { position: static; }
-  }
-  .deck-line {
-    display: flex; align-items: center; gap: var(--sp-2);
-    padding: 3px var(--sp-2); border-radius: var(--r-sm);
-  }
-  .deck-line:hover { background: var(--surface); }
-  .deck-line__name { flex: 1; min-width: 0; font-size: var(--text-sm); }
-  /* Quantite reglable : plusieurs exemplaires d'un meme terrain de base. */
-  .deck-line__qty { display: inline-flex; align-items: center; gap: 2px; }
-  .deck-line__qty output {
-    min-width: 16px; text-align: right;
-    font-variant-numeric: tabular-nums; color: var(--text-3); font-size: var(--text-sm);
-  }
-  .deck-line__qty button {
-    width: 18px; height: 18px; display: grid; place-items: center;
-    border-radius: var(--r-sm); border: 1px solid var(--line-strong);
-    color: var(--text-2); font-size: 12px; line-height: 1;
-    opacity: 0; transition: opacity var(--dur-fast) var(--ease);
-  }
-  .deck-line:hover .deck-line__qty button,
-  .deck-line__qty button:focus-visible { opacity: 1; }
-  .deck-line__qty button:hover { background: var(--surface-2); color: var(--text); }
-  .deck-line__drop { opacity: 0.4; }
-  .deck-line:hover .deck-line__drop { opacity: 1; }
-
-  /* Sans survol, ces trois boutons n'apparaissaient jamais : regler la quantite
-     d'un terrain de base et retirer une carte etaient impossibles au doigt. Ils
-     se montrent d'emblee, et prennent la taille qu'un doigt demande — la ligne
-     s'aere d'autant. */
-  @media (hover: none) {
-    .deck-line__qty button, .deck-line__drop { opacity: 1; }
-  }
-  @media (pointer: coarse) {
-    .deck-line { padding-block: 6px; gap: var(--sp-3); }
-    .deck-line__qty { gap: var(--sp-1); }
-    .deck-line__qty button { width: 36px; height: 36px; font-size: var(--text-base); }
-    .deck-line__qty output { min-width: 22px; }
-    .deck-line__drop { width: 36px; height: 36px; display: grid; place-items: center; }
-  }
-
-  /* Courbe et repartition du mana, dans le bandeau du deck */
-
-  /* Carte que les regles interdisent : grisee, non cliquable */
-  .illegal-why {
-    display: block; font-size: var(--text-xs); color: var(--warn);
-    margin-top: 2px;
+    .compo-split { grid-template-columns: minmax(0, 1fr); }
+    .compo-side { position: static; }
+    .compo-side > .fold { order: -1; }
+    .compo-list { max-height: none; }
   }
 </style>
 </head>
 <body>
 
 <div id="page">
-  <div class="stack-2" id="intro">
-    <h2 class="h2">Créer un deck</h2>
-    <p class="muted small">Choisissez d’abord un commandant : il fixe l’identité de couleur
-      du deck. Vous ajoutez ensuite les cartes une par une, à partir de vos suggestions ou
-      par leur nom.</p>
+  <div class="stack-2">
+    <h1 class="h2" id="title" tabindex="-1">Créer un deck</h1>
+    <p class="muted" id="subtitle">Choisissez d’abord un commandant : il fixe l’identité de couleur du
+      deck. Vous ajoutez ensuite les cartes une par une, à partir de vos suggestions ou par leur
+      nom.</p>
   </div>
 
-  <div id="step-commander" class="stack-6" style="margin-top:var(--sp-6)">
+  <div class="stack-6" id="start">
     <div class="field" style="max-width:520px">
-      <label class="label" for="cmdInput">Commandant</label>
-      <input class="input" id="cmdInput" data-recall type="text" autocomplete="off"
-             placeholder="Tapez un nom puis appuyez sur Entrée">
+      <label class="label" for="commander">Commandant</label>
+      <input class="input" id="commander" type="search" autocomplete="off" enterkeyhint="search"
+             data-recall placeholder="Tapez un nom puis appuyez sur Entrée">
     </div>
-    <div id="cmdResults"></div>
-    <div id="cmdStart"></div>
+    <div class="stack-6" id="commanders" hidden></div>
+    <div class="stack-6" id="welcome"></div>
   </div>
 
-  <div id="build" hidden style="margin-top:var(--sp-4)"></div>
+  <div class="stack-6 compo" id="build" hidden></div>
 </div>
 
 <script src="/static/js/mm.js"></script>
+<script src="/static/js/commandants.js"></script>
 <script>
 (async () => {
-  // ?deck= reprend un deck existant : l'ecran sert alors a le completer.
-  const resumeId = new URLSearchParams(location.search).get('deck');
+  const { el, els, esc, fmt } = MM;
+
+  // deck : le deck a completer. q : la recherche en cours, de commandant puis de
+  // carte. view : la liste de propositions ouverte.
+  const DEFAULTS = { deck: '', q: '', view: '' };
+  const state = MM.urlState.read(DEFAULTS);
+  const remember = () => MM.urlState.write(state, DEFAULTS);
+
+  /** Le choix du commandant cede la place au deck, des que celui-ci existe. */
+  function arrange() {
+    el('#start').hidden = Boolean(state.deck);
+    el('#build').hidden = !state.deck;
+    el('#subtitle').hidden = Boolean(state.deck);
+    if (state.deck) el('#title').textContent = 'Terminer le deck';
+  }
+  arrange();
+
   const user = await MM.boot({
-    title: resumeId ? 'Terminer le deck' : 'Créer un deck', nav: 'decks' });
+    title: state.deck ? 'Terminer le deck' : 'Créer un deck', nav: 'decks', sub: 'new' });
   if (!user) return;
+  const place = MM.place();
 
-  const state = {
-    deck: null,          // { deck_id, commander, name, color_identity }
-    commanderCards: [],  // la ou les cartes du commandant, pour le calcul de mana
-    cards: [],           // cartes du deck : { card_name, quantity }
-    suggestions: [],      // les plus jouees que l'on possede deja
-    missing: [],          // les plus jouees qui manquent a la collection
-    suggestTab: 'owned',  // onglet ouvert : ce qu'on a, ou ce qu'il faut
-    search: [],
-    manaReference: null, // courbe moyenne des decks du meme commandant
-  };
+  // Une souris a cote du clavier : ailleurs, donner le curseur a un champ ouvre
+  // le clavier virtuel par-dessus la page.
+  const typing = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const nameOf = (card) => card.card_name || card.name;
+  const cited = (term) => `«\u00a0${term}\u00a0»`;
 
-  const BASIC_LANDS = new Set([
-    'plains', 'island', 'swamp', 'mountain', 'forest', 'wastes',
-    'snow-covered plains', 'snow-covered island', 'snow-covered swamp',
-    'snow-covered mountain', 'snow-covered forest',
-  ]);
-
-  /* ── Étape 1 : le commandant ──────────────────────────────────────────── */
-
-  const cmdInput = MM.el('#cmdInput');
-  const cmdResults = MM.el('#cmdResults');
-  if (!resumeId) cmdInput.focus();
-
-  async function searchCommander() {
-    const term = cmdInput.value.trim();
-    if (term.length < 2) {
-      cmdResults.innerHTML = '<p class="muted small">Saisissez au moins deux caractères.</p>';
-      cmdStart.hidden = false;
-      return;
-    }
-    cmdStart.hidden = true;
-    cmdResults.innerHTML = `<div class="card-grid">${MM.cardSkeletons(6)}</div>`;
-    try {
-      const data = await MM.api.get(
-        `/api/v2/cards/suggest?q=${encodeURIComponent(term)}&limit=20`);
-      const cards = data.cards || [];
-      if (!cards.length) {
-        cmdResults.innerHTML = MM.empty({
-          icon: 'search', title: 'Aucune carte trouvée',
-          text: `Rien ne correspond à « ${term} ».` });
+  /**
+   * Un champ qui cherche a Entree, et non a la frappe : les resultats s'affichent
+   * assez grands pour reconnaitre une carte avant de la choisir.
+   */
+  function searchOnEnter(input, host, load) {
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      const term = input.value.trim();
+      host.hidden = false;
+      if (term.length < 2) {
+        host.innerHTML = '<p class="muted small" role="status">Saisissez au moins deux caractères.</p>';
         return;
       }
-      cmdResults.innerHTML = `<div class="card-grid">${cards.map((card) => MM.cardTile(card, {
-        context: null,   // le deck n'existe pas encore
-        market: false,   // on choisit un commandant, on n'achete pas
-        actions: [{ label: 'Créer le deck', act: 'cmd', variant: 'primary',
-                    title: `Créer un deck avec ${MM.esc(card.name)} comme commandant` }],
-      })).join('')}</div>`;
-
-      cmdResults.onclick = (event) => {
-        const node = event.target.closest('[data-act="cmd"]');
-        if (!node) return;
-        const card = cards.find((item) => item.name === node.dataset.card);
-        if (card) createDeck(card, node);
-      };
-    } catch (err) {
-      cmdResults.innerHTML = MM.empty({
-        icon: 'warning', title: 'Recherche impossible', text: err.message });
-    }
+      state.q = term;
+      remember();
+      load();
+    });
   }
 
-  cmdInput.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    searchCommander();
+  /* ── Le commandant ────────────────────────────────────────────────────── */
+
+  const { loader, skeletons } = MMCommanders;
+  const CREATE = { label: 'Créer le deck', act: 'create', icon: 'plus' };
+  const createButton = (name) => `
+    <button class="btn btn--sm btn--block btn--outline" type="button" data-act="create"
+            data-card="${esc(name)}" aria-label="${CREATE.label} : ${esc(name)}"
+      >${MM.icons.plus}<span>${CREATE.label}</span></button>`;
+
+  const commander = el('#commander');
+  const commanders = el('#commanders');
+
+  /** Une legende que l'on peut mettre a la tete d'un deck. Les planeswalkers qui
+   *  y ont droit ont tous des decks connus : la premiere liste les donne. */
+  const canLead = (card) => /^Legendary\b[^/]*\b(Creature|Vehicle|Spacecraft)\b/.test(card.type_line);
+
+  const findCommanders = loader(commanders, {
+    grey: () => skeletons(4),
+    read: () => Promise.all([
+      MM.api.get('/api/commander-search' + MM.api.qs({ q: state.q, limit: 24 })),
+      MM.api.get('/api/v2/cards/suggest' + MM.api.qs({ q: state.q, limit: 60 })),
+    ]),
+    show([{ commanders: known }, { cards }]) {
+      const names = new Set(known.map((entry) => MM.cardKey(entry.commander)));
+      const others = cards.filter((card) => canLead(card) && !names.has(MM.cardKey(card.name)));
+      commanders.innerHTML = [
+        known.length && `
+          <section class="section">
+            <h2 class="h3">Commandants correspondant à ${esc(cited(state.q))}</h2>
+            <div class="cmd-grid">${known.map((entry) => MMCommanders.tile(entry, {
+              note: entry.printed_name ? `<p class="small muted">${esc(entry.printed_name)}</p>` : '',
+              control: createButton(entry.commander),
+            })).join('')}</div>
+          </section>`,
+        others.length && `
+          <section class="section compo">
+            <h2 class="h3">${known.length ? 'Autres légendes' : 'Légendes'} à ce nom</h2>
+            <p class="muted small">Quand nous ne connaissons aucun deck d’un commandant, l’écran
+              n’a pas de cartes à vous proposer.</p>
+            <div class="card-grid">${others.map((card) => MM.cardTile(card, {
+              variant: 'discover', primary: CREATE, menu: ['commander'], without: ['buy', 'sell'],
+            })).join('')}</div>
+          </section>`,
+      ].filter(Boolean).join('') || MM.empty({
+        icon: 'search', title: 'Aucun commandant trouvé',
+        text: `Aucune carte dont le nom contient ${cited(state.q)} ne peut mener un deck.` });
+      const count = known.length + others.length;
+      MM.announce(count ? fmt.plural(count, 'commandant trouvé', 'commandants trouvés')
+        : 'Aucun commandant trouvé');
+    },
+    onEnd: () => place.restore(),
+  });
+
+  /** L'accueil de l'ecran revient quand la recherche se vide. */
+  function showSearch() {
+    commanders.hidden = !state.q;
+    el('#welcome').hidden = Boolean(state.q);
+  }
+
+  searchOnEnter(commander, commanders, () => { showSearch(); findCommanders(); });
+  commander.addEventListener('input', () => {
+    if (commander.value || !state.q) return;
+    state.q = '';
+    remember();
+    showSearch();
+  });
+
+  let creating = false;
+  /** Cree le deck. Il existe des ce moment : l'adresse le designe, et un
+   *  rechargement le retrouve au lieu d'en creer un second. */
+  async function create(name) {
+    if (creating) return;   // le second clic d'un double-clic
+    creating = true;
+    try {
+      const made = await MM.api.post('/api/v2/decks', { commander: name });
+      Object.assign(state, { deck: made.deck_id, q: '' });
+      remember();
+      arrange();
+      MM.toast.ok(`Deck « ${made.name} » créé.`);
+      window.scrollTo(0, 0);
+      el('#title').focus({ preventScroll: true });
+      // Ce meme second clic tomberait sinon sur les cartes, parues entre-temps
+      // sous le curseur. 500 ms : la duree d'un double-clic sous Windows.
+      el('#build').style.pointerEvents = 'none';
+      setTimeout(() => { el('#build').style.pointerEvents = ''; }, 500);
+      openDeck();
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      creating = false;
+    }
+  }
+  el('#start').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act="create"]');
+    if (button) create(button.dataset.card);
   });
 
   /* ── Ecran de depart ──────────────────────────────────────────────────── */
   /* Un champ de recherche seul sur une page blanche ne dit ni ce qui va se
      passer ensuite, ni par quel nom commencer. */
 
-  const cmdStart = MM.el('#cmdStart');
-
-  function showStart() {
-    cmdStart.innerHTML = MM.toolIntro({
+  function showWelcome() {
+    el('#welcome').innerHTML = MM.toolIntro({
       icon: 'crown',
       title: 'Tout commence par le commandant',
-      text: 'Il fixe les couleurs autorisées et sert de fil conducteur au reste '
-        + 'de la liste.',
+      text: 'Il fixe les couleurs autorisées et sert de fil conducteur au reste de la liste.',
       steps: [
         { title: 'Vous choisissez un commandant',
-          text: 'Cherchez-le par son nom, ou partez de l’une des propositions '
-              + 'ci-dessous, tirées de votre collection.' },
+          text: 'Cherchez-le par son nom. Quand votre collection s’y prête, des propositions en '
+            + 'sont tirées plus bas.' },
         { title: 'Le deck est créé aussitôt',
-          text: 'Il apparaît dans « Mes decks » et vous pouvez le reprendre à tout '
-              + 'moment : rien ne se perd entre deux visites.' },
+          text: 'Il apparaît dans « Mes decks » et vous pouvez le reprendre à tout moment : rien ne '
+            + 'se perd entre deux visites.' },
         { title: 'Vous composez les 99 cartes',
-          text: 'À chaque ajout, l’écran propose les cartes les plus jouées avec ce '
-              + 'commandant et signale celles que vous possédez déjà.' },
+          text: 'L’écran propose les cartes les plus jouées avec ce commandant et signale celles '
+            + 'que vous possédez déjà.' },
       ],
       checks: [
         { strong: 'Identité de couleur :',
-          text: 'une carte hors des couleurs du commandant est refusée par les règles '
-              + '— l’écran l’affiche grisée, avec la raison.' },
+          text: 'une carte hors des couleurs du commandant est refusée par les règles. L’écran '
+            + 'l’affiche grisée, avec la raison.' },
         { strong: 'Un seul exemplaire par carte :',
           text: 'sauf les terrains de base, dont la quantité se règle librement.' },
         { strong: 'Cent cartes commandant compris :',
           text: 'le compteur du deck suit votre progression pendant la composition.' },
       ],
       checksTitle: 'Les règles du format',
-      note: 'Créer le deck n’engage à rien : un deck laissé à dix cartes reste '
-          + 'modifiable, et se supprime depuis sa fiche.',
+      note: 'Créer le deck n’engage à rien : un deck laissé à dix cartes reste modifiable, et se '
+        + 'supprime depuis sa fiche.',
     });
+    loadProposals();
   }
 
-  /** Propositions tirees de la collection : de quoi partir sans idee precise. */
-  async function loadStartCommanders() {
-    try {
-      const data = await MM.api.get('/api/collection-commanders?top=8&mode=available');
-      const commanders = data.commanders || [];
-      if (!commanders.length) return;
-
-      cmdStart.insertAdjacentHTML('beforeend', `
-        <section class="section" style="margin-top:var(--sp-6)">
-          <div class="section-head">
-            <div class="section-head__title">
-              <h3 class="h3">Ce que votre collection permet déjà</h3>
-            </div>
-            <a class="btn btn--sm" href="/collection/commandants">Voir le classement</a>
-          </div>
-          <p class="muted small" style="margin-top:-8px">
-            Ces commandants sont ceux qui tirent le plus de valeur des cartes qui ne
-            sont dans aucun de vos decks. Cliquez pour partir de l’un d’eux.
-          </p>
-          <div class="deck-strip">
-            ${commanders.map((entry) => {
-              const art = entry.commander_image
-                ? entry.commander_image.replace('/normal/', '/art_crop/') : null;
-              return `
-                <button class="deck-chip" type="button"
-                        data-cmd="${MM.esc(entry.commander)}">
-                  ${art ? `<span class="deck-chip__art"
-                                 style="background-image:url('${MM.esc(art)}')"></span>` : ''}
-                  <span class="deck-chip__name truncate">${MM.esc(entry.commander)}</span>
-                  <span class="deck-chip__meta truncate">
-                    ${MM.fmt.int(entry.card_count)} de vos cartes ·
-                    ${MM.fmt.eur(entry.total_value, { compact: true })}
-                  </span>
-                </button>`;
-            }).join('')}
-          </div>
-        </section>`);
-
-      cmdStart.addEventListener('click', (event) => {
-        const chip = event.target.closest('[data-cmd]');
-        if (!chip) return;
-        cmdInput.value = chip.dataset.cmd;
-        searchCommander();
-      });
-    } catch { /* les propositions sont un confort, pas une condition */ }
-  }
-
-  async function createDeck(card, node) {
-    node.style.opacity = '0.5';
-    try {
-      const deck = await MM.api.post('/api/v2/decks', {
-        commander: card.name,
-        name: card.name,
-      });
-      state.deck = { ...deck, image: card.image_normal || card.image_small };
-      state.commanderCards = [{
-        card_name: card.name, quantity: 1,
-        mana_cost: card.mana_cost, mana_value: card.mana_value,
-        type_line: card.type_line, oracle_text: card.oracle_text,
-      }];
-      MM.deckContext = state.deck;
-      enterBuild();
-      MM.toast.ok(`Deck « ${deck.name} » créé.`);
-      await Promise.all([loadCards(), loadSuggestions()]);
-      render();
-    } catch (err) {
-      MM.toast.error(err.message);
-      node.style.opacity = '';
-    }
-  }
-
-  /** L'entete a fait son office : le bandeau du deck le remplace. */
-  function enterBuild() {
-    MM.el('#intro').hidden = true;
-    MM.el('#step-commander').hidden = true;
-    MM.el('#build').hidden = false;
-  }
-
-  /** Reprend un deck deja commence : meme ecran, sans l'etape du commandant.
-   *
-   *  Le detail du deck ne porte ni l'illustration ni l'identite de couleur de
-   *  son commandant, que les regles d'ajout exigent : on les resout a part.
-   */
-  async function resumeDeck(deckId) {
-    try {
-      const data = await MM.api.get(`/api/v2/decks/${encodeURIComponent(deckId)}`);
-      // Un deck peut avoir deux commandants : son identite de couleur est
-      // l'union des leurs, sans quoi la moitie de ses cartes passerait pour
-      // hors identite.
-      const names = MM.commanders(data.deck.commander);
-      const resolved = await MM.resolveCards(names);
-      const cmds = names.map((name) => ({ name, ...(resolved[name] || {}) }));
-      const illustrated = cmds.find((cmd) => cmd.image_normal || cmd.image_small);
-      state.deck = {
-        ...data.deck,
-        color_identity: [...new Set(cmds.flatMap((cmd) => cmd.color_identity || []))],
-        image: illustrated
-          ? (illustrated.image_normal || illustrated.image_small) : null,
-      };
-      state.commanderCards = cmds.map((cmd) => ({
-        card_name: cmd.name, quantity: 1,
-        mana_cost: cmd.mana_cost, mana_value: cmd.mana_value,
-        type_line: cmd.type_line, oracle_text: '',
-      }));
-      state.cards = data.cards || [];
-      MM.deckContext = state.deck;
-      enterBuild();
-      await loadSuggestions();
-      render();
-    } catch (err) {
-      MM.el('#intro').innerHTML = MM.empty({
-        icon: 'warning', title: 'Deck introuvable', text: err.message });
-    }
-  }
-
-  /* ── Étape 2 : composer le deck ───────────────────────────────────────── */
-
-  async function loadCards() {
-    const data = await MM.api.get(`/api/v2/decks/${encodeURIComponent(state.deck.deck_id)}`);
-    state.cards = data.cards || [];
-  }
-
-  // Deux listes, deux sources. « Dans ma collection » vient du conseiller, qui
-  // connait les extensions ouvertes et les cartes deja engagees ailleurs. « A
-  // acquerir » vient du detail du commandant, qui sait dire ce qui manque —
-  // c'est la meme source que l'ecran « Quels decks pouvez-vous construire ? »,
-  // et les deux ecrans s'accordent donc carte pour carte.
-  async function loadMissing() {
-    try {
-      const data = await MM.api.get(
-        `/api/v2/commander-build/${encodeURIComponent(state.deck.commander)}?mode=available`);
-      const possedees = new Set(
-        state.suggestions.map((c) => (c.card_name || '').trim().toLowerCase()));
-      // Une carte d'extension ouverte peut figurer dans les deux sources : elle
-      // n'est pas dans user_collection, mais le conseiller la tient pour
-      // disponible. On la laisse au premier onglet, qui l'annonce comme acquise.
-      const manquantes = (data.missing || [])
-        .filter((c) => !possedees.has((c.card_name || '').trim().toLowerCase()));
-      state.missing = manquantes.map((c) => ({
-        card_name: c.card_name,
-        image_normal: c.image_url,
-        unit_price: c.low_price,
-        inclusion_rate: c.inclusion_rate,
-      }));
-    } catch { state.missing = []; }
-  }
-
-  async function loadSuggestions() {
-    try {
-      const data = await MM.api.get('/api/collection-suggest' + MM.api.qs({
-        top: 30, commander: state.deck.commander,
-      }));
-      const results = data.results || [];
-      // Les suggestions ne portent que des noms : sans cette resolution, les
-      // vignettes restaient vides.
-      const resolved = await MM.resolveCards(results.map((c) => c.card_name));
-      state.suggestions = results.map((c) => ({ ...(resolved[c.card_name] || {}), ...c }));
-    } catch { state.suggestions = []; }
-    await loadMissing();
-  }
-
-  /** Ce que les règles interdisent : hors identité de couleur, ou déjà là.
-   *  Retourne la raison, ou null si la carte peut entrer. */
-  /** Cartes qu'un deck peut compter en plusieurs exemplaires. */
-  function unlimited(card) {
-    const lower = (card.card_name || card.name || '').trim().toLowerCase();
-    return BASIC_LANDS.has(lower)
-      || /any number of cards named/i.test(card.oracle_text || '');
-  }
-
-  function illegalReason(card) {
-    const name = (card.card_name || card.name || '').trim();
-    const lower = name.toLowerCase();
-    if (state.cards.some((c) => c.card_name.toLowerCase() === lower) && !unlimited(card)) {
-      return 'déjà dans le deck';
-    }
-    if (BASIC_LANDS.has(lower)) return null;   // seuls terrains sans limite
-    const identity = state.deck.color_identity || [];
-    const colors = card.color_identity || [];
-    const hors = colors.filter((c) => !identity.includes(c));
-    if (hors.length) return `hors identité (${hors.join('')})`;
-    return null;
-  }
-
-  function cardTile(card) {
-    const name = card.card_name || card.name;
-    const why = illegalReason(card);
-    // Le reglage « dans le deck » fait office d'ajout ; une carte que les
-    // regles refusent garde sa vignette, grisee, avec le motif.
-    return MM.cardTile({ ...card, card_name: name }, {
-      context: why ? null : 'deck',
-      deckQty: 0,
-      muted: Boolean(why),
-      note: [
-        card.inclusion_rate != null ? `${Math.round(card.inclusion_rate)} % des decks` : '',
-        why ? `<span class="warn">${MM.esc(why)}</span>` : '',
-      ].filter(Boolean).join(' · '),
-    });
-  }
-
-  function render() {
-    const deck = state.deck;
-    const count = state.cards.reduce((sum, c) => sum + (c.quantity || 1), 0);
-    const total = count + 1;  // le commandant n'est pas dans la liste
-    const remaining = Math.max(0, 100 - total);
-    // Le champ de recherche est recree a chaque rendu : sa saisie survit.
-    const term = MM.el('#cardSearch') ? MM.el('#cardSearch').value : '';
-
-    MM.el('#build').innerHTML = `
-      <div class="panel" style="margin-bottom:var(--sp-4)">
-        <div class="panel__body cmd-bar">
-          ${deck.image ? `<img class="cmd-bar__art" src="${MM.esc(deck.image)}" alt="">` : ''}
-          <div class="grow" style="min-width:0">
-            <p class="h3">${MM.esc(deck.name)}</p>
-            <p class="xs dim">${MM.img.pips(deck.color_identity)}
-              Commandant : ${MM.esc(deck.commander)}</p>
-          </div>
-          <div class="stat" style="padding:var(--sp-2) var(--sp-4)">
-            <span class="stat__value">${MM.fmt.int(total)}</span>
-            <span class="stat__label">${remaining
-              ? `cartes · encore ${MM.fmt.int(remaining)} pour arriver à 100`
-              : 'cartes : le deck est complet'}</span>
-          </div>
-          <div id="manaBlock"></div>
-          <a class="btn btn--primary" href="/decks/${encodeURIComponent(deck.deck_id)}">
-            Ouvrir la fiche du deck</a>
-        </div>
-      </div>
-
-      <div class="build-split">
-        <div class="deck-side">
-          <div class="field">
-            <label class="label" for="cardSearch">Ajouter une autre carte</label>
-            <input class="input" id="cardSearch" data-recall type="text" autocomplete="off"
-                   placeholder="Tapez un nom puis appuyez sur Entrée">
-          </div>
-
-          <div class="panel">
-            <div class="panel__head">
-              <h3 class="h3">Liste du deck</h3>
-              <span class="badge">${MM.fmt.int(count)}</span>
-            </div>
-            <div class="panel__body" id="deckList"></div>
-          </div>
-        </div>
-
-        <div class="stack-6">
-          <div class="stack-2" id="searchBlock" hidden>
-            <h3 class="h3">Résultats de la recherche</h3>
-            <div id="searchResults"></div>
-          </div>
-
-          <div class="stack-2">
-            <h3 class="h3">Suggéré par la popularité</h3>
-            <div class="chips" id="suggestTabs" role="tablist">
-              <button class="chip" data-suggest="owned"
-                      aria-pressed="${state.suggestTab === 'owned'}">
-                Dans ma collection
-                <span class="chip__count">${MM.fmt.int(state.suggestions.length)}</span></button>
-              <button class="chip" data-suggest="missing"
-                      aria-pressed="${state.suggestTab === 'missing'}">
-                À acquérir
-                <span class="chip__count">${MM.fmt.int(state.missing.length)}</span></button>
-            </div>
-            <p class="muted small">${state.suggestTab === 'owned'
-              ? `Les cartes que vous possédez et que jouent le plus les autres decks de
-                 ${MM.esc(deck.commander)}.`
-              : `Les cartes les plus jouées avec ${MM.esc(deck.commander)} qui manquent à
-                 votre collection.`}</p>
-            <div id="suggested"></div>
-          </div>
-        </div>
-      </div>`;
-
-    if (term) MM.el('#cardSearch').value = term;
-    renderSuggested();
-    renderSearch();
-    renderDeck();
-    renderMana();
-    bind();
-  }
-
-  /** Courbe et repartition du mana, calculees sur les cartes du deck plus son
-   *  commandant : c'est lui qui fixe l'identite de couleur. */
-  function renderMana() {
-    const host = MM.el('#manaBlock');
-    if (!host) return;
-    // Le commandant rejoint la liste, mais une seule fois : selon la facon
-    // dont le deck a ete cree, il figure deja parmi ses cartes. Il y sert aux
-    // couleurs et aux sources ; la courbe, elle, l'ecarte.
-    const present = new Set(state.cards.map((card) => card.card_name.toLowerCase()));
-    const list = state.cards.concat(
-      state.commanderCards.filter((card) => !present.has(card.card_name.toLowerCase())));
-    const commander = state.deck && state.deck.commander;
-    host.innerHTML = list.length ? MM.mana.block(list, 68, {
-      commander, reference: state.manaReference }) : '';
-
-    // Le commandant n'est connu qu'une fois le deck cree : la comparaison se
-    // demande a ce moment-la, puis la courbe se redessine avec elle.
-    if (commander && !state.manaReference) {
-      MM.mana.reference(commander).then((reference) => {
-        if (!reference || state.manaReference) return;
-        state.manaReference = reference;
-        renderMana();
-      });
-    }
-  }
-
-  function renderSuggested() {
-    const host = MM.el('#suggested');
-    const possede = state.suggestTab === 'owned';
-    const list = possede ? state.suggestions : state.missing;
-    host.innerHTML = list.length
-      ? `<div class="card-grid">${list.map((c) => cardTile(c)).join('')}</div>`
-      : `<p class="muted small">${possede
-          ? `Aucune carte de votre collection ne ressort pour ce commandant.
-             Voyez l'onglet « À acquérir », ou utilisez la recherche.`
-          : `Rien à acquérir : les cartes les plus jouées avec ce commandant sont
-             déjà dans votre collection ou dans ce deck.`}</p>`;
-  }
-
-  function renderSearch() {
-    const host = MM.el('#searchResults');
-    if (!host) return;
-    const block = MM.el('#searchBlock');
-    if (block) block.hidden = !state.search.length;
-    host.innerHTML = state.search.length
-      ? `<div class="card-grid">${state.search.map((c) => cardTile(c)).join('')}</div>`
-      : '';
-  }
-
-  function renderDeck() {
-    const host = MM.el('#deckList');
-    if (!state.cards.length) {
-      host.innerHTML = '<p class="muted small">Aucune carte pour le moment.</p>';
-      return;
-    }
-    const sorted = state.cards.slice()
-      .sort((a, b) => a.card_name.localeCompare(b.card_name, 'fr'));
-    host.innerHTML = sorted.map((card) => `
-      <div class="deck-line">
-        <span class="deck-line__qty">
-          <button data-dq="dec" data-name="${MM.esc(card.card_name)}"
-                  aria-label="Retirer un exemplaire de ${MM.esc(card.card_name)}">−</button>
-          <output>${card.quantity || 1}</output>
-          <button data-dq="inc" data-name="${MM.esc(card.card_name)}"
-                  aria-label="Ajouter un exemplaire de ${MM.esc(card.card_name)}">+</button>
-        </span>
-        <span class="deck-line__name truncate" title="${MM.esc(card.card_name)}">
-          ${MM.esc(card.card_name)}</span>
-        <button class="btn btn--ghost btn--icon btn--sm deck-line__drop"
-                data-drop="${MM.esc(card.card_name)}"
-                aria-label="Retirer ${MM.esc(card.card_name)}">${MM.icons.close}</button>
-      </div>`).join('');
-  }
-
-
-
-  async function dropCard(name, all = false) {
-    try {
-      await MM.api.post('/api/deck-card/remove', {
-        deck_id: state.deck.deck_id, commander: state.deck.commander,
-        card_name: name, all,
-      });
-      await loadCards();
-      MM.toast(`${name} retirée.`);
-      render();
-    } catch (err) { MM.toast.error(err.message); }
-  }
-
-  /** Ajoute ou retire un exemplaire d'une carte deja dans le deck. */
-  async function changeQuantity(name, delta, button) {
-    button.disabled = true;
-    try {
-      await MM.api.post(delta > 0 ? '/api/deck-card/add' : '/api/deck-card/remove',
-        { deck_id: state.deck.deck_id, commander: state.deck.commander, card_name: name });
-      await loadCards();
-      render();
-    } catch (err) {
-      MM.toast.error(err.message);
-      button.disabled = false;
-    }
-  }
-
-  let bound = false;
-
-  function bind() {
-    if (bound) return;  // #build survit aux rendus : une seule ecoute suffit
-    bound = true;
-
-    MM.el('#build').addEventListener('click', (event) => {
-      const drop = event.target.closest('[data-drop]');
-      if (drop) return dropCard(drop.dataset.drop, true);
-
-      const step = event.target.closest('[data-dq]');
-      if (step) return changeQuantity(step.dataset.name, step.dataset.dq === 'inc' ? 1 : -1, step);
-
-      // Les deux onglets de suggestions ne touchent pas au deck : ils
-      // choisissent la liste montree, et le rendu suit.
-      const onglet = event.target.closest('[data-suggest]');
-      if (onglet && onglet.dataset.suggest !== state.suggestTab) {
-        state.suggestTab = onglet.dataset.suggest;
-        return render();
-      }
-    });
-
-    // La recherche renait a chaque rendu : l'ecoute se delegue au conteneur.
-    MM.el('#build').addEventListener('keydown', async (event) => {
-      if (event.key !== 'Enter') return;
-      const search = event.target.closest('#cardSearch');
-      if (!search) return;
-      event.preventDefault();
-      const term = search.value.trim();
-      if (term.length < 2) return;
-      MM.el('#searchBlock').hidden = false;
-      MM.el('#searchResults').innerHTML =
-        `<div class="card-grid">${MM.cardSkeletons(6)}</div>`;
-      try {
-        const data = await MM.api.get(
-          `/api/v2/cards/suggest?q=${encodeURIComponent(term)}&limit=20`);
-        state.search = data.cards || [];
-        renderSearch();
-      } catch (err) {
-        MM.el('#searchResults').innerHTML = MM.empty({
-          icon: 'warning', title: 'Recherche impossible', text: err.message });
-      }
-    });
-  }
-
-  // Les reglages des vignettes touchent le deck : la liste se relit.
-  document.addEventListener('mm:card-change', async (event) => {
-    if (event.detail.scope !== 'deck' || !state.deck) return;
-    await loadCards();
-    render();
-    // Une carte ajoutee, on en cherche une autre : le champ se vide et reprend
-    // le curseur. Les resultats restent affiches, on peut encore y piocher.
-    // Un retrait, lui, ne deplace rien.
-    const search = MM.el('#cardSearch');
-    if (event.detail.delta > 0 && search) {
-      search.value = '';
-      search.focus();
-      // Un bref eclat signale ou l'on reprend la saisie (voir .input--ready).
-      search.classList.add('input--ready');
-      search.addEventListener('animationend',
-        () => search.classList.remove('input--ready'), { once: true });
-    }
+  /** Une carte supposee n'est pas possedee : elle ne se melange pas au montant. */
+  const proposal = (entry) => MMCommanders.tile(entry, {
+    value: entry.confirmed_count ? fmt.eur(entry.confirmed_value, { compact: true }) : '',
+    label: 'de vos cartes',
+    note: `<p class="small muted">${[
+      entry.confirmed_count && fmt.plural(entry.confirmed_count, 'carte possédée', 'cartes possédées'),
+      entry.assumed_count && `${fmt.int(entry.assumed_count)} à vérifier`,
+    ].filter(Boolean).join(' · ')}</p>`,
+    control: createButton(entry.commander),
   });
 
-  if (resumeId) {
-    await resumeDeck(resumeId);
-  } else {
-    showStart();
-    loadStartCommanders();
+  /** De quoi partir sans idee precise. */
+  async function loadProposals() {
+    let found = [];
+    try {
+      ({ commanders: found } = await MM.api.get('/api/collection-commanders' + MM.api.qs({
+        top: 8, mode: 'available', min_decks: MMCommanders.minDecks({ significant: '1' }) })));
+    } catch { /* les propositions sont un confort, pas une condition */ }
+    el('#welcome').insertAdjacentHTML('beforeend', found.length ? `
+      <section class="section">
+        <div class="section-head">
+          <h2 class="h3">Ce que votre collection permet déjà</h2>
+          <a class="btn btn--sm" href="/collection/commandants">Voir le classement</a>
+        </div>
+        <p class="muted small">Les commandants qui tirent le plus de valeur des cartes qu’aucun de vos
+          decks ne joue. Le second exemplaire d’une carte déjà jouée ne compte pas.</p>
+        ${found.some((entry) => entry.assumed_count) ? MM.availability.legend(['assumed']) : ''}
+        <div class="cmd-grid">${found.map(proposal).join('')}</div>
+      </section>` : `
+      <p class="muted small">Pas de commandant en tête ?
+        <a href="/cartes/commandant">Partez d’une carte qui vous plaît</a>, ou
+        <a href="/decks/precons">ajoutez un deck préconstruit</a>.</p>`);
+    if (!state.q) place.restore();
   }
+
+  /* ── Le deck en construction ──────────────────────────────────────────── */
+
+  const build = el('#build');
+  let deck = null;
+  let leads = [];        // ses commandants, et ce que le catalogue en dit
+  let identity = null;   // couleurs permises ; null : on l'ignore, et rien n'est refuse
+  let cards = [];        // sa liste
+  let found = [];        // les cartes de la derniere recherche
+  let reference = null;  // la courbe moyenne des decks de ce commandant
+
+  const endpoint = () => `/api/v2/decks/${encodeURIComponent(state.deck)}`;
+  const same = (name) => {
+    const key = MM.cardKey(name);
+    return (card) => MM.cardKey(nameOf(card)) === key;
+  };
+  const inDeck = (name) => (cards.find(same(name)) || {}).quantity || 0;
+
+  const openDeck = loader(build, {
+    grey: () => `<div class="skeleton" style="height:140px"></div>
+      <div class="card-grid">${MM.cardSkeletons(8)}</div>`,
+    async read() {
+      const data = await MM.api.get(endpoint());
+      const names = MM.commanders(data.deck);
+      const info = await MM.resolveCards([data.deck.commander, ...names]);
+      return { ...data, names, info };
+    },
+    show({ deck: read, cards: list, names, info }) {
+      deck = read;
+      cards = list;
+      MM.deckContext = { deck_id: deck.deck_id, commander: deck.commander };
+      // Le nom entier d'abord : « Minsc & Boo, Timeless Heroes » n'est qu'une carte.
+      const known = (name) => Boolean(info[name] && info[name].type_line);
+      leads = (known(deck.commander) ? [deck.commander] : names)
+        .map((name) => ({ ...info[name], card_name: name, quantity: 1 }));
+      identity = leads.length && leads.every(({ card_name: name }) => known(name))
+        ? leads.flatMap((lead) => lead.color_identity) : null;
+      showDeck();
+    },
+    absent: { icon: 'decks', title: 'Deck introuvable',
+      text: 'Il a peut-être été supprimé, ou son adresse est incomplète.',
+      action: { href: '/decks', label: 'Voir mes decks' } },
+  });
+
+  function showDeck() {
+    const lead = leads.find((card) => card.image_normal);
+    // Au telephone, la courbe repoussait la recherche hors du premier ecran :
+    // elle se replie avec la liste.
+    const narrow = matchMedia('(max-width: 860px)').matches;
+    const mana = '<div class="compo-mana" id="mana"></div>';
+    el('#title').textContent = deck.name;
+    MM.setTitle(deck.name);
+    build.innerHTML = `
+      <section class="panel compo-head" aria-label="Le deck">
+        <div class="compo-head__deck">
+          ${lead ? `<img class="compo-head__art" src="${esc(lead.image_normal)}" alt="">` : ''}
+          <div class="stack-2">
+            <p class="small muted">${leads.length ? `${identity
+              ? MM.img.pips(MM.mana.COLORS.filter((color) => identity.includes(color))) : ''}
+              Commandant : ${esc(MM.leadFirst(deck))}` : 'Sans commandant'}</p>
+            <p><span class="stat__value" id="total"></span>
+              <span class="small muted" id="unit"></span></p>
+            <p class="small" id="left"></p>
+            <a class="btn btn--sm" style="align-self:flex-start"
+               href="/decks/${encodeURIComponent(deck.deck_id)}">Ouvrir la fiche du deck</a>
+          </div>
+        </div>
+        ${narrow ? '' : mana}
+      </section>
+
+      <div class="compo-split">
+        <div class="compo-side">
+          <div class="field">
+            <label class="label" for="cardName">Ajouter une carte par son nom</label>
+            <input class="input" id="cardName" type="search" autocomplete="off" enterkeyhint="search"
+                   data-recall placeholder="Tapez un nom puis appuyez sur Entrée">
+          </div>
+          <details class="fold" ${narrow ? '' : 'open'}>
+            <summary><span>${narrow ? 'Liste du deck et courbe de mana' : 'Liste du deck'}</span>
+              <span class="fold__meta" id="listed"></span></summary>
+            <div class="fold__body stack">
+              ${narrow ? mana : ''}
+              <ul class="compo-list" id="list"></ul>
+            </div>
+          </details>
+        </div>
+        <div class="stack-6">
+          <section class="section" id="found" aria-label="Résultats de la recherche" hidden></section>
+          ${leads.length ? `
+            <section class="section">
+              <div class="section-head">
+                <h2 class="h3">Souvent jouées avec ce commandant</h2>
+                <a class="btn btn--sm" href="/analyse${MM.api.qs({ deck: deck.deck_id })
+                  }#ajouter">Plus de propositions</a>
+              </div>
+              <div class="stack" id="ideas"></div>
+            </section>` : MM.commanderPrompt(deck)}
+        </div>
+      </div>`;
+    draw();
+    drawMana();
+    bindSearch();
+    MM.mana.reference(deck.commander).then((average) => { reference = average; drawMana(); });
+
+    if (leads.length) loader(el('#ideas'), ideas)();
+    else place.restore();
+  }
+
+  /* ── Le compte, la liste, le mana ─────────────────────────────────────── */
+
+  /** Les commandants que la liste ne cite pas : ils prennent leur place dans les
+   *  cent, sans entrer dans le compte, qui est celui de la fiche du deck. */
+  const unlisted = () => leads.filter(({ card_name: name }) => !inDeck(name));
+  const isLead = (name) => leads.some(same(name));
+
+  /** Le compte, la liste et le reglage des vignettes, d'apres `cards`. */
+  function draw() {
+    const total = cards.reduce((sum, card) => sum + card.quantity, 0);
+    const apart = unlisted().length;
+    const left = 100 - total - apart;
+    el('#total').textContent = fmt.int(total);
+    el('#unit').textContent = `carte${total > 1 ? 's' : ''}${apart ? ' hors commandant' : ''}`;
+    el('#left').textContent = left > 0 ? `Encore ${fmt.int(left)} à choisir`
+      : left ? `${fmt.int(-left)} de trop` : 'Le deck est complet';
+    el('#listed').textContent = fmt.plural(total, 'carte');
+    drawList();
+    els('[data-tile]', build).forEach((tile) =>
+      MM.updateTile(tile, { options: setting({ card_name: tile.dataset.name }) }));
+  }
+
+  function line(card) {
+    const name = nameOf(card);
+    return `
+      <li class="compo-line">
+        <button class="deck-line__name" type="button">${esc(name)}</button>
+        ${isLead(name) ? '<span class="badge badge--warn">Commandant</span>' : `
+          ${card.quantity > 1 || repeatable(card)
+            ? MM.quantity('deck', { name, value: card.quantity }) : ''}
+          <button class="btn btn--ghost btn--icon btn--sm" type="button" data-drop="${esc(name)}"
+                  aria-label="Retirer ${esc(name)} du deck">${MM.icons.close}</button>`}
+      </li>`;
+  }
+
+  function drawList() {
+    const host = el('#list');
+    const lines = () => els('.compo-line', host).map((row) => els('button', row));
+    const old = lines();
+    const rank = old.findIndex((buttons) => buttons.includes(document.activeElement));
+    const place = rank < 0 ? 0 : old[rank].indexOf(document.activeElement);
+    const others = cards.filter((card) => !isLead(nameOf(card)))
+      .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr'));
+    host.innerHTML = [...leads, ...others].map(line).join('');
+    if (rank < 0) return;
+    // Le focus revient a sa place : sur la meme ligne, ou sur la suivante quand
+    // celle-ci vient de disparaitre.
+    const buttons = lines()[Math.min(rank, lines().length - 1)] || [];
+    (buttons[place] || buttons.at(-1) || el('.fold > summary', build)).focus({ preventScroll: true });
+  }
+
+  function drawMana() {
+    el('#mana').innerHTML = MM.mana.block([...cards, ...unlisted()], 68,
+      { commander: deck.commander, reference });
+  }
+
+  /* ── Une carte ────────────────────────────────────────────────────────── */
+
+  /** Terrains de base, et cartes dont le texte leve la limite d'un exemplaire. */
+  const repeatable = (card) => /^Basic\b/.test(card.type_line)
+    || /deck can have (any number of|up to \w+) cards named/i.test(card.oracle_text);
+
+  /** Les couleurs de la carte que son commandant n'a pas. */
+  const outside = (card) => (identity
+    ? (card.color_identity || []).filter((color) => !identity.includes(color)) : []);
+
+  /** Une carte deja la se retire ; seules celles qui se jouent en plusieurs
+   *  exemplaires gardent leur reglage. */
+  function setting(card) {
+    const mine = cards.find(same(nameOf(card)));
+    return { deckQty: mine ? mine.quantity : 0, move: mine && !repeatable(mine) ? 'cut' : 'add' };
+  }
+
+  const seen = new Map();   // ce que l'on sait des cartes montrees
+
+  function tile(card) {
+    const name = nameOf(card);
+    const lead = isLead(name);
+    const colors = outside(card);
+    const reason = lead ? 'Elle commande ce deck.'
+      : colors.length ? `Hors des couleurs du commandant : ${colors.map(fmt.color).join(', ')}.` : '';
+    const refused = Boolean(reason) && (lead || !inDeck(name));
+    seen.set(MM.cardKey(name), card);
+    return MM.cardTile(card, {
+      variant: refused ? 'discover' : 'analysis', muted: refused, reason,
+      without: lead ? ['commander'] : [],
+      note: [
+        card.inclusion_rate == null ? '' : fmt.rate(card.inclusion_rate),
+        card.printed_name && card.printed_name !== name ? esc(card.printed_name) : '',
+      ].filter(Boolean).join(' · '),
+      ...setting(card),
+    });
+  }
+  const grid = (list) => `<div class="card-grid">${list.map(tile).join('')}</div>`;
+
+  /** La carte compte desormais `quantity` exemplaires dans le deck. */
+  function setCount(name, quantity) {
+    const mine = cards.find(same(name));
+    if (mine) mine.quantity = quantity;
+    else cards.push({ ...seen.get(MM.cardKey(name)), card_name: name, quantity });
+    cards = cards.filter((card) => card.quantity > 0);
+    draw();
+    reread();
+  }
+
+  let reading = 0;
+  /** Le cout et le texte d'une carte ajoutee, que sa vignette n'avait pas. */
+  async function reread() {
+    const mine = (reading += 1);
+    try {
+      const data = await MM.api.get(endpoint());
+      if (mine !== reading) return;
+      cards = data.cards;
+      draw();
+      drawMana();
+    } catch { /* la liste a l'ecran est juste : seule la courbe attend */ }
+  }
+
+  // Les reglages « Ce deck », ceux des vignettes comme ceux de la liste.
+  document.addEventListener('mm:card-change', ({ detail }) => {
+    if (detail.scope !== 'deck' || !deck) return;
+    setCount(detail.card_name, detail.count);
+    if (detail.delta > 0) nextSearch(detail.card_name);
+  });
+
+  /** Retire tous les exemplaires d'une carte. */
+  async function drop(button) {
+    if (button.dataset.busy) return;
+    button.dataset.busy = '1';
+    const name = button.dataset.drop;
+    const copies = inDeck(name);
+    try {
+      const { owned, used, free, status } = await MM.api.post('/api/deck-card/remove',
+        { ...MM.deckContext, card_name: name, all: true });
+      els('[data-tile]', build).filter((item) => same(name)({ name: item.dataset.name }))
+        .forEach((item) => MM.updateTile(item, { item: { owned, used, free, status } }));
+      setCount(name, 0);
+      MM.toast.ok(copies > 1 ? `${name} : ${fmt.int(copies)} exemplaires retirés du deck.`
+        : `${name} retirée du deck.`);
+    } catch (error) {
+      MM.toast.error(error.message);
+      delete button.dataset.busy;
+    }
+  }
+
+  build.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-drop]');
+    if (button) drop(button);
+    if (event.target.closest('[data-act="close"]')) closeSearch();
+  });
+
+  /* ── Chercher une carte ───────────────────────────────────────────────── */
+
+  function bindSearch() {
+    const host = el('#found');
+    const field = el('#cardName');
+    const find = loader(host, {
+      grey: () => `<div class="card-grid">${MM.cardSkeletons(6)}</div>`,
+      read: () => MM.api.get('/api/v2/cards/suggest' + MM.api.qs({ q: state.q, limit: 20 })),
+      show({ cards: list }) {
+        found = list;
+        host.innerHTML = `
+          <div class="section-head">
+            <h2 class="h3">Cartes correspondant à ${esc(cited(state.q))}</h2>
+            <button class="btn btn--sm btn--ghost" type="button" data-act="close">Fermer</button>
+          </div>
+          ${list.length ? grid(list) : MM.empty({ icon: 'search', title: 'Aucune carte trouvée',
+            text: `Aucune carte ne correspond à ${cited(state.q)}.` })}`;
+        MM.announce(list.length ? fmt.plural(list.length, 'carte trouvée', 'cartes trouvées')
+          : 'Aucune carte trouvée');
+      },
+    });
+    searchOnEnter(field, host, find);
+    if (!state.q) return;
+    field.value = state.q;
+    host.hidden = false;
+    find();
+  }
+
+  function closeSearch() {
+    state.q = '';
+    remember();
+    found = [];
+    el('#found').hidden = true;
+    el('#cardName').value = '';
+    if (typing) el('#cardName').focus();
+  }
+
+  /** Une carte trouvee par son nom, on en cherche une autre : le champ se vide et
+   *  reprend le curseur, avec un bref eclat (.input--ready). Les resultats
+   *  restent, on peut encore y piocher. */
+  function nextSearch(name) {
+    if (!found.some(same(name)) || repeatable(cards.find(same(name)))) return;
+    const field = el('#cardName');
+    field.value = '';
+    if (!typing) return;
+    field.focus();
+    field.classList.add('input--ready');
+    field.addEventListener('animationend', () => field.classList.remove('input--ready'),
+      { once: true });
+  }
+
+  /* ── Propositions ─────────────────────────────────────────────────────── */
+
+  const SHOWN = 30;   // cartes proposees par vue
+
+  const ideas = {
+    grey: () => `<div class="card-grid">${MM.cardSkeletons(6)}</div>`,
+    async read() {
+      const { commander: name } = deck;
+      const [{ results }, sheet] = await Promise.all([
+        MM.api.get('/api/collection-suggest' + MM.api.qs({ top: 300, commander: name })),
+        // Un commandant sans statistiques n'a pas de fiche.
+        MM.api.get(`/api/v2/commander-build/${encodeURIComponent(name)}`
+          + MM.api.qs({ mode: 'available', deck: deck.deck_id }))
+          .catch(({ message }) => ({ elsewhere: [], missing: [], message })),
+      ]);
+      // Les supposees a part : melees aux autres, elles prenaient la place de cartes
+      // que l'on a vraiment.
+      const near = (status) => results.filter((card) => card.status === status
+        && !inDeck(nameOf(card))).slice(0, SHOWN);
+      const yours = [...near('free'), ...near('assumed')];
+      const info = await MM.resolveCards(yours.map(nameOf));
+      return { ...sheet, yours: yours.map((card) => ({ ...info[nameOf(card)], ...card })) };
+    },
+    show({ yours, elsewhere, missing, missing_count: lacking, message }) {
+      const host = el('#ideas');
+      const rest = (list) => list.filter((card) => !inDeck(nameOf(card)) && !outside(card).length)
+        .map((card) => ({ image_normal: card.image_url, ...card }));
+      const usable = new Set(yours.map((card) => MM.cardKey(nameOf(card))));
+      const mine = (status) => rest(yours.filter((card) => card.status === status));
+      const first = (list) => (list.length === SHOWN ? ` Voici les ${SHOWN} plus jouées.` : '');
+      const [free, assumed, wanted] = [mine('free'), mine('assumed'), rest(missing)];
+      const known = deck.collection_known;
+      const views = [
+        { key: 'owned', label: 'Vos cartes', short: 'À vous', list: free, hidden: !known,
+          text: 'Celles que vous pouvez ajouter sans rien retirer à vos autres decks.' + first(free),
+          none: 'Aucune carte libre de votre collection n’est jouée avec ce commandant.' },
+        { key: 'assumed', label: 'À vérifier', list: assumed, hidden: !known,
+          text: 'Vos extensions ouvertes ont pu vous les donner : regardez si vous les avez avant de '
+            + `compter dessus.${first(assumed)}` },
+        { key: 'elsewhere', label: 'Dans vos decks', short: 'En deck',
+          list: rest(elsewhere).filter((card) => !usable.has(MM.cardKey(nameOf(card)))),
+          text: 'D’autres de vos decks les jouent déjà. Les ajouter ici ne les en retire pas.' },
+        { key: 'missing', label: known ? 'À acheter' : 'Ses cartes les plus jouées',
+          short: known ? '' : 'Plus jouées', list: wanted,
+          text: [known && 'Vous n’en avez aucun exemplaire. Les ajouter au deck ne change pas votre '
+            + 'collection.', lacking > wanted.length
+            && `Voici les ${fmt.int(wanted.length)} plus jouées, sur ${fmt.int(lacking)}.`]
+            .filter(Boolean).join(' '),
+          none: 'Ses cartes les plus jouées sont déjà dans ce deck ou dans votre collection.' },
+      ].filter(({ list, hidden, none }) => !hidden && (list.length || none));
+
+      if (!views.some(({ list }) => list.length)) {
+        host.innerHTML = MM.empty({ icon: 'chart', title: 'Aucune carte à proposer',
+          text: `${message || 'Ce deck contient déjà ses cartes les plus jouées.'} Ajoutez vos `
+            + 'cartes par leur nom.' });
+        return;
+      }
+      const open = views.find(({ key }) => key === state.view)
+        || views.find(({ list }) => list.length);
+      MMCommanders.lists(host, {
+        view: open.key,
+        views: views.map(({ list, text, none, ...view }) => ({ ...view, count: list.length,
+          body: () => `
+            ${MM.availability.emptyNote(list)}
+            ${list.length && !text ? '' : `<p class="muted small">${esc(list.length ? text : none)}</p>`}
+            ${list.some((card) => card.status === 'assumed') ? MM.availability.legend(['assumed']) : ''}
+            ${grid(list)}` })),
+        onSelect(key) { state.view = key; remember(); },
+      });
+    },
+    onEnd: () => place.restore(),
+  };
+
+  /* ── Ouverture ────────────────────────────────────────────────────────── */
+
+  if (state.deck) {
+    openDeck();
+    return;
+  }
+  showWelcome();
+  showSearch();
+  commander.value = state.q;
+  if (state.q) findCommanders();
+  else if (typing) commander.focus();
 })();
 </script>
 </body>

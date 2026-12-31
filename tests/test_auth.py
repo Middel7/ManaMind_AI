@@ -1,7 +1,23 @@
 """Tests critiques : authentification et autorisation."""
 from __future__ import annotations
 
+import asyncio
+import smtplib
+
+import pytest
+from fastapi import BackgroundTasks, HTTPException, Request
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from manamind.routers._shared import limiter
+
+
+@pytest.fixture
+def sans_plafond(monkeypatch):
+    """Les plafonds par minute compteraient aussi les essais des autres tests."""
+    monkeypatch.setattr(limiter, "enabled", False)
 
 
 def test_login_requires_credentials(client: TestClient):
@@ -196,6 +212,248 @@ def test_admin_users_requires_admin(client: TestClient):
     assert r.status_code in (401, 403), (
         f"Attendu 401 ou 403, obtenu {r.status_code}: {r.text}"
     )
+
+
+# ── Refus ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("compte", [None, {"id": 1, "password_hash": "x", "is_active": True}])
+def test_connexion_refusee_sans_dire_pourquoi(client, monkeypatch, sans_plafond, compte):
+    """Adresse inconnue ou mot de passe faux : rien ne doit les distinguer."""
+    import manamind.auth as auth
+
+    monkeypatch.setattr(auth, "get_user_by_email", lambda email: compte)
+    r = client.post("/auth/login", json={"email": "a@example.org", "password": "faux"})
+    assert r.status_code == 401
+    assert r.json()["error"] == "Adresse e-mail ou mot de passe incorrect."
+
+
+@pytest.mark.parametrize("route, corps", [
+    ("/auth/register", {"email": "a@example.org"}),
+    ("/auth/password/reset", {"token": "jeton"}),
+])
+@pytest.mark.parametrize("mot_de_passe, attendu", [("é" * 7, "trop court"), ("é" * 37, "trop long")])
+def test_longueur_du_mot_de_passe(client, monkeypatch, sans_plafond, route, corps,
+                                  mot_de_passe, attendu):
+    """Au-delà de 72 octets, bcrypt lève une erreur : l'écran annonçait une panne."""
+    monkeypatch.setenv("INSCRIPTIONS_OUVERTES", "true")
+    r = client.post(route, json={**corps, "password": mot_de_passe})
+    assert r.status_code == 400
+    assert attendu in r.json()["error"]
+
+
+def test_adresse_deja_prise(client, monkeypatch, sans_plafond):
+    """La page relie ce refus au champ de l'adresse : elle le reconnaît à son code."""
+    import manamind.auth as auth
+
+    def prise(*_args):
+        raise HTTPException(status_code=409, detail=auth._ADRESSE_PRISE)
+
+    monkeypatch.setenv("INSCRIPTIONS_OUVERTES", "true")
+    monkeypatch.setattr(auth, "register_open", prise)
+    r = client.post("/auth/register", json={"email": "a@example.org", "password": "motdepasse"})
+    assert r.status_code == 409
+    assert "existe déjà" in r.json()["error"]
+    assert "mm_token" not in r.headers.get("set-cookie", "")
+
+
+# ── E-mail de réinitialisation ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("en_ligne, site", [(True, "https://example.org"), (False, "http://example.org")])
+def test_l_e_mail_part_apres_la_reponse(monkeypatch, sans_plafond, en_ligne, site):
+    """Un serveur d'envoi lent retenait la réponse, et trahissait ainsi l'adresse.
+
+    En ligne, l'application est appelée en http par le serveur frontal ; le lien,
+    lui, porte un jeton et reste en https.
+    """
+    import manamind.auth as auth
+    import manamind.mail as mail
+    from manamind.routers import auth as routes
+
+    envois = []
+    monkeypatch.setattr(routes, "_SECURE_COOKIE", en_ligne)
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.org")
+    monkeypatch.setenv("MAIL_FROM", "site@example.org")
+    monkeypatch.setattr(auth, "create_password_reset", lambda email: ("jeton", email))
+    monkeypatch.setattr(mail, "send_mail", lambda *a: envois.append(a) or True)
+
+    suite = BackgroundTasks()
+    requete = Request({"type": "http", "method": "POST", "path": "/", "headers": [],
+                       "scheme": "http", "server": ("example.org", 80), "query_string": b""})
+    reponse = routes.auth_password_forgot(requete, suite, email=" A@Example.org ")
+    assert reponse.status_code == 200
+    assert envois == []
+
+    asyncio.run(suite())
+    [(adresse, _sujet, texte)] = envois
+    assert adresse == "a@example.org"
+    assert f"{site}/mot-de-passe?token=jeton\n" in texte
+
+
+class _ServeurSmtp:
+    """Double de smtplib : retient ce qu'on lui demande, n'ouvre aucune connexion."""
+
+    def __init__(self, hote, port, **_options):
+        self.appels = [(type(self).__name__, hote, port)]
+        _ServeurSmtp.dernier = self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_erreur):
+        return False
+
+    def starttls(self, **_options):
+        self.appels.append("starttls")
+
+    def login(self, utilisateur, _mot_de_passe):
+        self.appels.append(("login", utilisateur))
+
+    def send_message(self, message):
+        self.appels.append(("envoi", message["To"], message.get_content().strip()))
+
+
+class _ServeurSmtpChiffre(_ServeurSmtp):
+    pass
+
+
+@pytest.fixture
+def smtp(monkeypatch):
+    monkeypatch.setattr(smtplib, "SMTP", _ServeurSmtp)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", _ServeurSmtpChiffre)
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.org")
+    monkeypatch.setenv("MAIL_FROM", "site@example.org")
+    monkeypatch.setenv("SMTP_PASSWORD", "secret")
+    for nom in ("SMTP_PORT", "SMTP_USER"):
+        monkeypatch.delenv(nom, raising=False)
+    _ServeurSmtp.dernier = None
+    return monkeypatch
+
+
+@pytest.mark.parametrize("port, utilisateur, attendu", [
+    ("", "", [("_ServeurSmtp", "smtp.example.org", 587), "starttls"]),
+    ("587", "ici", [("_ServeurSmtp", "smtp.example.org", 587), "starttls", ("login", "ici")]),
+    ("465", "ici", [("_ServeurSmtpChiffre", "smtp.example.org", 465), ("login", "ici")]),
+])
+def test_envoi_selon_le_port(smtp, port, utilisateur, attendu):
+    from manamind.mail import send_mail
+
+    smtp.setenv("SMTP_PORT", port)
+    smtp.setenv("SMTP_USER", utilisateur)
+    assert send_mail("a@example.org", "Objet", "Déjà là") is True
+    assert _ServeurSmtp.dernier.appels == [*attendu, ("envoi", "a@example.org", "Déjà là")]
+
+
+def test_un_envoi_en_echec_se_dit_sans_lever(smtp):
+    from manamind.mail import send_mail
+
+    def refus(*_args):
+        raise smtplib.SMTPRecipientsRefused({})
+
+    smtp.setattr(_ServeurSmtp, "send_message", refus)
+    assert send_mail("a@example.org", "Objet", "Texte") is False
+
+
+def test_sans_serveur_d_envoi_rien_ne_s_ouvre(smtp):
+    from manamind.mail import send_mail
+
+    smtp.delenv("SMTP_HOST")
+    assert send_mail("a@example.org", "Objet", "Texte") is False
+    assert _ServeurSmtp.dernier is None
+
+
+# ── Garde-fous de l'administration ────────────────────────────────────────────
+
+@pytest.fixture
+def comptes(monkeypatch):
+    """Une administratrice (1), celle qui agit, et un membre (2)."""
+    import manamind.auth as auth
+    from manamind.routers import admin_users
+
+    engine = create_engine("sqlite://", poolclass=StaticPool,
+                           connect_args={"check_same_thread": False})
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, role TEXT,"
+                          " is_active BOOLEAN)"))
+        conn.execute(text("INSERT INTO users VALUES (1, 'une@example.org', 'admin', 1),"
+                          " (2, 'Deux@example.org', 'user', 1)"))
+    monkeypatch.setattr(admin_users, "SessionLocal", sessionmaker(bind=engine))
+    monkeypatch.setattr(auth, "get_current_user", lambda mm_token=None: {
+        "id": 1, "email": "une@example.org", "display_name": "Une", "role": "admin"})
+
+    def etat():
+        with engine.connect() as conn:
+            return {r.id: (r.role, bool(r.is_active))
+                    for r in conn.execute(text("SELECT id, role, is_active FROM users"))}
+    etat.engine = engine
+    return etat
+
+
+@pytest.mark.parametrize("methode, corps, motif", [
+    ("PATCH", {"role": "user"}, "votre propre rôle"),
+    ("PATCH", {"is_active": False}, "votre propre compte"),
+    ("DELETE", {"confirm_email": "une@example.org"}, "votre propre compte"),
+])
+def test_nul_ne_se_retire_ses_droits(client, comptes, methode, corps, motif):
+    r = client.request(methode, "/api/admin/users/1", json=corps)
+    assert r.status_code == 400
+    assert motif in r.json()["error"]
+    assert comptes()[1] == ("admin", True)
+
+
+@pytest.mark.parametrize("methode, corps", [
+    ("PATCH", {"role": "user"}),
+    ("PATCH", {"is_active": False}),
+    ("DELETE", {"confirm_email": "deux@example.org"}),
+])
+def test_le_dernier_administrateur_actif_reste(client, comptes, methode, corps):
+    """Le compte qui agit a pu être désactivé entre-temps, depuis un autre poste."""
+    with comptes.engine.begin() as conn:
+        conn.execute(text("UPDATE users SET role = 'admin', is_active = (id = 2)"))
+    r = client.request(methode, "/api/admin/users/2", json=corps)
+    assert r.status_code == 400
+    assert "dernier administrateur actif" in r.json()["error"]
+    assert comptes()[2] == ("admin", True)
+
+
+def test_role_et_activation(client, comptes):
+    r = client.patch("/api/admin/users/2", json={"role": "admin"})
+    assert r.json()["user"] == {"id": 2, "email": "Deux@example.org",
+                                "role": "admin", "is_active": True}
+    # L'un sans l'autre : ce qui n'est pas envoyé ne change pas.
+    client.patch("/api/admin/users/2", json={"is_active": False})
+    assert comptes()[2] == ("admin", False)
+
+
+@pytest.mark.parametrize("corps, statut", [({}, 400), ({"role": "chef"}, 400), ({"is_active": "?"}, 422)])
+def test_demande_illisible(client, comptes, corps, statut):
+    assert client.patch("/api/admin/users/2", json=corps).status_code == statut
+    assert comptes()[2] == ("user", True)
+
+
+def test_supprimer_demande_l_adresse_du_compte(client, comptes):
+    def supprimer(**corps):
+        return client.request("DELETE", "/api/admin/users/2", json=corps)
+
+    for refus in (supprimer(), supprimer(confirm_email="autre@example.org")):
+        assert refus.status_code == 400
+        assert "ne correspond pas" in refus.json()["error"]
+    assert 2 in comptes()
+
+    assert supprimer(confirm_email=" deux@EXAMPLE.org ").json() == {
+        "ok": True, "email": "Deux@example.org"}
+    assert 2 not in comptes()
+    assert supprimer(confirm_email="deux@example.org").status_code == 404
+
+
+@pytest.mark.parametrize("message, statut", [
+    ("  \n ", 400), (None, 400), ("a" * 4001, 400), (["a"], 422)])
+def test_un_avis_vide_ou_demesure_est_refuse(client, monkeypatch, message, statut):
+    from manamind.routers import feedback
+
+    monkeypatch.setattr(feedback, "get_current_user", lambda mm_token=None: {"id": 2})
+    r = client.post("/api/feedback", json={"message": message})
+    assert r.status_code == statut
+    assert r.json()["error"]
 
 
 def test_login_empty_email(client: TestClient):
