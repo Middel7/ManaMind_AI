@@ -14,8 +14,8 @@ def _deck(identifiant, commandant, *cartes):
 def test_la_carte_va_au_deck_qui_la_joue_le_plus():
     decks = [_deck("a", "Alpha", "epee"), _deck("b", "Beta", "autre"), _deck("c", "Gamma", "autre")]
     taux = {"Alpha": _taux(epee=5), "Beta": _taux(epee=30), "Gamma": _taux(epee=60)}
-    trouves, examinees = meilleurs_deplacements(decks, taux, {"epee"})
-    assert examinees == 1
+    trouves, comparees, refuses = meilleurs_deplacements(decks, taux, {"epee"})
+    assert (comparees, refuses) == (1, 0)
     assert [(m["from_deck_id"], m["to_deck_id"], m["gain"]) for m in trouves] == [("a", "c", 55)]
 
 
@@ -27,23 +27,26 @@ def test_un_deck_qui_a_deja_la_carte_n_est_pas_une_destination():
 
 def test_une_carte_sans_statistique_dans_son_deck_reste_a_sa_place():
     decks = [_deck("a", "Alpha", "epee"), _deck("b", "Beta", "autre")]
-    assert meilleurs_deplacements(decks, {"Alpha": {}, "Beta": _taux(epee=60)}, {"epee"})[0] == []
+    # Rien ne la situe : elle ne compte pas parmi les cartes comparées.
+    assert meilleurs_deplacements(decks, {"Alpha": {}, "Beta": _taux(epee=60)}, {"epee"}) == (
+        [], 0, 0)
 
 
 def test_les_commandants_ne_se_deplacent_pas():
     decks = [_deck("a", "Alpha & Omega", "omega"), _deck("b", "Beta", "autre")]
     taux = {"Alpha & Omega": _taux(omega=5), "Beta": _taux(omega=60)}
-    assert meilleurs_deplacements(decks, taux, {"omega"}) == ([], 0)
+    assert meilleurs_deplacements(decks, taux, {"omega"}) == ([], 0, 0)
 
 
 def test_un_deplacement_ecarte_ne_revient_pas_sous_une_autre_destination():
     decks = [_deck("a", "Alpha", "epee"), _deck("b", "Beta", "autre"), _deck("c", "Gamma", "autre")]
     taux = {"Alpha": _taux(epee=5), "Beta": _taux(epee=30), "Gamma": _taux(epee=60)}
     refus = {("epee", "alpha", "gamma")}
-    assert meilleurs_deplacements(decks, taux, {"epee"}, refus)[0] == []
+    # Le refus se compte : la page ne dit pas que rien n'est mieux employé ailleurs.
+    assert meilleurs_deplacements(decks, taux, {"epee"}, refus) == ([], 1, 1)
     # Refusé vers un deck qui n'est plus le meilleur, il laisse la carte proposée.
     refus = {("epee", "alpha", "beta")}
-    trouves, _ = meilleurs_deplacements(decks, taux, {"epee"}, refus)
+    trouves, *_ = meilleurs_deplacements(decks, taux, {"epee"}, refus)
     assert [m["to_deck_id"] for m in trouves] == ["c"]
 
 

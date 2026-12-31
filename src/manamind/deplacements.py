@@ -47,27 +47,29 @@ class Deck:
 
 def meilleurs_deplacements(decks: Iterable[Deck], taux: dict[str, dict[str, dict]],
                            deplacables: set[str],
-                           ecartes: set[tuple[str, str, str]] = frozenset()) -> tuple[list[dict], int]:
+                           ecartes: set[tuple[str, str, str]] = frozenset()
+                         ) -> tuple[list[dict], int, int]:
     """Le meilleur déplacement de chaque carte, du plus grand gain au plus petit.
 
     :param taux: {commandant: {clé: ligne de statistiques}}
     :param deplacables: clés des cartes qui méritent un déplacement
     :param ecartes: (carte, origine, destination) déjà refusés, en clés
-    :returns: les déplacements, et le nombre de cartes examinées
+    :returns: les déplacements, le nombre de cartes comparées, et celui des
+        déplacements que seul un refus retient
     """
     decks = [deck for deck in decks if deck.comparable]
     meilleurs: dict[str, dict] = {}
-    examinees = 0
+    comparees = 0
 
     for origine in decks:
         commandants = {cle(nom) for nom in split_commanders(origine.commander)}
         for carte, nom in origine.cartes.items():
             if carte in commandants or carte not in deplacables:
                 continue
-            examinees += 1
             ici = taux.get(origine.commander, {}).get(carte)
             if ici is None:
                 continue
+            comparees += 1
 
             choix = None
             for arrivee in decks:
@@ -104,7 +106,7 @@ def meilleurs_deplacements(decks: Iterable[Deck], taux: dict[str, dict[str, dict
               if (carte, cle(m["from_commander"]), cle(m["to_commander"])) not in ecartes]
     ranges = sorted(gardes, key=lambda m: (-m["gain"], m["card_name"]))
     return [{"rank": rang, **m, "gain": round(m["gain"], 2)}
-            for rang, m in enumerate(ranges, 1)], examinees
+            for rang, m in enumerate(ranges, 1)], comparees, len(meilleurs) - len(gardes)
 
 
 # ── Lectures ──────────────────────────────────────────────────────────────────
@@ -180,7 +182,7 @@ def deplacements(user_id: int, top: int = 60) -> dict:
     from manamind.db.engine import SessionLocal
     with SessionLocal() as session:
         decks = _decks(session, user_id)
-        trouves, examinees = meilleurs_deplacements(
+        trouves, comparees, retenus = meilleurs_deplacements(
             decks,
             _taux(session, (deck.commander for deck in decks)),
             _deplacables(session, (carte for deck in decks for carte in deck.cartes)),
@@ -190,6 +192,8 @@ def deplacements(user_id: int, top: int = 60) -> dict:
         "total": len(trouves),
         "stats": {
             "decks_analyzed": sum(deck.comparable for deck in decks),
-            "cards_scanned": examinees,
+            "cards_scanned": comparees,
+            # Sans ce compte, tout écarter se lisait « rien n'est mieux employé ailleurs ».
+            "dismissed": retenus,
         },
     }

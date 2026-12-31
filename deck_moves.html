@@ -100,12 +100,19 @@
         action: { href: '/collection/import?type=deck', label: 'Importer un deck' } });
       return;
     }
+    if (!moves.length && stats.dismissed) {
+      results.innerHTML = MM.empty({
+        icon: 'check', title: 'Aucun autre déplacement à proposer',
+        text: `Vous avez écarté ${fmt.plural(stats.dismissed, 'proposition')}. L’onglet « Écartées » `
+          + 'permet de revenir sur un refus.' });
+      return;
+    }
     if (!moves.length) {
       results.innerHTML = MM.empty({
         icon: 'check', title: 'Aucun déplacement à proposer',
-        text: `Parmi les ${fmt.int(stats.cards_scanned)} rares et mythiques de vos `
-          + `${fmt.int(stats.decks_analyzed)} decks, aucune n’est plus jouée avec un autre de vos `
-          + 'commandants.' });
+        text: `${fmt.plural(stats.cards_scanned, 'rare ou mythique comparée', 'rares et mythiques comparées')} `
+          + `dans vos ${fmt.int(stats.decks_analyzed)} decks : aucune n’est plus jouée avec un autre `
+          + 'de vos commandants.' });
       return;
     }
     results.innerHTML = `
@@ -133,16 +140,42 @@
   const moveOf = (button) => moves[Number(button.closest('[data-tile]').dataset.index)];
 
   /** Fait passer la carte d'un deck a l'autre. L'ajout d'abord : s'il echoue, la
-   *  carte n'a pas quitte son deck. */
+   *  carte n'a pas quitte son deck. Si c'est le retrait, l'ajout se defait, sans
+   *  quoi elle serait dans les deux. */
   async function carry(card, from, to) {
-    await MM.api.post('/api/deck-card/add',
-      { deck_id: to.id, commander: to.commander, card_name: card });
-    await MM.api.post('/api/deck-card/remove',
-      { deck_id: from.id, commander: from.commander, card_name: card });
+    const inside = (deck) => ({ deck_id: deck.id, commander: deck.commander, card_name: card });
+    try {
+      await MM.api.post('/api/deck-card/add', inside(to));
+    } catch (error) {
+      throw error.status === 404 ? new Error(`« ${to.name} » n’est plus dans vos decks.`) : error;
+    }
+    try {
+      await MM.api.post('/api/deck-card/remove', inside(from));
+    } catch {
+      const undone = await MM.api.post('/api/deck-card/remove', inside(to))
+        .then(() => true, () => false);
+      throw new Error(undone
+        ? `${card} n’a pas pu être retirée de « ${from.name} » : elle n’a pas été déplacée.`
+        : `${card} est maintenant dans « ${to.name} », sans avoir pu être retirée de `
+          + `« ${from.name} ».`);
+    }
   }
 
-  async function move(button, { back = false } = {}) {
+  /** Un geste a la fois par proposition : un double clic deplacait deux fois. */
+  async function once(button, gesture) {
     const one = moveOf(button);
+    if (one.busy) return;
+    one.busy = true;
+    try {
+      await gesture(button, one);
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      one.busy = false;
+    }
+  }
+
+  async function move(button, one, back = false) {
     const origin = { id: one.from_deck_id, commander: one.from_commander, name: one.from_deck };
     const target = { id: one.to_deck_id, commander: one.to_commander, name: one.to_deck };
     const [from, to] = back ? [target, origin] : [origin, target];
@@ -154,34 +187,28 @@
       });
       if (!ok) return;
     }
-    try {
-      await carry(one.card_name, from, to);
-      // La vignette reste a sa place, avec de quoi revenir en arriere.
-      MM.updateTile(button, { options: { muted: !back, primary: back ? PROPOSAL
-        : { label: 'Annuler le déplacement', act: 'unmove', icon: 'refresh' } } });
-      MM.toast.ok(`${one.card_name} est maintenant dans « ${to.name} ».`);
-    } catch (error) {
-      MM.toast.error(error.message);
-    }
+    await carry(one.card_name, from, to);
+    // La vignette reste a sa place, avec de quoi revenir en arriere.
+    MM.updateTile(button, { options: { muted: !back, primary: back ? PROPOSAL
+      : { label: 'Annuler le déplacement', act: 'unmove', icon: 'refresh' } } });
+    MM.toast.ok(`${one.card_name} est maintenant dans « ${to.name} ».`);
   }
 
-  async function hide(button) {
-    const one = moveOf(button);
+  async function hide(button, one) {
     const tile = button.closest('[data-tile]');
-    try {
-      await MM.api.post('/api/v2/hidden-moves', {
-        card_name: one.card_name,
-        from_commander: one.from_commander,
-        to_commander: one.to_commander,
-      });
-      const next = tile.nextElementSibling || tile.previousElementSibling;
-      tile.remove();
-      if (next) el('.mtg-card__name', next).focus();
-      MM.toast.ok(`${one.card_name} ne sera plus proposée pour ce déplacement.`);
-      loadHidden();
-    } catch (error) {
-      MM.toast.error(error.message);
-    }
+    await MM.api.post('/api/v2/hidden-moves', {
+      card_name: one.card_name,
+      from_commander: one.from_commander,
+      to_commander: one.to_commander,
+    });
+    MM.toast.ok(`${one.card_name} ne sera plus proposée pour ce déplacement.`);
+    loadHidden().catch(() => { /* le compte de l'onglet attendra la prochaine lecture */ });
+    const next = tile.nextElementSibling || tile.previousElementSibling;
+    tile.remove();
+    if (next) el('.mtg-card__name', next).focus();
+    // La derniere partie, les suivantes prennent sa place, ou la page dit pourquoi
+    // il n'y en a plus.
+    else show();
   }
 
   /* ── Propositions ecartees ────────────────────────────────────────────── */
@@ -261,9 +288,9 @@
     const { act } = button.dataset;
     if (button.dataset.restore) restore(button);
     else if (act === 'retry') show();
-    else if (act === 'move') move(button);
-    else if (act === 'unmove') move(button, { back: true });
-    else if (act === 'hide') hide(button);
+    else if (act === 'move') once(button, move);
+    else if (act === 'unmove') once(button, (...of) => move(...of, true));
+    else if (act === 'hide') once(button, hide);
   });
 
   if (state.vue !== 'ecartees') loadHidden().catch(() => { /* le compte reste a zero */ });
