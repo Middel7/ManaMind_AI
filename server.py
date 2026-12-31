@@ -82,6 +82,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 # Le limiter est défini dans _shared.py pour être partagé avec les routers
 # (importé APRÈS sys.path.insert pour que le module manamind soit trouvable)
+from manamind import card_commander_matcher, recommandations
 from manamind.routers import erreurs
 from manamind.routers._shared import limiter
 
@@ -152,7 +153,10 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Impossible de lancer alembic : {e}")
 
-    # ── 2. Pré-chargement du moteur IA en arrière-plan ──────────────────────
+    # ── 2. Référentiels des recommandations puis des commandants, à part ────
+    recommandations.precharger(card_commander_matcher.referentiel)
+
+    # ── 3. Pré-chargement du moteur IA en arrière-plan ──────────────────────
     import anyio
     async def _preload_engine():
         try:
@@ -252,6 +256,7 @@ from manamind.routers.feedback import router as feedback_router
 from manamind.routers.import_deck import router as import_router
 from manamind.routers.pages import router as pages_router
 from manamind.routers.precons import router as precons_router
+from manamind.routers.recommendations import router as recommendations_router
 from manamind.routers.scrape import router as scrape_router
 from manamind.routers.theme_collections import router as theme_collections_router
 
@@ -269,6 +274,7 @@ app.include_router(feedback_router)
 app.include_router(import_router)
 app.include_router(pages_router)
 app.include_router(precons_router)
+app.include_router(recommendations_router)
 app.include_router(scrape_router)
 app.include_router(theme_collections_router)
 

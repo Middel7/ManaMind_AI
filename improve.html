@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>ManaMind — Améliorer un deck</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#08080C">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ManaMind">
+<link rel="icon" href="/static/img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<style>
+  /* Bandeau fin : le deck, ce a quoi il est compare, et de quoi en changer. Les
+     propositions doivent commencer sans avoir a defiler. */
+  .improve-head .hero__body { padding-block: var(--sp-4); }
+  .improve-head .hero__title { font-size: var(--text-xl); }
+  .improve-head__row {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--sp-3) var(--sp-6);
+  }
+  .improve-head__row > .grow { min-width: min(100%, 260px); }
+  .improve-head__pick { flex: 0 1 320px; min-width: min(100%, 240px); }
+
+  /* Le titre mene au deck : il garde l'allure d'un titre et ne se revele lien
+     qu'au survol, pour ne pas souligner tout le bandeau. */
+  .improve-head .improve-head__link {
+    color: inherit;
+    text-decoration: none;
+    transition: color var(--dur-fast) var(--ease);
+  }
+  .improve-head__link:hover { color: var(--accent); }
+
+  .improve-filters {
+    display: flex; flex-wrap: wrap;
+    gap: var(--sp-4) var(--sp-6);
+    padding: var(--sp-4) var(--sp-5);
+    border-radius: var(--r-lg);
+    border: 1px solid var(--line);
+    background: var(--bg-raised);
+  }
+
+  .improve-list__head {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--sp-2) var(--sp-4);
+  }
+  .improve-list__head > .grow { min-width: min(100%, 280px); }
+  .improve-more { display: flex; justify-content: center; }
+
+  /* « Pourquoi cette carte ? » : l'illustration, puis les raisons a cote. */
+  .improve-why { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--sp-6); }
+  .improve-why__reasons { display: flex; flex-direction: column; gap: var(--sp-3); list-style: none; }
+  .improve-why__reasons li { display: flex; gap: var(--sp-3); font-size: var(--text-sm); }
+  .improve-why__reasons svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--accent); }
+  .improve-why__facts { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--text-sm); }
+  .improve-why__facts > div { display: flex; justify-content: space-between; gap: var(--sp-4); }
+  .improve-why__facts dt { color: var(--text-2); }
+  .improve-why__facts dd { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Le moteur, reserve aux administrateurs. */
+  .engine-gauge { display: flex; align-items: center; gap: var(--sp-4); }
+  .engine-gauge__ring {
+    --value: 0;
+    width: 78px; height: 78px; flex-shrink: 0;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    background: conic-gradient(var(--accent) calc(var(--value) * 1%), var(--surface-3) 0);
+    position: relative;
+  }
+  .engine-gauge__ring::after {
+    content: ""; position: absolute; inset: 7px;
+    border-radius: 50%; background: var(--bg-raised);
+  }
+  .engine-gauge__value {
+    position: relative; z-index: 1;
+    font-family: var(--font-display); font-size: var(--text-xl);
+    font-variant-numeric: tabular-nums;
+  }
+  .engine-swap {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    gap: var(--sp-3); align-items: center;
+    padding: var(--sp-3) var(--sp-4);
+    border-bottom: 1px solid var(--line);
+  }
+  .engine-swap:last-child { border-bottom: none; }
+  .engine-swap__side { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+  .engine-swap__thumb { width: 34px; aspect-ratio: var(--card-ratio); object-fit: cover;
+    border-radius: 3px; background: var(--surface-2); flex-shrink: 0; }
+
+  @media (max-width: 680px) {
+    /* Quatre colonnes ne tiennent pas au telephone : les deux cartes
+       s'empilent, et la fleche, dressee, dit laquelle remplace l'autre. */
+    .engine-swap { grid-template-columns: 16px minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); }
+    .engine-swap > :nth-child(1) { grid-column: 2; grid-row: 1; }
+    .engine-swap > :nth-child(2) { grid-column: 1; grid-row: 1 / 3; transform: rotate(90deg); }
+    .engine-swap > :nth-child(3) { grid-column: 2; grid-row: 2; }
+    .engine-swap > :nth-child(4) { grid-column: 3; grid-row: 1 / 3; }
+
+    /* Au telephone, la carte vient d'etre touchee dans la liste : son
+       illustration repoussait les raisons d'un demi-ecran. */
+    .improve-why { grid-template-columns: minmax(0, 1fr); }
+    .improve-why > .mtg-card { display: none; }
+    .improve-head .hero__actions { display: grid; grid-template-columns: 1fr 1fr; }
+    .improve-head .hero__actions .btn { white-space: normal; }
+    .improve-filters > .filter-group { flex: 1 1 100%; }
+  }
+</style>
+</head>
+<body>
+
+<div id="page">
+  <section class="hero improve-head" id="head">
+    <div class="hero__art" id="headArt" hidden></div>
+    <div class="hero__body">
+      <div class="improve-head__row">
+        <div class="grow stack-2" id="headDeck">
+          <div class="skeleton skeleton--text" style="width:260px;height:26px"></div>
+        </div>
+        <div class="improve-head__pick" id="deckPicker"></div>
+      </div>
+      <div class="hero__actions" id="headActions"></div>
+    </div>
+  </section>
+
+  <div id="notice" hidden></div>
+
+  <div id="diagnosis" hidden></div>
+  <div id="engine" hidden></div>
+
+  <div class="stack" id="lists" hidden>
+    <div class="improve-list__head">
+      <div class="grow stack-2">
+        <h2 class="h3" id="listTitle"></h2>
+        <p class="small muted" id="listIntro"></p>
+      </div>
+      <div class="cluster-2">
+        <label class="cluster-2" id="sortField">
+          <span class="filter-label">Trier par</span>
+          <select class="select" id="sort" style="width:auto">
+            <option value="">Pertinence</option>
+            <option value="rate">Popularité</option>
+          </select>
+        </label>
+        <button class="btn" type="button" id="openFilters">Filtres</button>
+      </div>
+    </div>
+
+    <div id="recap" hidden></div>
+
+    <div class="improve-filters" id="filters">
+      <div class="filter-group" role="group" aria-label="Disponibilité" data-filter="own">
+        <span class="label">Disponibilité</span>
+        <div class="chips" id="ownChips"></div>
+      </div>
+      <div class="filter-group" role="group" aria-label="Masquer" data-filter="hide">
+        <span class="label">Masquer</span>
+        <div class="chips" id="hideChips"></div>
+      </div>
+      <div class="filter-group" role="group" aria-label="Popularité" data-filter="min">
+        <span class="label">Popularité</span>
+        <div class="chips" id="minChips"></div>
+      </div>
+      <div class="filter-group" role="group" aria-label="Prix" data-filter="max">
+        <span class="label">Prix</span>
+        <div class="chips" id="maxChips"></div>
+      </div>
+      <div class="filter-group" data-filter="role">
+        <label class="label" for="role">Rôle</label>
+        <select class="select" id="role"></select>
+      </div>
+    </div>
+
+    <div id="list"></div>
+  </div>
+</div>
+
+<script src="/static/js/mm.js"></script>
+<script src="/static/js/diagnostic.js"></script>
+<script>
+(async () => {
+  const { el, els, esc, fmt } = MM;
+
+  /* ── Adresse ──────────────────────────────────────────────────────────── */
+
+  const VIEWS = ['analyse', 'ajouter', 'retirer', 'nouveautes'];
+  const DEFAULTS = { own: '', min: '', max: '', role: '', hide: [], sort: '' };
+  const state = MM.urlState.read(DEFAULTS);
+
+  /** La vue demandee par l'ancre. « #poussee » : l'ancien nom du diagnostic. */
+  const viewOfHash = () => {
+    const key = location.hash.slice(1);
+    return key === 'poussee' ? 'analyse' : (VIEWS.includes(key) ? key : null);
+  };
+  let view = viewOfHash() || (state.own ? 'ajouter' : 'analyse');
+
+  // Parametres des anciennes adresses : ils designaient un resultat calcule
+  // une fois, que la page relit desormais elle-meme.
+  const address = new URL(location.href);
+  ['csv', 'algo', 'run', 'collection'].forEach((key) => address.searchParams.delete(key));
+  if (address.href !== location.href) history.replaceState(null, '', address);
+
+  const user = await MM.boot({ title: 'Améliorer un deck', nav: 'improve', sub: view });
+  if (!user) return;
+
+  /* ── Etat ─────────────────────────────────────────────────────────────── */
+
+  const PAGE_SIZE = 30;
+  // Au-dela de cette part des decks de ses couleurs, une carte est un
+  // incontournable : la proposer n'apprend rien, elle est jouee partout.
+  const STAPLE_RATE = 40;
+
+  let deck = null;
+  let analysis = null;       // reponse du serveur pour ce deck
+  let news = null;           // nouveautes, lues a l'ouverture de leur vue
+  let stale = false;         // le deck a change depuis l'analyse
+  let ticket = 0;            // la reponse d'un deck quitte entre-temps s'ignore
+  let drawing = 0;           // meme garde, pour les listes
+  let shown = PAGE_SIZE;
+  let drawn = null;          // l'analyse que montre le diagnostic
+
+  const list = el('#list');
+  const place = MM.place(() => ({ count: shown }));
+
+  // Cartes deja dans les achats. null tant qu'on l'ignore : l'action n'est
+  // alors pas proposee, plutot que de l'etre a l'envers.
+  let pinned = null;
+  MM.api.get('/api/v2/buylist/pinned')
+    .then((data) => { pinned = new Set(data.cards.map(MM.cardKey)); refreshPinned(); })
+    .catch(() => {});
+  const isPinned = (name) => (pinned ? pinned.has(MM.cardKey(name)) : null);
+  function refreshPinned() {
+    els('[data-tile][data-pinnable]').forEach((tile) =>
+      MM.updateTile(tile, { options: { buylist: isPinned(tile.dataset.name) } }));
+  }
+
+  /* ── Bandeau ──────────────────────────────────────────────────────────── */
+
+  function renderHead() {
+    const art = el('#headArt');
+    art.hidden = !deck.scryfall_id;
+    if (deck.scryfall_id) {
+      art.style.backgroundImage = `url('${MM.scryfallArt(deck.scryfall_id)}')`;
+    }
+    const eyebrow = MM.deckEyebrow(MM.leadFirst(deck), deck.name);
+    const href = `/decks/${encodeURIComponent(deck.deck_id)}`;
+    el('#headDeck').innerHTML = `
+      ${eyebrow && !MM.commanderMissing(deck) ? `<p class="eyebrow">${esc(eyebrow)}</p>` : ''}
+      <p class="hero__title"><a class="improve-head__link" href="${href}"
+        title="Ouvrir le deck">${esc(deck.name)}</a></p>
+      <p class="muted small">${analysis ? esc(analysis.reference.text) : 'Lecture du deck…'}</p>`;
+    el('#headActions').innerHTML = `
+      <a class="btn btn--sm" href="${href}">Ouvrir le deck</a>
+      <button class="btn btn--sm" type="button" id="editDeck">Ajouter ou retirer une carte</button>`;
+  }
+
+  // Une seule quantite de depart par carte, tenue a jour des reglages faits ici.
+  const quantities = new Map();
+  el('#headActions').addEventListener('click', (event) => {
+    if (!event.target.closest('#editDeck')) return;
+    const reading = MM.api.get(`/api/v2/decks/${encodeURIComponent(deck.deck_id)}`)
+      .then(({ cards }) => {
+        quantities.clear();
+        cards.forEach((card) => quantities.set(MM.cardKey(card.card_name), card.quantity));
+      }).catch(() => { /* les quantites partent de zero, la reponse les corrige */ });
+    MM.addCardDialog({
+      title: 'Ajouter ou retirer une carte',
+      deckQty: (name) => quantities.get(MM.cardKey(name)) || 0,
+      ready: () => reading,
+      basics: true,
+      onClose: () => { if (stale) refresh(); },
+    });
+  });
+
+  /* ── Filtres ──────────────────────────────────────────────────────────── */
+
+  const OWN = {
+    mine: { label: 'Mes cartes', of: ['free', 'taken', 'assumed'],
+      hint: 'Toutes celles de votre collection, et celles de vos extensions ouvertes' },
+    free: { label: 'Disponibles', of: ['free'],
+      hint: 'Vous les possédez et aucun deck ne les utilise' },
+    taken: { label: 'Déjà utilisées', of: ['taken'],
+      hint: 'Vous les possédez, mais vos decks utilisent tous vos exemplaires' },
+    assumed: { label: 'À vérifier', of: ['assumed'],
+      hint: 'Supposées disponibles : communes et peu communes de vos extensions ouvertes' },
+    missing: { label: 'Non possédées', of: ['missing'],
+      hint: 'Aucun exemplaire dans votre collection' },
+  };
+  const HIDE = {
+    staples: { label: 'Incontournables', active: 'Sans incontournables',
+      hint: `Cartes jouées dans plus de ${STAPLE_RATE} % des decks de leurs couleurs` },
+    lands: { label: 'Terrains', active: 'Sans terrains', hint: '' },
+  };
+  const RATES = ['5', '10', '20', '40'];
+  const CAPS = ['1', '5', '10', '20'];
+
+  const TESTS = {
+    own: (card) => !OWN[state.own] || OWN[state.own].of.includes(card.status),
+    min: (card) => !state.min || card.inclusion_rate >= Number(state.min),
+    // Une carte sans prix connu ne peut pas etre garantie sous le plafond.
+    max: (card) => !state.max || (card.unit_price != null && card.unit_price <= Number(state.max)),
+    role: (card) => !state.role || card.roles.includes(state.role),
+    hide: (card) => !(state.hide.includes('staples') && card.overall_rate > STAPLE_RATE)
+      && !(state.hide.includes('lands') && card.land),
+  };
+
+  /* Ce que chaque vue montre, et les filtres qui y ont un sens. */
+  const LISTS = {
+    ajouter: {
+      title: 'Cartes à ajouter',
+      intro: 'Ce que jouent les decks du même commandant et qui manque au vôtre.',
+      filters: ['own', 'min', 'max', 'role', 'hide'],
+      source: () => analysis.additions,
+    },
+    retirer: {
+      title: 'Cartes à retirer',
+      intro: 'Des pistes, pas un verdict : une carte peu jouée ailleurs est souvent ce qui rend '
+        + 'un deck personnel.',
+      filters: ['max', 'role', 'hide'],
+      source: () => analysis.cuts,
+    },
+    nouveautes: {
+      title: 'Nouveautés',
+      intro: 'Les cartes sorties récemment que jouent déjà les decks de ce commandant.',
+      filters: ['max'],
+      source: () => news.cards,
+    },
+  };
+  const passes = (card, except) => LISTS[view].filters.every((key) =>
+    key === except || TESTS[key](card));
+
+  const chip = (group, value, label, hint = '', count = null) => `
+    <button class="chip" type="button" data-set="${group}" data-value="${value}"
+            aria-pressed="${group === 'hide' ? state.hide.includes(value) : state[group] === value}"
+            ${hint ? `title="${esc(hint)}"` : ''} ${count === 0 && state[group] !== value ? 'disabled' : ''}
+      >${esc(label)}${count == null ? '' : ` <span class="chip__count">${fmt.int(count)}</span>`}</button>`;
+
+  /** Redessine les filtres de la vue : pastilles, comptes et choix du role. */
+  function renderFilters() {
+    const { filters: used } = LISTS[view];
+    els('#filters [data-filter]').forEach((group) => {
+      const key = group.dataset.filter;
+      group.hidden = !used.includes(key) || (key === 'own' && !analysis.collection_known);
+    });
+    MM.keepFocus(() => {
+      const without = view === 'ajouter' ? LISTS[view].source().filter((card) => passes(card, 'own')) : [];
+      el('#ownChips').innerHTML = chip('own', '', 'Toutes') + Object.entries(OWN).map(([key, kind]) =>
+        chip('own', key, kind.label, kind.hint,
+          without.filter((card) => kind.of.includes(card.status)).length)).join('');
+      el('#minChips').innerHTML = chip('min', '', 'Toutes')
+        + RATES.map((rate) => chip('min', rate, `${rate} % et plus`)).join('');
+      el('#maxChips').innerHTML = chip('max', '', 'Tous')
+        + CAPS.map((cap) => chip('max', cap, `${cap} € max`)).join('');
+      el('#hideChips').innerHTML = Object.entries(HIDE)
+        .filter(([key]) => key !== 'staples' || view === 'ajouter')
+        .map(([key, kind]) => chip('hide', key, kind.label, kind.hint)).join('');
+    });
+
+    const select = el('#role');
+    const counts = new Map();
+    LISTS[view].source().filter((card) => used.includes('role') && passes(card, 'role'))
+      .forEach((card) => card.roles.forEach((key) => counts.set(key, (counts.get(key) || 0) + 1)));
+    select.innerHTML = '<option value="">Tous les rôles</option>'
+      + Object.entries(analysis.roles)
+        .filter(([key]) => counts.get(key) || key === state.role)
+        .sort((a, b) => a[1].localeCompare(b[1], 'fr'))
+        .map(([key, label]) => `<option value="${esc(key)}">${esc(label)} (${
+          fmt.int(counts.get(key) || 0)})</option>`).join('');
+    select.value = state.role;
+    el('#sort').value = state.sort;
+    el('#sortField').hidden = view !== 'ajouter';
+  }
+
+  /** Filtres poses dans cette vue, et comment lever chacun. */
+  function activeFilters() {
+    if (!analysis || !LISTS[view]) return [];
+    const change = (key, value) => () => { state[key] = value; applyFilters(); };
+    const found = {
+      own: OWN[state.own] && analysis.collection_known ? [OWN[state.own].label] : [],
+      min: state.min ? [`${state.min} % des decks et plus`] : [],
+      max: state.max ? [`${state.max} € max`] : [],
+      role: state.role ? [analysis.roles[state.role] || state.role] : [],
+    };
+    return LISTS[view].filters.flatMap((key) => (key === 'hide'
+      ? state.hide.filter((one) => HIDE[one] && (one !== 'staples' || view === 'ajouter'))
+        .map((one) => ({ label: HIDE[one].active,
+          clear: change('hide', state.hide.filter((other) => other !== one)) }))
+      : found[key].map((label) => ({ label, clear: change(key, '') }))));
+  }
+
+  let results = null;   // nombre de cartes de la vue, null tant qu'on l'ignore
+  const filters = MM.filters({
+    panel: el('#filters'), trigger: el('#openFilters'), recap: el('#recap'), list,
+    title: 'Filtrer les cartes',
+    active: activeFilters,
+    reset() {
+      LISTS[view].filters.forEach((key) => { state[key] = key === 'hide' ? [] : ''; });
+      applyFilters();
+    },
+    count: () => results,
+  });
+
+  function applyFilters() {
+    MM.urlState.write(state, DEFAULTS);
+    renderList({ announce: true });
+  }
+
+  el('#filters').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-set]');
+    if (!button) return;
+    const { set, value } = button.dataset;
+    if (set === 'hide') {
+      state.hide = state.hide.includes(value)
+        ? state.hide.filter((other) => other !== value) : [...state.hide, value];
+    } else state[set] = value;
+    applyFilters();
+  });
+  el('#role').addEventListener('change', (event) => {
+    state.role = event.target.value;
+    applyFilters();
+  });
+  el('#sort').addEventListener('change', (event) => {
+    state.sort = event.target.value;
+    applyFilters();
+  });
+
+  /* ── Listes ───────────────────────────────────────────────────────────── */
+
+  /** Illustrations, prix et disponibilite des cartes montrees. L'analyse ne
+   *  porte que des noms : les demander toutes d'un coup retarderait la page
+   *  pour des cartes que personne ne regarde. */
+  async function complete(cards) {
+    const waiting = cards.filter((card) => !card.complete);
+    if (!waiting.length) return;
+    try {
+      const info = await MM.resolveCards(waiting.map((card) => card.card_name),
+        { deckId: deck.deck_id });
+      waiting.forEach((card) => {
+        const name = card.card_name;   // tel que le deck l'ecrit
+        Object.assign(card, info[name], { card_name: name, complete: Boolean(info[name]) });
+      });
+    } catch { /* les vignettes s'affichent sans image plutot que pas du tout */ }
+  }
+
+  const tile = (card, index) => {
+    const cut = view === 'retirer';
+    const fresh = view === 'nouveautes';
+    return MM.cardTile(card, {
+      variant: 'analysis',
+      move: cut ? 'cut' : 'add',
+      deckQty: card.deck_quantity ?? (cut ? card.quantity : 0),
+      note: cut && !card.in_stats ? 'sans statistique' : fmt.rate(card.inclusion_rate),
+      reason: card.reason,
+      why: !fresh,
+      flag: !fresh && card.recent ? 'Nouveauté' : '',
+      flagTitle: 'Sortie il y a moins de six mois',
+      buylist: cut ? null : isPinned(card.card_name),
+      data: { index, ...(cut ? {} : { pinnable: 1 }) },
+    });
+  };
+
+  const grid = (cards) => `
+    <div class="card-grid">${cards.map((card) => tile(card, card.index)).join('')}</div>`;
+
+  /* Les retraits se lisent par degre de certitude : melangees, les cartes
+     solides passaient pour des candidates. */
+  const VERDICTS = [
+    { key: 'candidate', title: 'À examiner en premier',
+      text: 'Plusieurs indices convergent. La décision reste la vôtre.' },
+    { key: 'uncertain', title: 'À regarder de près',
+      text: 'Un indice seulement, ou une situation que les chiffres ne tranchent pas.' },
+    { key: 'keep', title: 'Solides dans ce deck',
+      text: 'Jouées ailleurs, ou liées à d’autres cartes de votre liste.', folded: true },
+  ];
+
+  function cutsHtml(cards) {
+    return VERDICTS.map(({ key, title, text, folded }) => {
+      const group = cards.filter((card) => card.verdict === key);
+      if (!group.length) return '';
+      const count = fmt.plural(group.length, 'carte');
+      return folded ? `
+        <details class="fold" data-verdict="${key}">
+          <summary><span>${title}</span><span class="fold__meta">${count}</span></summary>
+          <div class="fold__body"><p class="small muted">${text}</p>
+            <div data-later></div></div>
+        </details>` : `
+        <section class="stack-2">
+          <h3 class="h4">${title} <span class="badge">${fmt.int(group.length)}</span></h3>
+          <p class="small muted">${text}</p>
+          ${grid(group)}
+        </section>`;
+    }).join('');
+  }
+
+  const nothing = () => {
+    if (activeFilters().length) {
+      return MM.empty({ icon: 'filter', title: 'Aucune carte ne correspond',
+        text: 'Élargissez les filtres pour retrouver des cartes.',
+        action: { label: 'Effacer les filtres', act: 'reset' } });
+    }
+    const { reference } = analysis;
+    if (view === 'nouveautes') {
+      return MM.empty({ icon: 'sparkle', title: 'Aucune nouveauté',
+        text: `Aucune carte sortie depuis ${fmt.int(news.months)} mois n’est jouée par plus de `
+          + `${fmt.int(news.min_inclusion)} % des decks de ce commandant.` });
+    }
+    if (!reference.commander) {
+      return MM.empty({ icon: 'chart', title: 'Aucune comparaison possible', text: reference.text,
+        action: { label: 'Trouver un commandant voisin',
+          href: `/decks/commandant?deck=${encodeURIComponent(deck.deck_id)}` } });
+    }
+    return MM.empty({ icon: 'check', title: 'Rien à signaler',
+      text: view === 'ajouter' ? 'Votre deck contient déjà ce que jouent les autres.'
+        : 'Aucune carte de ce deck ne se distingue des autres listes.' });
+  };
+
+  /**
+   * Dessine la liste de la vue. Seules les cartes montrees sont completees,
+   * sauf sous un plafond de prix, qui demande de les connaitre toutes.
+   */
+  async function renderList({ announce = false, more = false } = {}) {
+    const mine = (drawing += 1);
+    if (!more) shown = Math.max(PAGE_SIZE, (place.saved && place.saved.count) || 0);
+    results = null;
+    showTools(true);
+    renderFilters();
+    filters.refresh();
+
+    const source = LISTS[view].source();
+    source.forEach((card, index) => { card.index = index; });
+    if (state.max || view === 'nouveautes') {
+      if (source.some((card) => !card.complete)) list.innerHTML = skeletons();
+      await complete(source);
+      if (mine !== drawing) return;
+    }
+    let cards = source.filter((card) => passes(card));
+    // Une nouveaute deja dans le deck n'est plus une piste.
+    if (view === 'nouveautes') cards = cards.filter((card) => !card.hadAlready);
+    if (view === 'ajouter' && state.sort === 'rate') {
+      cards.sort((a, b) => b.inclusion_rate - a.inclusion_rate);
+    }
+    results = cards.length;
+    filters.refresh();
+
+    const paged = view === 'ajouter';
+    const page = paged ? cards.slice(0, shown)
+      : cards.filter((card) => card.verdict !== 'keep');
+    if (page.some((card) => !card.complete)) {
+      if (!more) list.innerHTML = skeletons();
+      await complete(page);
+      if (mine !== drawing) return;
+    }
+
+    const note = view === 'retirer' ? '' : MM.availability.emptyNote(page);
+    const left = paged ? cards.length - page.length : 0;
+    MM.keepFocus(() => {
+      list.innerHTML = !cards.length ? nothing() : `
+        <div class="stack-6">
+          <p class="small muted">${countLine(cards.length)}</p>
+          ${note}
+          ${view === 'retirer' ? cutsHtml(cards) : grid(page)}
+          ${left > 0 ? `<div class="improve-more"><button class="btn" type="button" data-act="more">
+            Afficher ${fmt.int(Math.min(left, PAGE_SIZE))} cartes de plus</button></div>` : ''}
+          ${view === 'nouveautes' ? `<p class="small"><a class="accent"
+            href="/collection/buylist?vue=nouveautes">Voir les nouveautés de tous mes decks</a></p>` : ''}
+        </div>`;
+    });
+    // Les cartes solides ne se dessinent qu'a l'ouverture de leur volet.
+    const keep = el('[data-verdict="keep"]', list);
+    if (keep) {
+      keep.addEventListener('toggle', async () => {
+        const host = el('[data-later]', keep);
+        if (!keep.open || host.childElementCount) return;
+        const group = cards.filter((card) => card.verdict === 'keep');
+        host.innerHTML = skeletons();
+        await complete(group);
+        host.innerHTML = grid(group);
+      });
+    }
+    if (announce) MM.announce(countLine(cards.length));
+  }
+
+  const countLine = (count) => `${fmt.plural(count, 'carte')}${
+    activeFilters().length ? ` avec ${activeFilters().length > 1 ? 'ces filtres' : 'ce filtre'}` : ''}.`;
+  const skeletons = () => `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(8)}</div>`;
+
+  /* ── Nouveautes ───────────────────────────────────────────────────────── */
+
+  async function loadNews() {
+    const asked = deck.deck_id;
+    list.innerHTML = skeletons();
+    try {
+      const data = await MM.api.get('/api/commander-new-cards'
+        + MM.api.qs({ commander: analysis.reference.commander || deck.commander }));
+      const cards = data.cards.map((card) => ({
+        ...card, roles: [],
+        // Le multiple dit ce que le pourcentage tait : la carte est-elle
+        // jouee partout, ou d'abord avec ce commandant ?
+        reason: card.lift >= 1.5
+          ? `Jouée ${fmt.dec(card.lift, 1)} fois plus souvent qu’ailleurs.` : '',
+      }));
+      if (deck.deck_id !== asked) return;
+      news = { ...data, cards };
+      await complete(cards);
+      cards.forEach((card) => { card.hadAlready = card.deck_quantity > 0; });
+      if (deck.deck_id === asked && view === 'nouveautes') await renderList();
+    } catch (error) {
+      if (deck.deck_id === asked && view === 'nouveautes') {
+        list.innerHTML = MM.failure(error.message, 'news');
+      }
+    }
+  }
+
+  /* ── Vues ─────────────────────────────────────────────────────────────── */
+
+  const diagnosis = MM.diagnostic(el('#diagnosis'), {
+    pinned: isPinned,
+    onChange: () => refresh(),
+  });
+
+  /** Les reglages de la liste. Caches tant qu'il n'y a rien a filtrer : ils
+   *  montreraient ceux de la vue qu'on vient de quitter. */
+  function showTools(visible) {
+    el('#filters').hidden = !visible;
+    el('#openFilters').hidden = !visible;
+    if (!visible) {
+      el('#sortField').hidden = true;
+      el('#recap').hidden = true;
+    }
+  }
+
+  async function renderView() {
+    MM.setSubnav(view);
+    const analysing = view === 'analyse';
+    el('#diagnosis').hidden = !analysing;
+    el('#engine').hidden = !analysing || !engine;
+    el('#lists').hidden = analysing;
+    const notice = el('#notice');
+    notice.hidden = !el('*', notice);
+    showTools(false);
+    if (!analysis) return undefined;
+
+    if (analysing) {
+      if (drawn !== analysis) {
+        diagnosis.show(deck, analysis);
+        drawn = analysis;
+      }
+      return undefined;
+    }
+    const { title, intro } = LISTS[view];
+    el('#listTitle').textContent = title;
+    el('#listIntro').textContent = intro;
+    if (MM.commanderMissing(deck)) {
+      list.innerHTML = MM.commanderPrompt(deck);
+      return undefined;
+    }
+    if (view === 'nouveautes' && !news) return loadNews();
+    return renderList();
+  }
+
+  function setView(next) {
+    if (next === view) return;
+    view = next;
+    // Le deck a change depuis l'analyse : la vue suivante part de sa liste
+    // actuelle. Celle qu'on quitte gardait ses cartes en place.
+    if (stale) refresh(); else renderView();
+  }
+
+  el('#mmSubnav').addEventListener('click', (event) => {
+    const item = event.target.closest('[data-sub]');
+    if (!item || !VIEWS.includes(item.dataset.sub)) return;
+    event.preventDefault();
+    location.hash = item.dataset.sub;
+  });
+  window.addEventListener('hashchange', () => setView(viewOfHash() || 'analyse'));
+
+  /* ── Chargement ───────────────────────────────────────────────────────── */
+
+  const endpoint = () => `/api/v2/decks/${encodeURIComponent(deck.deck_id)}/recommendations`;
+
+  /** Lit l'analyse du deck choisi. */
+  async function load() {
+    const mine = (ticket += 1);
+    drawing += 1;
+    analysis = null;
+    news = null;
+    stale = false;
+    renderHead();
+    el('#diagnosis').innerHTML = `
+      <div class="panel" aria-busy="true"><div class="panel__body stack">
+        ${'<div class="skeleton skeleton--text" style="height:22px"></div>'.repeat(4)}</div></div>`;
+    list.innerHTML = skeletons();
+    renderView();
+    if (engine) engine.show(deck);
+    try {
+      const data = await MM.api.get(endpoint());
+      if (mine !== ticket) return;
+      analysis = data;
+    } catch (error) {
+      if (mine !== ticket) return;
+      el('#headDeck .muted').textContent = 'Analyse indisponible.';
+      const failure = MM.failure(error.message);
+      el('#diagnosis').innerHTML = failure;
+      list.innerHTML = failure;
+      return;
+    }
+    drawn = null;
+    renderHead();
+    await renderView();
+    place.restore();
+  }
+
+  /** Relit l'analyse sans vider l'ecran : le deck vient de changer ici meme. */
+  async function refresh() {
+    const mine = (ticket += 1);
+    try {
+      const data = await MM.api.get(endpoint());
+      if (mine !== ticket) return;
+      analysis = data;
+      news = null;
+      stale = false;
+      MM.keepFocus(renderHead);
+    } catch (error) {
+      if (mine === ticket) MM.toast.error(error.message);
+      return;
+    }
+    renderView();
+  }
+
+  /* ── Actions ──────────────────────────────────────────────────────────── */
+
+  document.addEventListener('mm:card-change', ({ detail }) => {
+    if (detail.scope !== 'deck') return;
+    stale = true;
+    quantities.set(MM.cardKey(detail.card_name), detail.count);
+  });
+
+  // Les fenetres de cartes vivent hors de la page : une seule ecoute, au
+  // document, sert les vignettes ou qu'elles soient.
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const { act, card: name } = button.dataset;
+    if (act === 'retry') load();
+    else if (act === 'news') loadNews();
+    else if (act === 'reset') {
+      LISTS[view].filters.forEach((key) => { state[key] = key === 'hide' ? [] : ''; });
+      applyFilters();
+    } else if (act === 'more') {
+      const first = shown;
+      shown += PAGE_SIZE;
+      await renderList({ more: true });
+      // Le bouton a disparu sous les cartes : la lecture reprend a la premiere.
+      const next = els('.mtg-card__name', list)[first];
+      if (next) next.focus({ preventScroll: true });
+    } else if (act === 'why') {
+      const tileNode = button.closest('[data-tile]');
+      openWhy(LISTS[view].source()[Number(tileNode.dataset.index)]);
+    } else if (act === 'buylist') togglePinned(button, name);
+  });
+
+  // Ajout aux achats, et retrait au second geste : une carte ajoutee par erreur
+  // se reprend sans quitter l'analyse.
+  async function togglePinned(button, name) {
+    const listed = isPinned(name);
+    try {
+      if (listed) {
+        await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: name }));
+        pinned.delete(MM.cardKey(name));
+      } else {
+        await MM.api.post('/api/v2/buylist/pinned', { card_name: name });
+        pinned.add(MM.cardKey(name));
+      }
+      MM.updateTile(button, { options: { buylist: !listed } });
+      MM.toast.ok(listed ? `${name} retirée de vos achats.` : `${name} ajoutée à vos achats.`);
+    } catch (error) {
+      MM.toast.error(error.message);
+    }
+  }
+
+  /* ── « Pourquoi cette carte ? » ───────────────────────────────────────── */
+
+  const reasonLine = (reason) => `
+    <li>${MM.icons.chevron}<div class="stack-2"><span>${esc(reason.text)}</span>
+      ${reason.cards && reason.cards.length ? `<span class="chips">${reason.cards.map((name) => `
+        <button class="chip" type="button" data-card-detail="${esc(name)}">${esc(name)}</button>`).join('')}</span>` : ''}
+    </div></li>`;
+  const reasonList = (title, reasons) => (reasons && reasons.length ? `
+    <section class="stack-2"><h3 class="h4">${title}</h3>
+      <ul class="improve-why__reasons">${reasons.map(reasonLine).join('')}</ul></section>` : '');
+
+  function openWhy(card) {
+    const cut = view === 'retirer';
+    const { reference } = analysis;
+    const inside = card.deck_quantity ?? (cut ? card.quantity : 0);
+    const facts = [
+      ['Decks de ce commandant', !cut || card.in_stats
+        ? `${fmt.rate(card.inclusion_rate)}${card.decks ? ` (${fmt.int(card.decks)} sur ${fmt.int(reference.decks)})` : ''}`
+        : 'absente des statistiques'],
+      ['Decks de ces couleurs', card.overall_rate == null ? null : fmt.rate(card.overall_rate)],
+      ['Rôles', card.roles.map((key) => analysis.roles[key] || key).join(', ')],
+      ['Votre collection', MM.availability.sentence(card)],
+      ['Prix', card.unit_price == null ? 'inconnu' : fmt.eur(card.unit_price)],
+    ].filter(([, value]) => value);
+
+    MM.modal({
+      title: card.card_name,
+      wide: true,
+      focusBox: true,
+      body: `
+        <div class="improve-why">
+          <div class="mtg-card mtg-card--flat"><div class="mtg-card__frame">${
+            MM.img.frame(card, { lazy: false })}</div></div>
+          <div class="stack-6">
+            ${reasonList(cut ? 'Ce qui plaide pour la retirer' : 'Pourquoi l’ajouter', card.reasons)}
+            ${cut ? reasonList('Ce qui plaide pour la garder', card.keep_reasons) : ''}
+            <section class="stack-2"><h3 class="h4">Les faits</h3>
+              <dl class="improve-why__facts">${facts.map(([term, value]) => `
+                <div><dt>${esc(term)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl></section>
+            <p class="note"><b>À garder en tête.</b> ${reference.confidence === 'good' ? ''
+              : `${esc(reference.text)} `}Ces constats viennent des decks d’autres joueurs : ils ne
+              savent rien de votre table, de votre plan de jeu ni des cartes auxquelles vous tenez.</p>
+          </div>
+        </div>`,
+      footer: `
+        <button class="btn" type="button" data-card-detail="${esc(card.card_name)}">Voir la fiche</button>
+        ${MM.quantity('deck', { name: card.card_name, value: inside })}`,
+    });
+  }
+
+  /* ── Moteur d'analyse, pour les administrateurs ───────────────────────── */
+
+  // L'analyse par le modele demande une minute de calcul et un moteur qui n'est
+  // charge que sur certaines machines. Simple affichage : la route verifie
+  // elle-meme le role.
+  let engine = null;
+  if (user.role === 'admin') {
+    const script = document.createElement('script');
+    script.src = '/static/js/moteur-ia.js';
+    script.addEventListener('load', () => {
+      engine = MM.engineAnalysis(el('#engine'));
+      if (deck) engine.show(deck);
+      el('#engine').hidden = view !== 'analyse';
+    });
+    document.head.appendChild(script);
+  }
+
+  /* ── Depart ───────────────────────────────────────────────────────────── */
+
+  const requested = new URLSearchParams(location.search).get('deck');
+  const picker = el('#deckPicker');
+  const decks = await MM.deckPicker(picker, (chosen) => {
+    deck = chosen;
+    MM.deckContext = chosen;   // cible des reglages « Ce deck »
+    load();
+  }, { label: 'Deck à améliorer' });
+
+  if (!decks.length) {
+    // Aucun deck, ou liste illisible : le message du selecteur prend la page.
+    const notice = el('#notice');
+    notice.append(...picker.childNodes);
+    notice.hidden = false;
+    el('#head').hidden = true;
+    ['#diagnosis', '#lists', '#engine'].forEach((id) => { el(id).hidden = true; });
+    return;
+  }
+  if (requested && !decks.some((one) => one.deck_id === requested)) {
+    const notice = el('#notice');
+    notice.innerHTML = `<p class="note"><b>Le deck demandé n’est plus dans vos decks.</b>
+      Voici celui sur lequel vous avez travaillé en dernier.</p>`;
+    notice.hidden = false;
+  }
+})();
+</script>
+</body>
+</html>

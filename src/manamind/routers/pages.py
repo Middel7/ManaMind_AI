@@ -6,7 +6,7 @@ d'apres les outils, redirigent en permanent vers les nouvelles.
 """
 from __future__ import annotations
 
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, RedirectResponse
@@ -20,6 +20,19 @@ _NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
 
 def _page(filename: str) -> FileResponse:
     return FileResponse(ROOT / filename, media_type="text/html", headers=_NO_CACHE)
+
+
+def _improve(request: Request, view: str, **filters: str) -> RedirectResponse:
+    """Renvoie vers une vue de « Améliorer un deck », deck désigné compris.
+
+    Analyser, alléger, creuser l'analyse : trois écrans posaient la même question
+    au même deck. Ils sont devenus les vues d'un seul ; leurs liens mènent à la
+    bonne. Sans mise en cache : l'adresse d'arrivée pourra encore évoluer.
+    """
+    deck = request.query_params.get("deck")
+    query = urlencode({**({"deck": deck} if deck else {}), **filters})
+    return RedirectResponse(f"/analyse{'?' + query if query else ''}#{view}",
+                            status_code=301, headers=_NO_CACHE)
 
 
 # ── Collection ────────────────────────────────────────────────────────────────
@@ -93,9 +106,8 @@ def page_deck_new() -> FileResponse:
 def redirect_deck_improve(request: Request) -> RedirectResponse:
     """« Améliorer avec ma collection » n'est plus une page à part.
 
-    C'était l'analyse par popularité restreinte aux cartes possédées : elle
-    devient le filtre « Mes cartes uniquement » des résultats. Un deck désigné
-    lance l'analyse sans repasser par le choix, filtre posé.
+    C'était l'analyse restreinte aux cartes possédées : elle devient le filtre
+    « Mes cartes » des cartes à ajouter.
     """
     deck = request.query_params.get("deck")
     if deck:
@@ -105,9 +117,9 @@ def redirect_deck_improve(request: Request) -> RedirectResponse:
     return RedirectResponse("/decks/analyse?collection=1", status_code=301)
 
 
-@router.get("/decks/alleger")
-def page_deck_trim() -> FileResponse:
-    return _page("deck_trim.html")
+@router.get("/decks/alleger", include_in_schema=False)
+def redirect_deck_trim(request: Request) -> RedirectResponse:
+    return _improve(request, "retirer")
 
 
 @router.get("/decks/commandant")
@@ -125,9 +137,11 @@ def page_deck_moves() -> FileResponse:
     return _page("deck_moves.html")
 
 
-@router.get("/decks/analyse")
-def page_deck_analyze() -> FileResponse:
-    return _page("deck_analyze.html")
+@router.get("/decks/analyse", include_in_schema=False)
+def redirect_deck_analyze(request: Request) -> RedirectResponse:
+    if request.query_params.get("collection") == "1":
+        return _improve(request, "ajouter", own="mine")
+    return _improve(request, "analyse")
 
 
 @router.get("/decks/precons")
@@ -148,13 +162,13 @@ def page_card_commander() -> FileResponse:
 
 
 @router.get("/analyse")
-def page_analysis() -> FileResponse:
-    return _page("results.html")
+def page_improve() -> FileResponse:
+    return _page("improve.html")
 
 
-@router.get("/analyse/poussee")
-def page_analysis_deep() -> FileResponse:
-    return _page("deck_deep.html")
+@router.get("/analyse/poussee", include_in_schema=False)
+def redirect_analysis_deep(request: Request) -> RedirectResponse:
+    return _improve(request, "analyse")
 
 
 @router.get("/profil")
