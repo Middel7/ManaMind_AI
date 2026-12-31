@@ -229,7 +229,10 @@
       if (!iso) return null;
       const then = new Date(iso);
       if (isNaN(then)) return null;
-      const days = Math.floor((Date.now() - then.getTime()) / 86400000);
+      // Des jours du calendrier, et non des tranches de 24 heures : a midi, hier
+      // soir se lisait « aujourd’hui ».
+      const day = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
+      const days = Math.round((day(new Date()) - day(then)) / 86400000);
       if (days <= 0) return 'aujourd’hui';
       if (days === 1) return 'hier';
       if (days < 30) return `il y a ${days} jours`;
@@ -426,6 +429,52 @@
   MM.toast.ok = (message) => MM.toast(message, 'ok');
   MM.toast.error = (message) => MM.toast(message, 'error', 0);
 
+  /* ══ Double appui ══════════════════════════════════════════════════════ */
+
+  /* Une ligne retiree fait remonter la suivante, une fenetre se referme sur la
+     barre d'onglets : le second temps d'un double appui tombait sur ce qui venait
+     de prendre la place, retirait une autre carte ou changeait de page. Il ne
+     compte que s'il vise encore la meme chose, redessinee ou non. */
+  const DOUBLE_MS = 500;     // la duree d'un double-clic sous Windows
+  const PRESSABLE = 'a, button, input, select, textarea, label, summary, [data-pick]';
+  let press = null;          // le dernier appui : ce qu'il visait, quand et ou
+  let stray = false;         // l'appui en cours vise autre chose que le precedent
+  let presses = 0;           // ceux que cette page a vus
+
+  /** Ce qui reste d'un element quand la page l'a redessine. */
+  function pressed(item) {
+    const { busy, ...data } = item.dataset;
+    const card = item.closest('.mtg-card');
+    return JSON.stringify([item.tagName, item.id, data, item.getAttribute('aria-label')
+      || item.textContent.trim().slice(0, 80), card && [card.dataset.name, card.dataset.id]]);
+  }
+
+  window.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button || !(event.target instanceof HTMLElement
+        || event.target instanceof SVGElement)) return;
+    presses += 1;
+    const item = event.target.closest(PRESSABLE) || event.target;
+    const near = press && event.timeStamp - press.at < DOUBLE_MS
+      && Math.hypot(event.clientX - press.x, event.clientY - press.y)
+        < (event.pointerType === 'mouse' ? 8 : 24);
+    stray = Boolean(near && item !== press.item && pressed(item) !== press.what);
+    if (stray) return;
+    press = { item, what: pressed(item), at: event.timeStamp, x: event.clientX, y: event.clientY };
+  }, true);
+
+  // Un doigt qui fait defiler la page n'a rien vise.
+  window.addEventListener('pointercancel', () => { press = null; }, true);
+
+  // `detail` compte les clics d'affilee ; il est nul au clavier ou depuis un
+  // script. Un second clic sans premier : celui-ci est tombe sur la page d'avant.
+  // Au doigt, un second temps un peu lent compte pour un : l'heure le trahit.
+  window.addEventListener('click', (event) => {
+    const late = presses < 2 && (event.detail > 1 || event.timeStamp < DOUBLE_MS);
+    if (!event.detail || !(stray || late)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
   /* ══ Modale ════════════════════════════════════════════════════════════ */
 
   /* Ce qu'un Tab peut atteindre a l'interieur d'une modale ou d'un tiroir. */
@@ -451,13 +500,15 @@
   /** L'element qui en remplace un autre apres un nouveau dessin : meme id, ou
    *  memes data-* dans la vignette de la meme carte. Null s'il n'y en a pas. */
   function twin(old) {
+    // La page montre souvent la meme carte derriere une fenetre, hors d'atteinte.
+    const scope = traps[traps.length - 1] || document;
     const card = old.closest('.mtg-card');
     const name = card && card.dataset.name;
     // Le bouton actionne porte encore sa marque d'attente ; son remplacant, non.
     const same = Object.entries(old.dataset).filter(([key]) => key !== 'busy').map(([key, value]) =>
       `[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${
         CSS.escape(value)}"]`).join('');
-    const root = name ? els('.mtg-card').find((item) => item.dataset.name === name) : document;
+    const root = name ? els('.mtg-card', scope).find((item) => item.dataset.name === name) : scope;
     return (old.id && document.getElementById(old.id))
       || (root && same && el(`${same}:not(:disabled)`, root))
       || (root && name && el('.mtg-card__name', root)) || null;
@@ -1765,7 +1816,7 @@
           // Arrivee apres le clic, sur un appareil neuf : le champ encore
           // vise montre la liste qu'il n'avait pas pu montrer.
           const input = recallField(document.activeElement);
-          if (input && !recallList) showRecall(input);
+          if (input && !recallList) showRecall(input, true);
         })
         .catch(() => { /* la copie locale reste */ });
     },
@@ -2254,10 +2305,11 @@
   /**
    * Reglage « − n + », etiquete de ce qu'il modifie.
    * @param {'coll'|'deck'} target
-   * @param {object} options { name, value, itemId, label } — `label` nomme la
-   *   cible quand l'ecran en regle plusieurs : le nom d'un deck, par exemple
+   * @param {object} options { name, value, itemId, label, min } — `label` nomme
+   *   la cible quand l'ecran en regle plusieurs : le nom d'un deck, par exemple ;
+   *   `min` est le nombre sous lequel « − » ne descend pas
    */
-  MM.quantity = function (target, { name, value = 0, itemId = null, label = '' }) {
+  MM.quantity = function (target, { name, value = 0, itemId = null, label = '', min = 0 }) {
     const aim = TARGETS[target];
     const shown = label || aim.label;
     const from = label ? `de « ${label} »` : aim.from;
@@ -2265,7 +2317,7 @@
     const button = (way, icon, text) => `
       <button type="button" data-mm="${target}-${way}" data-card="${esc(name)}"
               ${itemId ? `data-item="${esc(itemId)}"` : ''}
-              ${way === 'dec' && !(value > 0) ? 'disabled' : ''}
+              ${way === 'dec' && !(value > min) ? 'disabled' : ''}
               aria-label="${esc(text)}">${MM.icons[icon]}</button>`;
     return `<div class="qty qty--${target}" role="group" aria-label="${esc(shown)} : ${esc(name)}"
       ><span class="qty__label">${MM.icons[aim.icon]}<span>${esc(shown)}</span></span
@@ -2445,7 +2497,7 @@
           ? button('dec', 'minus', 'Retirer du deck', 'btn--danger')
           : button('inc', 'refresh', 'Remettre dans le deck', '');
       }
-      return MM.quantity('deck', { name: facts.name, value: deckQty });
+      return MM.quantity('deck', { name: facts.name, value: deckQty, min: options.deckMin });
     },
   };
 
@@ -2456,6 +2508,7 @@
    * @param {object} options
    *   variant {string}   collection, deck, analysis, buy ou discover
    *   deckQty {number}   exemplaires dans le deck courant
+   *   deckMin {number}   ce que le deck en garde au moins : un, pour son commandant
    *   move    {string}   « add » ou « cut » : l'analyse propose l'un ou l'autre
    *   note    {string}   mention courte de l'ecran, HTML deja echappe
    *   reason  {string}   justification courte, en texte
@@ -2621,6 +2674,10 @@
     if (entry) MM.menu(trigger, { title: entry.facts.name, items: tileMenu(entry), host: article });
   }, true);
 
+  // La ligne de collection que le dernier reglage d'une carte a touchee : « − »
+  // puis « + » changeait un exemplaire d'edition.
+  const touched = new Map();
+
   /* Reglages de quantite : une seule ecoute pour tout le projet. Les vignettes
      de la carte se mettent a jour d'elles-memes ; la page n'ecoute l'evenement
      emis que pour ce qui lui est propre, un total ou un ordre de liste. */
@@ -2644,6 +2701,13 @@
     button.dataset.busy = '1';
 
     try {
+      // Le dernier exemplaire emporte sa ligne : edition, etat, note, rangement.
+      if (itemId && delta < 0
+          && el('.stepper__value', button.closest('.stepper')).textContent.trim() === '1'
+          && !await MM.confirm({
+            title: 'Retirer cette carte ?', confirmLabel: 'Retirer', danger: true,
+            text: `C’est votre dernier exemplaire de ${name} dans cette édition. Il sera supprimé `
+              + 'de votre collection, avec son état, sa note et son rangement.' })) return;
       let result;
       if (target === 'coll') {
         result = await MM.api.post('/api/v2/collection/adjust', {
@@ -2651,7 +2715,9 @@
           // La ligne visee, quand la vignette en designe une : une carte peut
           // exister en plusieurs editions dans la collection.
           id: itemId || undefined,
+          line: touched.get(name),
         });
+        touched.set(name, result.line);
       } else {
         const deck = MM.deckContext;
         if (!deck) throw new Error('Aucun deck sélectionné.');
@@ -2663,7 +2729,12 @@
       const stepper = button.closest('.stepper');
       if (stepper && !button.closest('[data-tile]')) {
         el('.stepper__value', stepper).textContent = MM.fmt.int(count);
-        el('[data-mm$="-dec"]', stepper).disabled = !(count > 0);
+        const less = el('[data-mm$="-dec"]', stepper);
+        // Un bouton qui s'eteint sous le doigt perd le focus : son voisin le reprend.
+        if (!(count > 0) && less === document.activeElement) {
+          el('[data-mm$="-inc"]', stepper).focus({ preventScroll: true });
+        }
+        less.disabled = !(count > 0);
       }
       // 500 ms : la duree d'un double-clic sous Windows.
       if (article && !stepper) article._mmReady = performance.now() + 500;
@@ -3111,7 +3182,24 @@
       }
     });
 
-    dialog.body.addEventListener('click', async (event) => {
+    // Chaque edition porte deux gestes : l'ajouter, ou la choisir. Le second temps
+    // d'un double appui sur le premier ajoutait un exemplaire de plus.
+    let writing = false;
+    let ready = 0;
+    async function write(gesture) {
+      if (writing || performance.now() < ready) return;
+      writing = true;
+      try {
+        await gesture();
+      } catch (error) {
+        MM.toast.error(error.message);
+      } finally {
+        writing = false;
+        ready = performance.now() + DOUBLE_MS;
+      }
+    }
+
+    dialog.body.addEventListener('click', (event) => {
       const change = event.target.closest('[data-change]');
       if (change) {
         const id = Number(change.dataset.change);
@@ -3140,11 +3228,11 @@
 
       const reset = event.target.closest('[data-pref-reset]');
       if (reset) {
-        try {
+        write(async () => {
           await MM.api.del(`/api/v2/cards/${encodeURIComponent(data.card.name)}/printing`);
           MM.toast.ok('L’édition affichée est de nouveau choisie automatiquement.');
           await refresh(reset);
-        } catch (error) { MM.toast.error(error.message); }
+        });
         return;
       }
 
@@ -3152,8 +3240,7 @@
       if (add) {
         const printing = data.printings.find((p) => p.scryfall_id === add.dataset.add);
         if (!printing) return;
-        add.disabled = true;
-        try {
+        write(async () => {
           await MM.api.post('/api/v2/collection/items', {
             card_name: data.card.name, quantity: 1,
             set_code: printing.set_code, collector_number: printing.collector_number,
@@ -3162,17 +3249,14 @@
           });
           MM.toast.ok(`Exemplaire ${printing.set_code} ajouté à votre collection.`);
           await refresh(add);
-        } catch (error) {
-          MM.toast.error(error.message);
-          add.disabled = false;
-        }
+        });
         return;
       }
 
       const picked = event.target.closest('[data-pick]');
       if (!picked) return;
       const printing = picked.dataset.pick;
-      try {
+      write(async () => {
         if (picking) {
           await MM.api.post(`/api/v2/collection/items/${picking}/printing`,
             { scryfall_id: printing, quantity: pickQty });
@@ -3185,9 +3269,7 @@
           MM.toast.ok('Édition affichée enregistrée.');
         }
         await refresh(el('[data-edition]', picked));
-      } catch (error) {
-        MM.toast.error(error.message);
-      }
+      });
     });
   };
 
@@ -3231,7 +3313,7 @@
    * La recherche part sur Entree, pas a chaque frappe : les resultats
    * s'affichent assez grands pour reconnaitre une carte a son illustration
    * avant de l'ajouter. La fenetre ne se ferme pas apres un ajout — on enchaine
-   * les cartes — et rend la main au champ, son texte selectionne.
+   * les cartes — et, a la souris ou au clavier, rend la main au champ.
    *
    * Le deck vise est celui de MM.deckContext ; l'ecran qui l'ouvre se met a
    * jour en ecoutant « mm:card-change ».
@@ -3294,10 +3376,13 @@
         .catch(() => { basicHost.innerHTML = ''; });
     }
 
+    let asked = 0;   // une reponse en retard ne remplace pas la bonne
     async function search() {
+      const mine = (asked += 1);
       const term = input.value.trim();
       if (term.length < 2) {
         host.innerHTML = '<p class="muted small">Saisissez au moins deux caractères.</p>';
+        MM.announce('Saisissez au moins deux caractères.');
         return;
       }
       host.innerHTML = `<div class="card-grid">${MM.cardSkeletons(8)}</div>`;
@@ -3306,7 +3391,10 @@
           MM.api.get(`/api/v2/cards/suggest?q=${encodeURIComponent(term)}&limit=20`),
           ready(),
         ]);
+        if (mine !== asked) return;
         const found = data.cards || [];
+        MM.announce(found.length ? MM.fmt.plural(found.length, 'carte trouvée', 'cartes trouvées')
+          : 'Aucune carte trouvée');
         if (!found.length) {
           host.innerHTML = MM.empty({
             icon: 'search', title: 'Aucune carte trouvée',
@@ -3320,16 +3408,21 @@
             ? esc(card.printed_name) : '',
         })).join('')}</div>`;
       } catch (err) {
+        if (mine !== asked) return;
         host.innerHTML = MM.empty({
           icon: 'warning', title: 'Recherche impossible', text: err.message });
+        MM.announce(`Recherche impossible. ${err.message}`);
       }
     }
 
     // Apres un ajout, le champ reprend la main, son texte selectionne : le nom
-    // suivant se tape sans avoir a effacer le precedent.
-    function onChange(event) {
-      if (event.detail.scope !== 'deck') return;
-      input.focus();
+    // suivant se tape sans avoir a effacer le precedent. Sans faire defiler : le
+    // « + » suivant tombait sur une autre carte. Un terrain de base s'ajoute
+    // plusieurs fois de suite, et au doigt le clavier recouvrirait la liste.
+    function onChange({ detail }) {
+      if (detail.scope !== 'deck' || BASIC_LANDS.includes(detail.card_name)
+          || matchMedia('(pointer: coarse)').matches) return;
+      input.focus({ preventScroll: true });
       input.select();
     }
     document.addEventListener('mm:card-change', onChange);
@@ -3350,6 +3443,8 @@
    *  servie par l'API suit le meme decoupage. */
   const BUCKETS = 8;
 
+  const BASICS = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G' };
+
   /** Une reference par commandant et par page : elle ne bouge pas d'un
    *  affichage a l'autre, et plusieurs courbes peuvent la partager. */
   const referenceCache = new Map();
@@ -3369,12 +3464,14 @@
       }).join('')}</span>`;
     },
 
-    /** Symboles colores exiges par les couts. Un symbole hybride compte pour
-     *  chacune de ses couleurs, faute de savoir laquelle sera payee. */
-    symbols(list) {
+    /** Symboles colores exiges par les couts, face avant seule et sans le
+     *  commandant : le compte d'« Ameliorer » (roles_deck.py). Un symbole hybride
+     *  compte pour chacune de ses couleurs, faute de savoir laquelle sera payee. */
+    symbols(list, commander = null) {
       const counts = { W: 0, U: 0, B: 0, R: 0, G: 0 };
       list.forEach((card) => {
-        const matches = (card.mana_cost || '').match(/\{[^}]+\}/g) || [];
+        if (commander && MM.isCommander(commander, card.card_name)) return;
+        const matches = (card.mana_cost || '').split('//')[0].match(/\{[^}]+\}/g) || [];
         matches.forEach((symbol) => {
           MM.mana.COLORS.forEach((color) => {
             if (symbol.includes(color)) counts[color] += card.quantity || 1;
@@ -3385,20 +3482,32 @@
     },
 
     /** Sources de mana : toute carte dont le texte ajoute du mana d'une
-     *  couleur — terrains comme artefacts. « any » compte a part. */
-    sources(list) {
+     *  couleur — terrains comme artefacts. « any » compte a part. Un terrain de
+     *  recherche vaut pour ce qu'il rapporte. Meme regle qu'« Ameliorer »
+     *  (roles_deck.sources), commandant a part. */
+    sources(list, commander = null) {
       const counts = { W: 0, U: 0, B: 0, R: 0, G: 0, any: 0 };
       list.forEach((card) => {
+        if (commander && MM.isCommander(commander, card.card_name)) return;
+        const text = card.oracle_text || '';
         const found = new Set();
         // « Add » jusqu'a la fin de la phrase : evite de compter un symbole
         // mentionne ailleurs dans le texte de la carte.
-        ((card.oracle_text || '').match(/[Aa]dd[^.]*/g) || []).forEach((segment) => {
-          if (/any color/i.test(segment)) found.add('any');
+        (text.match(/[Aa]dd[^.]*/g) || []).forEach((segment) => {
+          if (/any (one )?color|any type|chosen color/i.test(segment)) found.add('any');
           MM.mana.COLORS.forEach((color) => {
             if (segment.includes(`{${color}}`)) found.add(color);
           });
         });
-        found.forEach((key) => { counts[key] += card.quantity || 1; });
+        if (!found.size && /search your library/i.test(text) && MM.mana.lands([card]).front) {
+          Object.entries(BASICS).forEach(([land, color]) => {
+            if (new RegExp(`\\b${land}\\b`, 'i').test(text)) found.add(color);
+          });
+          if (!found.size) found.add('any');
+        }
+        // « Ajoute {R} ou un mana de la couleur choisie » : une seule source.
+        (found.has('any') ? ['any'] : [...found])
+          .forEach((key) => { counts[key] += card.quantity || 1; });
       });
       return counts;
     },
@@ -3610,11 +3719,11 @@
      *  `average: true` y ajoute le cout moyen, quand la courbe ne le porte
      *  plus elle-meme. */
     rows(list, { commander = null, reference = null, average = false } = {}) {
-      const src = MM.mana.sources(list);
+      const src = MM.mana.sources(list, commander);
       const land = MM.mana.lands(list);
       return `
         <div class="mana-rows">
-          ${MM.mana.row('Symboles', MM.mana.symbols(list))}
+          ${MM.mana.row('Symboles', MM.mana.symbols(list, commander))}
           ${MM.mana.row('Sources', src, src.any
             ? `<span class="xs dim mana-row__extra">+ ${src.any} toutes couleurs</span>`
             : '')}
@@ -3634,7 +3743,7 @@
     block(list, height = 40, options = {}) {
       return `<div class="mana-block">
         ${MM.mana.curve(list, height, options)}
-        ${MM.mana.rows(list)}
+        ${MM.mana.rows(list, { commander: options.commander })}
       </div>`;
     },
   };
@@ -3771,14 +3880,19 @@
    * statistiques indexent les decks : miroir de manamind/commanders.py.
    *
    * « // » ne separe pas deux commandants mais les deux faces d'une meme
-   * carte, qui n'en fait qu'un.
+   * carte, qui n'en fait qu'un. « Minsc & Boo, Timeless Heroes » n'est qu'une
+   * carte aussi : le serveur, qui a le catalogue, la donne alors tout entiere
+   * pour commandant principal.
    *
-   * @param {string} raw  le champ commander du deck
+   * @param {string|object} source  le champ commander du deck, ou le deck : lui
+   *   seul permet de reconnaitre un nom qui porte un « & »
    * @returns {string[]}
    */
-  MM.commanders = function (raw) {
-    return String(raw || '').split(/\s*[&+]\s*/)
-      .map((name) => name.trim())
+  MM.commanders = function (source) {
+    const { commander, lead_commander: lead } = source && typeof source === 'object'
+      ? source : { commander: source };
+    const raw = String(commander || '').trim();
+    return (lead === raw ? [raw] : raw.split(/\s*[&+]\s*/).map((name) => name.trim()))
       .filter((name) => name && name.toLowerCase() !== 'unknown');
   };
 
@@ -3788,18 +3902,13 @@
    *  deckbuilder d'origine : les deux ecritures designent la meme carte, et
    *  n'en reconnaitre qu'une la laissait passer pour une carte ordinaire du
    *  deck — comptee dans la courbe, envoyee a l'analyse, proposee au retrait.
+   *  Un nom qui porte un « & » est commandant si le deck en a les deux moities :
+   *  miroir de is_commander, dans manamind/commanders.py.
    */
   MM.isCommander = function (raw, cardName) {
-    const front = (name) => name.split(' // ')[0].trim();
-    const target = String(cardName || '').trim().toLowerCase();
-    if (!target) return false;
-    const keys = new Set();
-    MM.commanders(raw).forEach((name) => {
-      const key = name.toLowerCase();
-      keys.add(key);
-      keys.add(front(key));
-    });
-    return keys.has(target) || keys.has(front(target));
+    const keys = new Set(MM.commanders(raw).map(cardKey));
+    const parts = MM.commanders(cardName);
+    return parts.length > 0 && parts.every((part) => keys.has(cardKey(part)));
   };
 
   /**
@@ -3814,7 +3923,7 @@
    * serveur renvoie (choisi, sinon le premier qui n'est pas un Background).
    */
   MM.leadFirst = function (deck) {
-    const names = MM.commanders(deck && deck.commander);
+    const names = MM.commanders(deck);
     const lead = deck && deck.lead_commander;
     if (names.length < 2 || !lead) return (deck && deck.commander) || '';
     return [lead, ...names.filter((name) => name !== lead)].join(' & ');

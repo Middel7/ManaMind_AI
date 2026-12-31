@@ -341,7 +341,7 @@
       const max = Math.max(1, ...data.colors.flatMap((entry) => [entry.sources, entry.typical || 0]));
       const compared = data.colors.some((entry) => entry.typical != null);
       const short = data.colors.filter((entry) => entry.notable && entry.low != null);
-      const any = cards ? MM.mana.sources(cards).any : 0;
+      const any = cards ? MM.mana.sources(cards, deck.commander).any : 0;
       return `
         <div class="stack-2">
           <p class="small muted">Cartes qui peuvent donner chaque couleur, terrains compris. Une carte

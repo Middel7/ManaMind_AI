@@ -50,7 +50,7 @@ FONDS = {
 TEXTES = ("text", "text-2", "text-3", "accent", "accent-bright", "ok", "danger", "info")
 
 
-@pytest.mark.parametrize("texte, fond", product(TEXTES, FONDS))
+@pytest.mark.parametrize("texte, fond", list(product(TEXTES, FONDS)))
 def test_texte_lisible(texte: str, fond: str):
     assert _ratio(_couleur(texte), FONDS[fond]) >= 4.5, f"--{texte} sur {fond}"
 
