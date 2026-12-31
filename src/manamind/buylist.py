@@ -1,4 +1,4 @@
-"""Ma buylist : les cartes à acheter pour compléter ses decks.
+"""Mes achats : les cartes à acheter pour compléter ses decks.
 
 L'analyse parcourt chaque deck de l'utilisateur et retient les cartes les plus
 jouées par son commandant qui manquent à ce deck, terrains exclus. Une carte
@@ -22,6 +22,13 @@ from sqlalchemy import text
 
 from .collection_advisor import _cmd_freq_db, _normalize
 from .db.engine import SessionLocal
+from .nouveautes import (
+    FENETRE_MOIS,
+    _cartes_recentes,
+    compacte,
+    nouveautes_des_decks,
+    taux_par_commandant,
+)
 
 TOP_DEFAULT = 100
 
@@ -355,8 +362,11 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
             in_deck[deck["deck_id"]] = keys
 
         # Les decks écartés ont compté leurs exemplaires ci-dessus, mais ne
-        # proposent rien : leurs statistiques ne sont même pas chargées.
-        freq = {d["deck_id"]: _cmd_freq_db(d["commander"]) for d in analyzed}
+        # proposent rien : leurs statistiques ne sont même pas chargées. Deux
+        # decks d'un même commandant partagent les leurs.
+        stats = {commander: _cmd_freq_db(commander)
+                 for commander in {d["commander"] for d in analyzed}}
+        freq = {d["deck_id"]: stats[d["commander"]] for d in analyzed}
 
         # Une entrée par carte : nom affiché, commandants concernés, popularité.
         lines: dict[str, dict] = {}
@@ -451,8 +461,6 @@ def compute_new_cards(user_id: int) -> dict:
     Une carte déjà dans le deck ne lui est pas proposée. Une carte ajoutée à
     la buylist pour ce deck, ou sans deck, est marquée `pinned`.
     """
-    from .nouveautes import FENETRE_MOIS, nouvelles_cartes
-
     with SessionLocal() as session:
         decks = _load_decks(session, user_id)
         deck_cards = _load_deck_cards(session, user_id)
@@ -463,31 +471,20 @@ def compute_new_cards(user_id: int) -> dict:
             SELECT card_key, deck_id FROM user_buylist_pinned_decks WHERE user_id = :uid
         """), {"uid": user_id})}
         analyzed = [deck for deck in decks if deck["deck_id"] not in excluded]
+        cards = nouveautes_des_decks(
+            analyzed,
+            {deck_id: {compacte(_key(name)) for name, _ in listed}
+             for deck_id, listed in deck_cards.items()},
+            taux_par_commandant(session, {d["commander"] for d in analyzed}, SEUIL_NOUVEAUTES),
+            _cartes_recentes(session), SEUIL_NOUVEAUTES)
 
-        # Plusieurs decks d'un même commandant : une seule lecture.
-        par_commandant: dict[str, list[dict]] = {}
-        cards = []
-        for deck in analyzed:
-            cmd = deck["commander"]
-            if cmd not in par_commandant:
-                par_commandant[cmd] = nouvelles_cartes(session, cmd)
-            in_deck = {_key(name) for name, _ in deck_cards.get(deck["deck_id"], [])}
-            for card in par_commandant[cmd]:
-                rate = float(card["inclusion_rate"] or 0)
-                k = _key(card["card_name"])
-                if rate < SEUIL_NOUVEAUTES or k in in_deck:
-                    continue
-                cards.append({
-                    "card_name": card["card_name"],
-                    "deck_id": deck["deck_id"], "deck_name": deck["name"],
-                    "commander": cmd, "inclusion_rate": round(rate, 1),
-                    "owned": owned.get(k, 0),
-                    # Une carte ajoutée sans deck vaut pour tous.
-                    "pinned": (k, deck["deck_id"]) in pinned_for
-                              or any(p["key"] == k and not p["decks"] for p in pinned),
-                })
+    # Une carte ajoutée sans deck vaut pour tous.
+    pinned_for_all = {pin["key"] for pin in pinned if not pin["decks"]}
+    for card in cards:
+        k = _key(card["card_name"])
+        card["owned"] = owned.get(k, 0)
+        card["pinned"] = k in pinned_for_all or (k, card["deck_id"]) in pinned_for
 
-    cards.sort(key=lambda r: (-r["inclusion_rate"], r["card_name"], r["deck_name"]))
     return {
         "cards": cards,
         "months": FENETRE_MOIS,
