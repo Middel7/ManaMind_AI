@@ -592,12 +592,24 @@
           + 'les cartes manquantes, ou ajoutez une carte à la main.',
         action: { label: 'Choisir les decks', act: 'decks' } });
     }
+    // Un commandant que personne ne joue encore : « deja dans leurs decks » serait
+    // une affirmation sans rien pour la fonder.
+    if (data.decks_unknown === data.decks_analyzed) {
+      return MM.empty({ icon: 'info', title: 'Rien à quoi comparer vos decks',
+        text: 'Nous ne connaissons encore aucun autre deck '
+          + `${data.decks_unknown > 1 ? 'de vos commandants' : 'de votre commandant'}. `
+          + 'Vous pouvez ajouter des cartes à la main.' });
+    }
+    const silent = data.decks_unknown ? ` ${fmt.plural(data.decks_unknown, 'deck ne se compare',
+      'decks ne se comparent')} à rien\u00a0: nous ne connaissons aucun autre deck de ${
+      data.decks_unknown > 1 ? 'leur' : 'son'} commandant.` : '';
     return MM.empty(state.vue === 'nouveautes' ? {
       icon: 'sparkle', title: 'Aucune nouveauté à découvrir',
-      text: 'Les cartes récentes que jouent vos commandants sont déjà dans leurs decks.' } : {
+      text: `Aucune carte sortie depuis moins de ${fmt.int(data.months)} mois et jouée par au moins ${
+        fmt.pct(data.min_inclusion, 0)} des decks de vos commandants ne manque aux vôtres.${silent}` } : {
       icon: 'check', title: 'Rien à acheter',
       text: 'Les cartes les plus jouées avec vos commandants sont déjà dans leurs decks, '
-        + 'libres dans votre collection ou masquées.' });
+        + `libres dans votre collection ou masquées.${silent}` });
   }
 
   function renderCounts() {

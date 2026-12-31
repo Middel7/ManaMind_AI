@@ -57,6 +57,17 @@ def join_commanders(names: Iterable[str]) -> str:
     return SEPARATOR.join(sorted(unique, key=str.lower))
 
 
+def commander_spellings(raw: str | None) -> list[str]:
+    """Les noms sous lesquels les statistiques peuvent ranger ce commandant.
+
+    Le sien d'abord. Puis la paire remise dans l'ordre : « Minsc & Boo, Timeless
+    Heroes », une seule carte, y est écrite « Boo, Timeless Heroes & Minsc ». Puis
+    chacun des deux, faute de decks qui les réunissent.
+    """
+    parts = split_commanders(raw)
+    return list(dict.fromkeys([raw.strip(), join_commanders(parts), *parts])) if parts else []
+
+
 def can_lead(type_line: str | None, oracle_text: str | None = "") -> bool:
     """Une carte peut-elle occuper la zone de commandement ?
 
@@ -93,9 +104,11 @@ def commander_keys(raw: str | None) -> set[str]:
 
 
 def is_commander(raw: str | None, card_name: str) -> bool:
-    """Cette carte est-elle l'un des commandants du deck ?"""
-    target = (card_name or "").strip().lower()
-    if not target:
-        return False
+    """Cette carte est-elle l'un des commandants du deck ?
+
+    « Minsc & Boo, Timeless Heroes » est une seule carte : elle l'est si le deck en
+    porte les deux moitiés.
+    """
+    parts = split_commanders((card_name or "").lower())
     keys = commander_keys(raw)
-    return target in keys or _front_face(target) in keys
+    return bool(parts) and all(part in keys or _front_face(part) in keys for part in parts)

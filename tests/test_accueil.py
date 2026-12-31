@@ -45,12 +45,10 @@ def test_le_seuil_se_compare_au_taux_affiche():
         ("bastionprotector", 20.0), ("mikaeusthelunarch", 20.0)]
 
 
-def test_ni_carte_du_deck_ni_commandant_ni_terrain_de_base():
-    taux = {"ezuri": [("Ezuri, Renegade Leader", 100.0), ("Plains", 98.0),
-                      ("Sol Ring", 90.0), ("Bastion Protector", 60.0)]}
-    couples = accueil.rapprocher(
-        [EZURI], {"ezuri": _cles("Sol Ring")}, taux,
-        _cles("Ezuri, Renegade Leader", "Plains", "Sol Ring", "Bastion Protector"), 20.0)
+def test_ni_carte_du_deck_ni_terrain_de_base():
+    taux = {"ezuri": [("Plains", 98.0), ("Sol Ring", 90.0), ("Bastion Protector", 60.0)]}
+    couples = accueil.rapprocher([EZURI], {"ezuri": _cles("Sol Ring")}, taux,
+                                 _cles("Plains", "Sol Ring", "Bastion Protector"), 20.0)
     assert [cle for _, cle, _ in couples] == ["bastionprotector"]
 
 
@@ -204,6 +202,22 @@ def test_seule_une_carte_possedee_et_libre_est_une_amelioration(compte):
     resultat = compte.actions()
     assert resultat["upgrades"]["count"] == 1
     assert [c["card_name"] for c in resultat["upgrades"]["decks"][0]["cards"]] == ["Sol Ring"]
+
+
+@pytest.mark.parametrize("commandant, cite", [
+    ("Ezuri, Renegade Leader", "Ezuri, Renegade Leader"),
+    ("Atraxa, Praetors' Voice", "Atraxa, Praetors'Voice"),
+    ("Dark Leo & Shredder", "Dark Leo &Shredder"),      # une seule carte
+])
+def test_son_commandant_ne_s_ajoute_pas_a_un_deck(compte, commandant, cite):
+    # Sa liste l'oublie, et les statistiques l'écrivent à leur façon.
+    compte.possede(commandant, "Sol Ring")
+    compte.deck({**EZURI, "commander": commandant})
+    compte.recentes = {compacte(commandant): (commandant, set())}
+    compte.taux = {commandant: [(cite, 100.0), ("Sol Ring", 60.0)]}
+    resultat = compte.actions()
+    assert [c["card_name"] for c in resultat["upgrades"]["decks"][0]["cards"]] == ["Sol Ring"]
+    assert resultat["news"]["count"] == 0
 
 
 def test_ni_carte_interdite_ni_hors_des_couleurs_du_deck(compte):

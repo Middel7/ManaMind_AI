@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .commanders import split_commanders
+from .card_commander_matcher import referentiel
+from .commanders import commander_spellings
 from .disponibilite import Inventaire, cle
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +30,7 @@ def _normalize(name: str) -> str:
 
 def _cmd_norms(commander_name: str) -> set[str]:
     """Retourne l'ensemble des noms normalisés pour un commandant (gère Partner 'A & B')."""
-    return {_normalize(n) for n in split_commanders(commander_name)}
+    return {_normalize(n) for n in commander_spellings(commander_name)}
 
 
 def _cmd_freq_db(commander_name: str) -> dict[str, dict]:
@@ -38,18 +39,19 @@ def _cmd_freq_db(commander_name: str) -> dict[str, dict]:
     depuis PostgreSQL pour un commandant.
     Pour les Partner ("A & B"), essaie le nom complet puis chaque partie,
     et retourne les données du jeu de decks le plus fourni.
+
+    Une carte dont les statistiques écrivent mal le nom prend celui du catalogue :
+    sans cela, ni le deck ni la collection ne la reconnaissent.
     """
     from sqlalchemy import text as _text
     from manamind.db.engine import SessionLocal as _SessionLocal
 
-    parts = split_commanders(commander_name)
-    candidates_to_try = [commander_name] + (parts if len(parts) > 1 else [])
-
+    corrections = referentiel().corrections
     best_total = -1
     best_data: dict[str, dict] = {}
 
     with _SessionLocal() as session:
-        for name in candidates_to_try:
+        for name in commander_spellings(commander_name):
             rows = session.execute(
                 _text("""
                     SELECT card_name, inclusion_rate, decks_with_card, total_decks
@@ -65,13 +67,14 @@ def _cmd_freq_db(commander_name: str) -> dict[str, dict]:
                 best_total = total
                 best_data = {}
                 for r in rows:
-                    key = _normalize(r.card_name)
+                    card_name = corrections.get(r.card_name, r.card_name)
+                    key = _normalize(card_name)
                     # « Anger » et « ANGER » sont la même carte. La dernière lue
                     # l'emportait : 0,4 % au lieu de 80 %.
                     if key in best_data and best_data[key]["inclusion_rate"] >= r.inclusion_rate:
                         continue
                     best_data[key] = {
-                        "card_name":       r.card_name,
+                        "card_name":       card_name,
                         "inclusion_rate":  r.inclusion_rate,
                         "decks_with_card": r.decks_with_card,
                         "total_decks":     r.total_decks,

@@ -6,6 +6,8 @@ récentes, lus dans le catalogue, sont un jeu d'essai.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from mtgdb.db.models.card import normalize_card_name
 from sqlalchemy import create_engine, event, text
@@ -29,6 +31,7 @@ class Compte:
         self.taux: dict[str, dict[str, float]] = {}   # {commandant: {carte: % de ses decks}}
         self.terrains: set[str] = set()
         self.lus: list[str] = []                      # commandants dont on a lu les taux
+        self.corrections: dict[str, str] = {}         # {clé mal écrite: nom au catalogue}
         self.jour = 0
 
     def ecrire(self, sql: str, **valeurs) -> None:
@@ -107,6 +110,8 @@ def compte(monkeypatch):
     essai = Compte(engine)
     monkeypatch.setattr(buylist, "SessionLocal", sessionmaker(bind=engine))
     monkeypatch.setattr(buylist, "_cmd_freq_db", essai.frequences)
+    monkeypatch.setattr(buylist, "referentiel",
+                        lambda: SimpleNamespace(corrections=essai.corrections))
     # Une collecte réécrit les taux d'un commandant et leur date : ici, l'une vaut l'autre.
     monkeypatch.setattr(buylist, "_dates", lambda _session, commandants:
                         {c: (str(essai.taux.get(c)),) for c in commandants})
@@ -114,7 +119,7 @@ def compte(monkeypatch):
     monkeypatch.setattr(buylist, "_lands", lambda _session, noms:
                         {buylist._key(nom) for nom in noms if nom in essai.terrains})
     monkeypatch.setattr(buylist, "taux_par_commandant", lambda _session, commandants, _seuil:
-                        {c: list(essai.taux.get(c, {}).items()) for c in commandants})
+                        {c: list(essai.taux[c].items()) for c in commandants if c in essai.taux})
     monkeypatch.setattr(buylist, "_cartes_recentes", lambda _session:
                         {compacte(nom): (nom, set()) for nom in (RECTO_VERSO, "Seluma")})
     return essai
@@ -143,6 +148,24 @@ def test_un_exemplaire_pris_par_un_deck_n_est_pas_libre(compte):
     carte = compte.cartes()["Sol Ring"]
     assert (carte["to_buy"], carte["owned"]) == (1, 1)
     assert [deck["deck_id"] for deck in carte["decks"]] == ["a"]
+
+
+def test_un_exemplaire_pris_par_un_deck_sans_commandant_n_est_pas_libre(compte):
+    """Partout ailleurs, il est dit « déjà utilisé » : la liste le croyait disponible."""
+    compte.taux = {EZURI: {"Sol Ring": 90.0}}
+    compte.deck("a", EZURI)
+    compte.deck("b", "Unknown", "Sol Ring")
+    compte.possede("Sol Ring")
+    carte = compte.cartes()["Sol Ring"]
+    assert (carte["to_buy"], carte["owned"]) == (1, 1)
+
+
+def test_le_commandant_ne_se_propose_pas_a_son_propre_deck(compte):
+    """Même absent de la liste du deck, et même si les statistiques le comptent."""
+    duo = "Minsc & Boo, Timeless Heroes"
+    compte.taux = {duo: {duo: 100.0, "Sol Ring": 90.0}}
+    compte.deck("a", duo)
+    assert list(compte.cartes()) == ["Sol Ring"]
 
 
 def test_les_terrains_ne_se_proposent_pas(compte):
@@ -296,26 +319,71 @@ def test_un_commandant_ne_se_relit_que_si_ses_statistiques_ont_change(compte):
     assert list(compte.cartes()) == ["Arcane Signet"] and compte.lus == [EZURI, EZURI]
 
 
-@pytest.mark.parametrize("lignes", [
-    "('Anger', 80.0), ('ANGER', 0.4)", "('ANGER', 0.4), ('Anger', 80.0)"])
-def test_une_carte_citee_sous_deux_ecritures_garde_le_taux_de_la_plus_jouee(monkeypatch, lignes):
-    engine = create_engine("sqlite://", poolclass=StaticPool)
-    with engine.begin() as conn:
-        conn.execute(text("CREATE TABLE deck_stat_commander (card_name TEXT, inclusion_rate REAL,"
-                          " commander TEXT DEFAULT 'Talrand', decks_with_card INT DEFAULT 1,"
-                          " total_decks INT DEFAULT 500)"))
-        conn.execute(text("INSERT INTO deck_stat_commander (card_name, inclusion_rate)"
-                          f" VALUES {lignes}"))
-    monkeypatch.setattr("manamind.db.engine.SessionLocal", sessionmaker(bind=engine))
-    taux = collection_advisor._cmd_freq_db("Talrand")
-    assert [(carte["card_name"], carte["inclusion_rate"]) for carte in taux.values()] == [
-        ("Anger", 80.0)]
+@pytest.fixture
+def statistiques(monkeypatch):
+    """Lit les taux d'un commandant dans une base faite de ces (carte, taux)."""
+    def lire(commandant, *cartes, sous=None, corrections=None):
+        engine = create_engine("sqlite://", poolclass=StaticPool)
+        with engine.begin() as conn:
+            conn.execute(text("CREATE TABLE deck_stat_commander (commander TEXT, card_name TEXT,"
+                              " inclusion_rate REAL, decks_with_card INT DEFAULT 1,"
+                              " total_decks INT DEFAULT 500)"))
+            for nom, taux in cartes:
+                conn.execute(text("INSERT INTO deck_stat_commander (commander, card_name,"
+                                  " inclusion_rate) VALUES (:c, :n, :t)"),
+                             {"c": sous or commandant, "n": nom, "t": taux})
+        monkeypatch.setattr("manamind.db.engine.SessionLocal", sessionmaker(bind=engine))
+        monkeypatch.setattr(collection_advisor, "referentiel",
+                            lambda: SimpleNamespace(corrections=corrections or {}))
+        lus = collection_advisor._cmd_freq_db(commandant)
+        return {cle: (carte["card_name"], carte["inclusion_rate"]) for cle, carte in lus.items()}
+    return lire
+
+
+@pytest.mark.parametrize("ordre", [1, -1])
+def test_une_carte_citee_sous_deux_ecritures_garde_le_taux_de_la_plus_jouee(statistiques, ordre):
+    lignes = [("Anger", 80.0), ("ANGER", 0.4)][::ordre]
+    assert statistiques(TALRAND, *lignes) == {"anger": ("Anger", 80.0)}
+
+
+def test_une_carte_que_les_statistiques_ecrivent_mal_prend_son_vrai_nom(statistiques):
+    """« Atraxa, Praetors'Voice » s'achetait en tête de liste, pour le deck qu'elle mène."""
+    lus = statistiques(TALRAND, ("Knights'Charge", 77.0), ("Knights' Charge", 10.0),
+                       ("Bala Ged Recovery", 5.0),
+                       corrections={"Knights'Charge": "Knights' Charge"})
+    assert lus == {"knights' charge": ("Knights' Charge", 77.0),
+                   "bala ged recovery": ("Bala Ged Recovery", 5.0)}
+
+
+def test_une_seule_carte_prise_pour_une_paire_a_ses_statistiques(statistiques):
+    lus = statistiques("Minsc & Boo, Timeless Heroes", ("Sol Ring", 93.0),
+                       sous="Boo, Timeless Heroes & Minsc")
+    assert lus == {"sol ring": ("Sol Ring", 93.0)}
+
+
+def test_une_carte_masquee_sous_son_ancien_nom_le_reste(compte):
+    compte.corrections = {"knights'charge": "Knights' Charge"}
+    compte.taux = {EZURI: {"Knights' Charge": 77.0, "Sol Ring": 60.0}}
+    compte.deck("a", EZURI)
+    compte.masque("Knights'Charge", "a")
+    assert list(compte.cartes()) == ["Sol Ring"]
+
+
+def test_les_decks_que_rien_ne_permet_de_comparer_sont_comptes(compte):
+    """« Déjà dans leurs decks » serait faux d'un commandant que personne ne joue."""
+    compte.taux = {EZURI: {"Sol Ring": 90.0}}
+    compte.deck("a", EZURI, "Sol Ring")
+    compte.deck("b", TALRAND)
+    compte.deck("c", "Unknown")
+    for liste in (compte.liste(), buylist.compute_new_cards(MOI)):
+        assert (liste["cards"], liste["decks_analyzed"], liste["decks_unknown"]) == ([], 2, 1)
 
 
 def test_un_deck_sans_commandant_ne_s_analyse_pas(compte):
     compte.deck("a", "Unknown")
     compte.deck("b", "")
-    assert compte.liste() == {"total": 0, "cards": [], "decks_analyzed": 0, "decks_total": 0}
+    assert compte.liste() == {
+        "total": 0, "cards": [], "decks_analyzed": 0, "decks_unknown": 0, "decks_total": 0}
 
 
 # ── Les nouveautés ───────────────────────────────────────────────────────────
@@ -353,4 +421,5 @@ def test_un_deck_ecarte_n_a_pas_de_nouveautes(compte):
     compte.deck("a", EZURI)
     compte.ecarte("a")
     assert buylist.compute_new_cards(MOI) == {
-        "cards": [], "months": 6, "min_inclusion": 7.0, "decks_analyzed": 0, "decks_total": 1}
+        "cards": [], "months": 6, "min_inclusion": 7.0, "decks_analyzed": 0,
+        "decks_unknown": 0, "decks_total": 1}

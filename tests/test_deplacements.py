@@ -1,13 +1,16 @@
 """« Optimiser entre mes decks » : quelle carte serait mieux employée ailleurs."""
 from types import SimpleNamespace
 
+import pytest
+
 from manamind import deplacements
 from manamind.deplacements import Deck, meilleurs_deplacements
+from manamind.disponibilite import cle
 
 
 def _taux(**cartes):
-    return {cle: {"inclusion_rate": taux, "decks_with_card": 10, "total_decks": 100}
-            for cle, taux in cartes.items()}
+    return {carte: {"inclusion_rate": taux, "decks_with_card": 10, "total_decks": 100}
+            for carte, taux in cartes.items()}
 
 
 def _deck(identifiant, commandant, *cartes):
@@ -64,10 +67,41 @@ def test_un_deck_sans_commandant_ne_se_compare_pas():
     assert not _deck("a", "Alpha").comparable
 
 
-def test_une_carte_citee_sous_deux_ecritures_garde_le_taux_de_la_plus_jouee():
-    lignes = [SimpleNamespace(commander="Alpha", card_name=nom, inclusion_rate=taux,
-                              decks_with_card=1, total_decks=500)
-              for nom, taux in (("Doomsday", 80.0), ("DOOMSDAY", 1.3))]
-    for ordre in (lignes, lignes[::-1]):
-        session = SimpleNamespace(execute=lambda _sql, _valeurs, ordre=ordre: ordre)
-        assert deplacements._taux(session, ["Alpha"])["Alpha"]["doomsday"]["inclusion_rate"] == 80
+@pytest.fixture
+def statistiques(monkeypatch):
+    """Les taux que `_taux` rend d'un commandant, d'après des lignes (commandant, carte, taux)."""
+    monkeypatch.setattr(deplacements, "referentiel", lambda: SimpleNamespace(
+        corrections={"Knights'Charge": "Knights' Charge"}))
+
+    def lire(commandant, *lignes):
+        rendues = [SimpleNamespace(commander=nom, card_name=carte, inclusion_rate=taux,
+                                   decks_with_card=1, total_decks=500)
+                   for nom, carte, taux in lignes]
+        session = SimpleNamespace(execute=lambda _sql, valeurs: [
+            ligne for ligne in rendues if ligne.commander in valeurs["noms"]])
+        lus = deplacements._taux(session, [commandant])[commandant]
+        return {carte: ligne["inclusion_rate"] for carte, ligne in lus.items()}
+    return lire
+
+
+@pytest.mark.parametrize("ordre", [1, -1])
+def test_une_carte_citee_sous_deux_ecritures_garde_le_taux_de_la_plus_jouee(statistiques, ordre):
+    lignes = [("Alpha", "Doomsday", 80.0), ("Alpha", "DOOMSDAY", 1.3)][::ordre]
+    assert statistiques("Alpha", *lignes) == {"doomsday": 80.0}
+
+
+def test_une_carte_que_les_statistiques_ecrivent_mal_se_compare_quand_meme(statistiques):
+    assert statistiques("Alpha", ("Alpha", "Knights'Charge", 77.0)) == {"knights' charge": 77.0}
+
+
+def test_une_seule_carte_prise_pour_une_paire_a_ses_statistiques(statistiques):
+    lignes = [("Boo, Timeless Heroes & Minsc", "Sol Ring", 93.0)]
+    assert statistiques("Minsc & Boo, Timeless Heroes", *lignes) == {"sol ring": 93.0}
+
+
+def test_un_commandant_dont_le_nom_porte_une_esperluette_reste_a_sa_place():
+    duo = "Minsc & Boo, Timeless Heroes"
+    decks = [Deck("a", "a", duo, {cle(duo): duo}), _deck("b", "Beta", "autre")]
+    taux = {duo: {cle(duo): {"inclusion_rate": 5.0}},
+            "Beta": {cle(duo): {"inclusion_rate": 60.0}}}
+    assert meilleurs_deplacements(decks, taux, {cle(duo)}) == ([], 0, 0)

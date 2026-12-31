@@ -16,7 +16,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from .commanders import split_commanders
+from .card_commander_matcher import referentiel
+from .commanders import commander_spellings, is_commander, split_commanders
 from .disponibilite import cle
 
 # Réimpressions de collection et rééditions d'avant les raretés modernes : une
@@ -64,7 +65,8 @@ def meilleurs_deplacements(decks: Iterable[Deck], taux: dict[str, dict[str, dict
     for origine in decks:
         commandants = {cle(nom) for nom in split_commanders(origine.commander)}
         for carte, nom in origine.cartes.items():
-            if carte in commandants or carte not in deplacables:
+            if (carte not in deplacables or carte in commandants
+                    or is_commander(origine.commander, nom)):
                 continue
             ici = taux.get(origine.commander, {}).get(carte)
             if ici is None:
@@ -132,13 +134,15 @@ def _taux(session, commandants: Iterable[str]) -> dict[str, dict[str, dict]]:
     """Les statistiques de chaque commandant. Une paire absente se lit sous celui
     des deux noms qui compte le plus de decks."""
     from sqlalchemy import text
-    noms = {c: [c, *(p for p in split_commanders(c) if p != c)] for c in set(commandants) if c}
+    noms = {c: commander_spellings(c) for c in set(commandants) if c}
+    corrections = referentiel().corrections
     par_nom: dict[str, dict[str, dict]] = {}
     for r in session.execute(text("""
         SELECT commander, card_name, inclusion_rate, decks_with_card, total_decks
         FROM deck_stat_commander WHERE commander = ANY(:noms)
     """), {"noms": sorted({n for liste in noms.values() for n in liste})}):
-        cartes, k = par_nom.setdefault(r.commander, {}), cle(r.card_name)
+        cartes = par_nom.setdefault(r.commander, {})
+        k = cle(corrections.get(r.card_name, r.card_name))
         # « Doomsday » et « DOOMSDAY » sont la même carte : le taux de la plus jouée.
         if k in cartes and cartes[k]["inclusion_rate"] >= (r.inclusion_rate or 0.0):
             continue
@@ -149,7 +153,8 @@ def _taux(session, commandants: Iterable[str]) -> dict[str, dict[str, dict]]:
     def decks_connus(nom: str) -> int:
         lignes = par_nom.get(nom)
         return (next(iter(lignes.values()))["total_decks"] or 0) if lignes else -1
-    return {c: par_nom.get(max(liste, key=decks_connus), {}) for c, liste in noms.items()}
+    return {c: par_nom.get(max(liste, key=decks_connus, default=""), {})
+            for c, liste in noms.items()}
 
 
 def _deplacables(session, cles: Iterable[str]) -> set[str]:

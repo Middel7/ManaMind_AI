@@ -32,7 +32,7 @@ from datetime import date
 from mtgdb.db.models.card import normalize_card_name
 from sqlalchemy import text
 
-from .commanders import SEPARATOR, is_commander, split_commanders
+from .commanders import SEPARATOR, is_commander, join_commanders, split_commanders
 from .db.engine import SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -77,11 +77,13 @@ def ecritures(commandant: str) -> list[str]:
     """Les noms sous lesquels les statistiques peuvent porter ce commandant.
 
     Tel quel, puis par ses seules faces avant : « Esika, God of the Tree // The
-    Prismatic Bridge » y est rangé sous « Esika, God of the Tree ».
+    Prismatic Bridge » y est rangé sous « Esika, God of the Tree ». Puis remis dans
+    l'ordre d'une paire : « Minsc & Boo, Timeless Heroes », une seule carte, y est
+    devenue « Boo, Timeless Heroes & Minsc ».
     """
     faces = [nom.split(" // ")[0].strip() for nom in split_commanders(commandant)]
-    return list(dict.fromkeys(
-        nom.lower() for nom in (commandant.strip(), SEPARATOR.join(faces)) if nom))
+    return list(dict.fromkeys(nom.lower() for nom in (
+        commandant.strip(), SEPARATOR.join(faces), join_commanders(faces)) if nom))
 
 
 def nouveautes_des_decks(decks: Iterable[dict], dans: dict[str, set[str]],
@@ -103,7 +105,7 @@ def nouveautes_des_decks(decks: Iterable[dict], dans: dict[str, set[str]],
         for nom, part in taux.get(deck["commander"], ()):
             cle = compacte(nom)
             if (part < seuil or cle not in recentes or cle in vues
-                    or is_commander(deck["commander"], nom)):
+                    or is_commander(deck["commander"], recentes[cle][0])):
                 continue
             # Une carte citée sous deux écritures n'a qu'une ligne par deck.
             vues.add(cle)
@@ -279,7 +281,7 @@ def nouvelles_cartes(session, commander: str) -> list[dict]:
         ORDER BY inclusion_rate DESC, card_name
     """), {"cmd": connu, "min": INCLUSION_MIN}):
         cle = compacte(r.card_name)
-        if cle in recentes and not is_commander(commander, r.card_name):
+        if cle in recentes and not is_commander(commander, recentes[cle][0]):
             retenues.setdefault(cle, r)
     if not retenues:
         return []

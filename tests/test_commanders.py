@@ -10,6 +10,7 @@ import pytest
 
 from manamind.commanders import (
     can_lead,
+    commander_spellings,
     is_commander,
     join_commanders,
     split_commanders,
@@ -18,6 +19,8 @@ from manamind.commanders import (
 KRARK = "Krark, the Thumbless"
 SAKASHIMA = "Sakashima of a Thousand Faces"
 PAIR = f"{KRARK} & {SAKASHIMA}"
+# Une seule carte, que les statistiques prennent pour une paire.
+DUO = "Minsc & Boo, Timeless Heroes"
 
 
 class TestSplit:
@@ -62,6 +65,19 @@ class TestJoin:
         assert split_commanders(join_commanders([SAKASHIMA, KRARK])) == [KRARK, SAKASHIMA]
 
 
+class TestSpellings:
+    def test_un_nom_seul(self):
+        assert commander_spellings(KRARK) == [KRARK]
+        assert commander_spellings(None) == commander_spellings("") == []
+
+    def test_une_paire_puis_chacun_des_deux(self):
+        assert commander_spellings(PAIR) == [PAIR, KRARK, SAKASHIMA]
+        assert commander_spellings(f"{SAKASHIMA} & {KRARK}")[:2] == [f"{SAKASHIMA} & {KRARK}", PAIR]
+
+    def test_un_nom_qui_porte_une_esperluette(self):
+        assert commander_spellings(DUO)[:2] == [DUO, "Boo, Timeless Heroes & Minsc"]
+
+
 class TestIsCommander:
     def test_chaque_nom_de_la_paire(self):
         assert is_commander(PAIR, KRARK)
@@ -75,8 +91,15 @@ class TestIsCommander:
         # Une carte dont le nom ressemble a celui du commandant sans l'etre.
         assert not is_commander(PAIR, "Krark's Thumb")
 
+    def test_nom_qui_porte_une_esperluette(self):
+        assert is_commander(DUO, DUO)
+        assert is_commander("Boo, Timeless Heroes & Minsc", DUO)
+        assert not is_commander(DUO, "Minsc & Krark")
+        assert not is_commander(PAIR, DUO)
+
     def test_deck_sans_commandant(self):
         assert not is_commander(None, KRARK)
+        assert not is_commander(PAIR, "") and not is_commander(PAIR, " & ")
         assert not is_commander("", KRARK)
 
     def test_carte_recto_verso_sous_l_une_ou_l_autre_ecriture(self):

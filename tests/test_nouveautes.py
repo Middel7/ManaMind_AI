@@ -62,6 +62,8 @@ KRATOS = "Atreus, Impulsive Son & Kratos, Stoic Father"
 
 def test_un_commandant_se_cherche_sous_son_nom_entier_puis_ses_faces_avant():
     assert ecritures("Talrand, Sky Summoner") == ["talrand, sky summoner"]
+    assert ecritures("Minsc & Boo, Timeless Heroes") == [
+        "minsc & boo, timeless heroes", "boo, timeless heroes & minsc"]
     # Rangé dans les statistiques sous sa seule face avant.
     assert ecritures(ESIKA) == [ESIKA.lower(), "esika, god of the tree"]
     assert ecritures(KRATOS) == [KRATOS.lower()]

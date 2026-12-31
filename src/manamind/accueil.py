@@ -19,7 +19,6 @@ from urllib.parse import quote
 from sqlalchemy import text
 
 from .buylist import SEUIL_NOUVEAUTES, _excluded, compute_buylist
-from .commanders import is_commander
 from .db.engine import SessionLocal
 from .disponibilite import LIBRE, Inventaire
 from .nouveautes import (
@@ -85,16 +84,14 @@ def rapprocher(decks: Iterable[dict], dans: Mapping[str, set[str]],
     """(deck, carte, % des decks comparés qui la jouent) des cartes qui lui iraient.
 
     `taux` se lit par deck, `cartes` et `dans` portent des clés compactes. Une
-    carte déjà dans le deck, son commandant et les terrains de base ne sont
-    jamais proposés.
+    carte déjà dans le deck et les terrains de base ne sont jamais proposés.
     """
     couples = []
     for deck in decks:
         vues = set(dans.get(deck["deck_id"], ()))
         for nom, part in taux.get(deck["deck_id"], ()):
             cle, part = compacte(nom), round(part, 1)
-            if (part < seuil or cle not in cartes or cle in vues or is_basic_land(nom)
-                    or is_commander(deck["commander"], nom)):
+            if part < seuil or cle not in cartes or cle in vues or is_basic_land(nom):
                 continue
             # Les statistiques citent parfois une carte sous deux écritures.
             vues.add(cle)
@@ -190,7 +187,7 @@ class _Compte(NamedTuple):
     sans_commandant: list[dict]
     inventaire: Inventaire
     contenu: dict[str, set[str]]                # {deck_id: clés de l'inventaire}
-    dans: dict[str, set[str]]                   # {deck_id: clés compactes}
+    dans: dict[str, set[str]]                   # {deck_id: clés compactes}, commandant compris
     reperes: dict[str, Repere]
     taux: dict[str, list[tuple[str, float]]]    # {commandant: [(carte, %)]}
     catalogue: Mapping[str, Carte]              # par clé compacte
@@ -216,6 +213,11 @@ def _charger(session, user_id: int, seuil: float) -> _Compte:
     dans = {deck_id: {compacte(k) for k in cartes} for deck_id, cartes in contenu.items()}
     base = referentiel(session)
     reperes = trouver_reperes(decks, dans, base)
+    # Son commandant ne s'ajoute pas à un deck, même quand la liste l'oublie. Les
+    # statistiques l'écrivent parfois mal (« Dark Leo &Shredder ») : sa clé vaut pour
+    # toutes ces écritures.
+    for deck in decks:
+        dans[deck["deck_id"]] |= meneurs(deck["commander"], base.cartes)
     # Les nouveautés se lisent sous le nom du commandant, comme sur la page des achats.
     commandants = {deck["commander"] for deck in decks} | {r.commandant for r in reperes.values()}
     return _Compte(decks, sans_commandant, inventaire, contenu, dans, reperes,
