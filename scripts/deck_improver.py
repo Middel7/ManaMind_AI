@@ -32,12 +32,6 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
-try:
-    from sklearn.naive_bayes import MultinomialNB
-    from sklearn.preprocessing import MultiLabelBinarizer
-except ImportError:
-    MultinomialNB = None  # type: ignore
-    MultiLabelBinarizer = None  # type: ignore
 from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -333,8 +327,8 @@ class DeckImprovementEngine:
                         self.card_cluster[row["card_name"]] = int(row["cluster_id"])
                 log.info("  Clusters : %d cartes clustérisées (CSV individuels)", len(self.card_cluster))
 
-        # ── Tags → Cluster (Naive Bayes) ─────────────────────────────────────
-        self._t2c_pivot, self._nb, self._mlb, self._nb_classes = self._build_tag_model()
+        # ── Tags → familles (probabilités) ──────────────────────────────────
+        self._t2c_pivot = self._build_tag_model()
         # Tags par carte (depuis DB card_tag_clusters)
         # TODO: supprimer le fallback CSV quand toutes les DB sont à jour
         self.card_tags: dict[str, list[str]] = {}
@@ -461,34 +455,21 @@ class DeckImprovementEngine:
                 t2c_rows = s.execute(text(
                     "SELECT tag, cluster_id, probability FROM tag_cluster_probabilities"
                 )).fetchall()
-                ds_rows = s.execute(text(
-                    "SELECT card_name, cluster_id, tag FROM card_tag_clusters"
-                )).fetchall()
             t2c = pd.DataFrame(t2c_rows, columns=["tag", "cluster_id", "probability"])
-            dataset = pd.DataFrame(ds_rows, columns=["card_name", "cluster_id", "tag"])
         except Exception as _e_tm:
             log.warning("  DB tag model indisponible (%s) — fallback CSV", _e_tm)
             # TODO: supprimer quand toutes les DB sont à jour
             t2c = pd.read_csv(TAG_DIR / "tag_to_cluster.csv", encoding="utf-8")
-            dataset = pd.read_csv(TAG_DIR / "tag_cluster_dataset.csv", encoding="utf-8")
 
         pivot = t2c.pivot_table(
             index="tag", columns="cluster_id", values="probability", fill_value=0.0
         )
         pivot.columns = pivot.columns.astype(int)
 
-        card_cluster = dataset.drop_duplicates("card_name").set_index("card_name")["cluster_id"]
-        cards = dataset["card_name"].unique()
-        card_tag_dict = dataset.groupby("card_name")["tag"].apply(list).to_dict()
-
-        mlb = MultiLabelBinarizer()
-        X = mlb.fit_transform([card_tag_dict.get(c, []) for c in cards])
-        y = card_cluster.reindex(cards).fillna(-1).astype(int).values
-        mask = y >= 0
-
-        nb = MultinomialNB(alpha=0.5)
-        nb.fit(X[mask], y[mask])
-        return pivot, nb, mlb, list(nb.classes_)
+        # Un classifieur bayésien était aussi entraîné ici sur toutes les cartes
+        # étiquetées, puis jamais consulté : il retardait le démarrage du moteur
+        # de 3 min sur le poste, et bien davantage sur le serveur à 2 cœurs.
+        return pivot
 
     # ── Signal helpers ─────────────────────────────────────────────────────────
 
