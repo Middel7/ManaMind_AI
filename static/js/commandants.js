@@ -251,14 +251,14 @@
     return [
       ...(withSheet ? [{ label: 'Voir ses cartes', icon: 'collection',
         href: sheet(entry.commander) }] : []),
-      { label: 'Créer un deck', hint: 'avec ce commandant', icon: 'plus',
-        href: `/decks/nouveau${MM.api.qs({ q: entry.commander })}` },
       ...entry.decks.flatMap((deck) => [
         { label: 'Ouvrir votre deck', hint: deck.name, icon: 'decks',
           href: `/decks/${encodeURIComponent(deck.deck_id)}` },
         { label: 'Améliorer votre deck', hint: deck.name, icon: 'chart',
           href: `/analyse${MM.api.qs({ deck: deck.deck_id })}#ajouter` },
       ]),
+      { label: 'Créer un deck', hint: 'avec ce commandant', icon: 'plus',
+        href: `/decks/nouveau${MM.api.qs({ q: entry.commander })}` },
       ...cards.map((name) => ({ label: 'Trouver un commandant', icon: 'crown',
         hint: `pour ${pair ? name : 'cette carte'}`,
         href: `/cartes/commandant?card=${encodeURIComponent(name)}` })),
