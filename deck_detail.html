@@ -1204,10 +1204,18 @@
       || { ...info[name], card_name: name, quantity: 0, unlisted: true });
   }
 
-  /** Une partie de la fenetre n'est pas venue : de quoi la redemander, seule. */
+  /** Une partie de la fenetre n'est pas venue : de quoi la redemander, seule.
+   *  Le bouton s'efface avec son message : le focus passe a ce qui le remplace,
+   *  au lieu de retomber sur la page, derriere la fenetre. */
   function changersFailed(host, error, again) {
     host.innerHTML = MM.failure(error.message);
-    el('[data-act="retry"]', host).addEventListener('click', () => again(host));
+    el('[data-act="retry"]', host).addEventListener('click', async () => {
+      host.tabIndex = -1;
+      host.focus({ preventScroll: true });
+      await again(host);
+      const retry = el('[data-act="retry"]', host);
+      if (retry && document.activeElement === host) retry.focus({ preventScroll: true });
+    });
   }
 
   async function loadDeckChangers(host) {
@@ -1216,7 +1224,7 @@
     try {
       host.innerHTML = `<div class="card-grid">${(await cardsOf(names)).map((card) => MM.cardTile(card, {
         variant: 'deck', deckQty: card.quantity, ...fastFlag(quick.has(cardKey(card.card_name))),
-        ...(card.unlisted ? { move: 'add', note: 'Commandant, absent de la liste' } : {}),
+        ...(card.unlisted ? { move: 'add', note: 'Commandant du deck' } : {}),
       })).join('')}</div>`;
     } catch (error) { changersFailed(host, error, loadDeckChangers); }
   }
@@ -1238,7 +1246,9 @@
     let others;
     let info;
     try {
-      const identity = [...new Set((await cardsOf(commanders))
+      // Le nom entier aussi : « Dark Leo & Shredder » est une seule carte.
+      const names = [...new Set([deck.commander, ...commanders])];
+      const identity = [...new Set((await cardsOf(names))
         .flatMap((card) => card.color_identity || []))].join('');
       const [possible, pins] = await Promise.all([
         MM.api.get('/api/v2/game-changers' + MM.api.qs({ identity, commander: deck.commander })),
