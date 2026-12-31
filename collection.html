@@ -31,13 +31,7 @@
      du resume, a droite, ou il se voit des l'arrivee sur la collection. */
   .summary .summary__boosters { margin-left: auto; align-self: center; }
 
-  .filters {
-    display: flex; flex-direction: column; gap: var(--sp-4);
-    padding: var(--sp-4) var(--sp-5);
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-  }
+  .coll-filters { flex-direction: column; gap: var(--sp-4); }
   .filter-row { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
   .filter-row > .filter-group { min-width: 180px; }
 
@@ -119,7 +113,7 @@
 
   <div id="activeFilters" hidden></div>
 
-  <div class="filters" id="filters" hidden>
+  <div class="filters-box coll-filters" id="filters" hidden>
     <div class="filter-row">
       <div class="filter-group" role="group" aria-label="Couleurs">
         <span class="label">Couleurs</span>
@@ -453,7 +447,8 @@
       if (mine !== ticket) return;
       const grid = getGrid();
       if (reset) grid.innerHTML = '';
-      state.total = data.total;
+      // Une page au-dela de la fin est vide, total compris : celui d'avant reste vrai.
+      if (reset || data.items.length) state.total = data.total;
 
       if (!data.items.length && reset) {
         results.innerHTML = MM.empty({

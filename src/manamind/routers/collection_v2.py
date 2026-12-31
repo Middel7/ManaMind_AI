@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from manamind import cartes_inutilisees, collection_store as store
 from manamind.auth import COOKIE_NAME, get_current_user
+from manamind.commanders import can_lead
 from manamind.db.engine import SessionLocal
 from manamind.deck_import.catalogue import fold
 from manamind.deck_import.parsers.base import MAX_NAME, clean_line
@@ -63,9 +64,10 @@ def api_list(
     offset: int = Query(0, ge=0),
 ) -> Response:
     user = _user(request)
+    saisie = _saisie(search)
     result = store.list_items(
         user["id"],
-        search=search,
+        nom=fold(saisie), motif=_motif(saisie),
         colors=_csv(colors),
         types=_csv(types),
         rarities=_csv(rarities),
@@ -169,7 +171,7 @@ async def api_set_printing(item_id: int, request: Request) -> Response:
     body = await request.json()
     scryfall_id = (body.get("scryfall_id") or "").strip()
     if not scryfall_id:
-        return _json_response({"error": "scryfall_id requis"}, status_code=400)
+        return _json_response({"error": "Aucune édition indiquée."}, status_code=400)
     quantity = body.get("quantity")
     try:
         quantity = int(quantity) if quantity is not None else None
@@ -196,7 +198,7 @@ async def api_set_preferred_printing(card_name: str, request: Request) -> Respon
     body = await request.json()
     scryfall_id = (body.get("scryfall_id") or "").strip()
     if not scryfall_id:
-        return _json_response({"error": "scryfall_id requis"}, status_code=400)
+        return _json_response({"error": "Aucune édition indiquée."}, status_code=400)
 
     result = store.set_preferred_printing(user["id"], card_name, scryfall_id)
     if result is None:
@@ -402,13 +404,13 @@ async def api_adjust(request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     name = (body.get("card_name") or "").strip()
     delta = int(body.get("delta") or 0)
     item_id = body.get("id")
     if not name or delta == 0:
-        return _json_response({"error": "card_name et delta sont requis"}, status_code=400)
+        return _json_response({"error": "Carte ou quantité non précisée."}, status_code=400)
 
     with SessionLocal() as session:
         # Une carte occupe souvent plusieurs lignes (editions, finitions).
@@ -701,7 +703,7 @@ def api_card_detail(card_name: str, request: Request) -> Response:
             "defense": card.defense,
             "color_identity": list(card.color_identity or []),
             "keywords": list(card.keywords or []),
-            "legal_commander": bool(card.legal_commander),
+            "can_lead": bool(card.legal_commander) and can_lead(card.type_line, card.oracle_text),
             "game_changer": bool(card.game_changer),
             # Rang de popularite dans les decks publics, du plus joue au moins joue.
             "popularity_rank": card.edhrec_rank,

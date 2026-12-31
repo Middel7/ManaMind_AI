@@ -259,7 +259,8 @@ def _deck_usage(session: Any, user_id: int) -> dict[str, list[str]]:
 def list_items(
     user_id: int,
     *,
-    search: str = "",
+    nom: str = "",
+    motif: str = "",
     colors: list[str] | None = None,
     types: list[str] | None = None,
     rarities: list[str] | None = None,
@@ -272,6 +273,9 @@ def list_items(
     offset: int = 0,
 ) -> dict:
     """Liste paginee des exemplaires, avec filtres et usage en deck.
+
+    nom et motif : la recherche, sous la forme du catalogue puis en expression
+    reguliere pour les noms imprimes des autres langues.
 
     in_deck : "yes" ou "no" selon que la carte figure dans un deck, "free"
     quand il en reste un exemplaire libre, "taken" quand ils sont tous pris.
@@ -298,20 +302,19 @@ def list_items(
     if edition == "unknown":
         where.append("uc.printing_id IS NULL")
 
-    if search:
+    if nom:
         # Le nom stocke est l'anglais : sans la seconde branche, chercher
         # « Oiseaux de paradis » ne trouvait pas Birds of Paradise pourtant
-        # presente. ILIKE, et non LOWER(...) LIKE : c'est l'index trigram de
-        # printed_name qui repond (la base est en collation French_France).
+        # presente. « ~* » se lit par l'index trigram de printed_name.
         where.append("""(
-            LOWER(uc.card_name) LIKE :search
+            strpos(COALESCE(sc.normalized_name, mm_normalize_name(uc.card_name)), :nom) > 0
             OR EXISTS (
                 SELECT 1 FROM scryfall_card_printings tr
                 WHERE tr.card_id = uc.card_id
-                  AND tr.printed_name ILIKE :search
+                  AND tr.printed_name ~* :motif
             )
         )""")
-        params["search"] = f"%{search.strip().lower()}%"
+        params.update(nom=nom, motif=motif)
     if sets:
         where.append("UPPER(COALESCE(pd.set_code, pf.set_code, uc.set_code)) = ANY(:sets)")
         params["sets"] = [s.upper() for s in sets]
