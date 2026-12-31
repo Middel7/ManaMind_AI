@@ -13,6 +13,7 @@ une carte recto verso avec ou sans son verso, des guillemets devenus tirets bas.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from array import array
@@ -117,14 +118,19 @@ class Referentiel:
             self.francais.setdefault(ligne.name, []).append(
                 (fold(ligne.printed_name), ligne.printed_name))
         self._positions: dict[str, int] = {}
-        # Le nom entier d'abord, la face avant ensuite, et sans espace ni
-        # ponctuation pour finir : « Bind » n'est pas « Bind // Liberate », ni
-        # « Waste Land » « Wasteland », mais les statistiques écrivent
-        # « Summon:Fenrir » et « Wear //Tear ».
-        for ecriture in (str, cle, compacte):
+        # Le nom entier d'abord, la face avant ensuite : « Bind » n'est pas
+        # « Bind // Liberate », ni « Waste Land » « Wasteland ».
+        for ecriture in (str, cle):
             for position, ligne in enumerate(catalogue):
                 self._positions.setdefault(ecriture(ligne.normalized_name), position)
         self._positions.pop("", None)
+        # À part, sans espace ni ponctuation, pour ce que les statistiques écrivent
+        # « Summon:Fenrir » : « _____ Goblin » s'y confond avec le jeton « Goblin »,
+        # et le catalogue donne la carte avant lui.
+        self._compactes: dict[str, int] = {}
+        for position, ligne in enumerate(catalogue):
+            self._compactes.setdefault(compacte(ligne.normalized_name), position)
+        self._compactes.pop("", None)
 
         self.cartes = [Carte(
             nom=ligne.name, couleurs=frozenset(ligne.color_identity or ()),
@@ -178,10 +184,11 @@ class Referentiel:
     def position(self, nom: str | None) -> int | None:
         """La place d'une carte dans `cartes`, sous l'une ou l'autre de ses écritures."""
         entier = normalize_card_name(nom or "").strip()
-        for ecriture in (entier, cle(entier), compacte(entier)):
+        # « Wear //Tear » a ses deux faces : l'une d'elles peut être une autre carte.
+        for ecriture in (entier, re.sub(r"\s*//\s*", " // ", entier), cle(entier)):
             if ecriture in self._positions:
                 return self._positions[ecriture]
-        return None
+        return self._compactes.get(compacte(entier))
 
     def carte(self, nom: str | None) -> Carte | None:
         """Une carte du catalogue."""
@@ -553,13 +560,16 @@ def commandants_de_la_collection(session, user_id: int, mode: str = "available",
 
 
 def composition(session, user_id: int, commander: str, mode: str = "available",
-                seuil: float = SEUIL_COURANTE) -> dict | None:
+                seuil: float = SEUIL_COURANTE, deck_id: str = "") -> dict | None:
     """Les cartes les plus jouées d'un commandant, selon ce que la collection en a.
 
     `owned` reprend exactement le compte de la liste d'où l'on vient. Une carte
     possédée ou supposée, mais jouée dans un deck, va dans `elsewhere` : ni à
     portée, ni à acheter. `missing` ne contient que des cartes sans aucun
     exemplaire. None si le commandant n'a pas de statistiques.
+
+    Avec `deck_id`, les cartes de ce deck sont passées : retirées après coup des
+    vingt premières, elles n'en laissaient bientôt plus aucune.
     """
     ref = referentiel()
     commandant = ref.commandant(commander)
@@ -567,13 +577,14 @@ def composition(session, user_id: int, commander: str, mode: str = "available",
         return None
     inventaire = Inventaire.charger(session, user_id)
     portee = a_portee(ref, inventaire, mode)
+    deja = {ref.position(k) for k in inventaire.cartes_du_deck(deck_id)} if deck_id else ()
 
     owned: list[dict] = []
     elsewhere: list[dict] = []
     missing: list[dict] = []
     for position, taux in commandant.jouees(PALMARES):
         carte = ref.cartes[position]
-        if carte.courante(seuil):
+        if carte.courante(seuil) or position in deja:
             continue
         faits = inventaire.champs(portee.get(position, carte.nom))
         ligne = {"card_name": carte.nom, "inclusion_rate": round(taux, 1),

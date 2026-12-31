@@ -198,6 +198,21 @@ def test_un_nom_mal_ecrit_par_les_statistiques_retrouve_celui_du_catalogue():
         "Minsc &Boo, Timeless Heroes", "minsc &boo, timeless heroes")}
 
 
+def test_un_jeton_ne_prend_pas_le_nom_mal_ecrit_d_une_carte():
+    """« _____ Goblin » n'est pas le jeton « Goblin », ni « Bind // Liberate » « Bind »."""
+    lu = Referentiel(
+        [_carte("_____ Goblin"), _carte("Illusion // Reality"), _carte("Bind"),
+         _carte("Bind // Liberate"), _carte("Summon: Fenrir"),
+         _carte("Goblin", type_line="Token Creature"), _carte("Illusion", type_line="Token Creature")],
+        [Ligne(card_name=nom, global_frequency=1.0) for nom in (
+            "_____Goblin", "Illusion //Reality", "Bind //Liberate", "Summon:Fenrir", "Goblin")], [])
+    assert {ecrit: nom for ecrit, nom in lu.corrections.items() if ecrit != ecrit.lower()} == {
+        "_____Goblin": "_____ Goblin", "Illusion //Reality": "Illusion // Reality",
+        "Bind //Liberate": "Bind // Liberate", "Summon:Fenrir": "Summon: Fenrir"}
+    assert (lu.carte("Goblin").nom, lu.carte("Bind").nom) == ("Goblin", "Bind")
+    assert lu.ecritures("_____ Goblin") == ["_____ Goblin", "_____Goblin"]
+
+
 def test_un_titre_de_deck_n_est_pas_un_commandant(ref):
     assert ref.commandant("B3") is None
     assert ref.commandant("Krark & EDH") is None
@@ -429,6 +444,15 @@ def test_le_detail_garde_ce_que_lit_la_creation_d_un_deck(session):
     entree = commandants_de_la_collection(session, CELUI_QUI_CHERCHE)["commanders"][0]
     assert {"commander", "commander_image", "card_count", "total_value"} <= entree.keys()
     assert composition(session, SANS_RIEN, "Personne") is None
+
+
+def test_un_deck_a_terminer_recoit_les_cartes_qui_lui_manquent_encore(session, monkeypatch):
+    """Retirées après coup des vingt premières, celles du deck ne laissaient bientôt rien."""
+    monkeypatch.setattr(matcher, "MANQUANTES", 1)
+    _deck(session, "a", "Atraxa", "Etude", "Dime")
+    detail = composition(session, CELUI_QUI_CHERCHE, "Atraxa", deck_id="a")
+    assert [c["card_name"] for c in detail["missing"]] == ["Pont // Verso"]
+    assert (detail["missing_count"], detail["owned"], detail["elsewhere"]) == (2, [], [])
 
 
 # ── À la place d'un autre ────────────────────────────────────────────────────

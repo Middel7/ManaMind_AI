@@ -48,6 +48,7 @@ def recalcul(monkeypatch):
         script.main()
         return journal
 
+    lancer.journal = journal
     return lancer
 
 
@@ -79,6 +80,7 @@ def test_sans_un_seul_deck_rien_n_est_efface(recalcul):
     """`deck_cards` n'est remplie que sur le poste de travail."""
     with pytest.raises(SystemExit, match="deck_cards est vide"):
         recalcul(deck_cards=[[]], deck_stat_commander=[["Ezuri"]])
+    assert recalcul.journal == ["lit deck_cards"]
 
 
 def test_calculer_un_commandant_ne_retire_pas_les_autres(recalcul):

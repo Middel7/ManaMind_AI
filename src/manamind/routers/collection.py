@@ -548,6 +548,7 @@ def api_commander_build(
     request: Request,
     mode: str = Query(default="available", pattern="^(available|all)$"),
     staple_threshold: float = Query(default=SEUIL_COURANTE, ge=0.0, le=100.0),
+    deck: str = Query(default="", description="Deck à compléter : ses cartes sont passées"),
 ) -> Response:
     """
     Détail d'un commandant : ses cartes les plus jouées que l'on a sous la main,
@@ -558,7 +559,7 @@ def api_commander_build(
     """
     user = _user(request)
     with SessionLocal() as session:
-        detail = composition(session, user["id"], commander, mode, staple_threshold)
+        detail = composition(session, user["id"], commander, mode, staple_threshold, deck)
     if detail is None:
         return _json_response({"error": f"Aucune statistique pour « {commander} »."},
                               status_code=404)

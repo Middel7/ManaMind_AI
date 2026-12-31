@@ -337,7 +337,7 @@
       <div class="card-grid">${MM.cardSkeletons(8)}</div>`,
     async read() {
       const data = await MM.api.get(endpoint());
-      const names = MM.commanders(data.deck.commander);
+      const names = MM.commanders(data.deck);
       const info = await MM.resolveCards([data.deck.commander, ...names]);
       return { ...data, names, info };
     },
@@ -626,37 +626,52 @@
 
   /* ── Propositions ─────────────────────────────────────────────────────── */
 
+  const SHOWN = 30;   // cartes proposees par vue
+
   const ideas = {
     grey: () => `<div class="card-grid">${MM.cardSkeletons(6)}</div>`,
     async read() {
       const { commander: name } = deck;
       const [{ results }, sheet] = await Promise.all([
-        MM.api.get('/api/collection-suggest' + MM.api.qs({ top: 30, commander: name })),
+        MM.api.get('/api/collection-suggest' + MM.api.qs({ top: 300, commander: name })),
         // Un commandant sans statistiques n'a pas de fiche.
-        MM.api.get(`/api/v2/commander-build/${encodeURIComponent(name)}?mode=available`)
+        MM.api.get(`/api/v2/commander-build/${encodeURIComponent(name)}`
+          + MM.api.qs({ mode: 'available', deck: deck.deck_id }))
           .catch(({ message }) => ({ elsewhere: [], missing: [], message })),
       ]);
-      const info = await MM.resolveCards(results.map(nameOf));
-      return { ...sheet, yours: results.map((card) => ({ ...info[nameOf(card)], ...card })) };
+      // Les supposees a part : melees aux autres, elles prenaient la place de cartes
+      // que l'on a vraiment.
+      const near = (status) => results.filter((card) => card.status === status
+        && !inDeck(nameOf(card))).slice(0, SHOWN);
+      const yours = [...near('free'), ...near('assumed')];
+      const info = await MM.resolveCards(yours.map(nameOf));
+      return { ...sheet, yours: yours.map((card) => ({ ...info[nameOf(card)], ...card })) };
     },
-    show({ yours, elsewhere, missing, message }) {
+    show({ yours, elsewhere, missing, missing_count: lacking, message }) {
       const host = el('#ideas');
       const rest = (list) => list.filter((card) => !inDeck(nameOf(card)) && !outside(card).length)
         .map((card) => ({ image_normal: card.image_url, ...card }));
-      const free = rest(yours);
-      const usable = new Set(free.map((card) => MM.cardKey(nameOf(card))));
+      const usable = new Set(yours.map((card) => MM.cardKey(nameOf(card))));
+      const mine = (status) => rest(yours.filter((card) => card.status === status));
+      const first = (list) => (list.length === SHOWN ? ` Voici les ${SHOWN} plus jouées.` : '');
+      const [free, assumed, wanted] = [mine('free'), mine('assumed'), rest(missing)];
       const known = deck.collection_known;
       const views = [
         { key: 'owned', label: 'Vos cartes', short: 'À vous', list: free, hidden: !known,
-          text: 'Celles que vous pouvez ajouter sans rien retirer à vos autres decks.',
+          text: 'Celles que vous pouvez ajouter sans rien retirer à vos autres decks.' + first(free),
           none: 'Aucune carte libre de votre collection n’est jouée avec ce commandant.' },
+        { key: 'assumed', label: 'À vérifier', list: assumed, hidden: !known,
+          text: 'Vos extensions ouvertes ont pu vous les donner : regardez si vous les avez avant de '
+            + `compter dessus.${first(assumed)}` },
         { key: 'elsewhere', label: 'Dans vos decks', short: 'En deck',
           list: rest(elsewhere).filter((card) => !usable.has(MM.cardKey(nameOf(card)))),
           text: 'D’autres de vos decks les jouent déjà. Les ajouter ici ne les en retire pas.' },
         { key: 'missing', label: known ? 'À acheter' : 'Ses cartes les plus jouées',
-          short: known ? '' : 'Plus jouées', list: rest(missing),
-          text: known ? 'Vous n’en avez aucun exemplaire. Les ajouter au deck ne change pas votre '
-            + 'collection.' : '',
+          short: known ? '' : 'Plus jouées', list: wanted,
+          text: [known && 'Vous n’en avez aucun exemplaire. Les ajouter au deck ne change pas votre '
+            + 'collection.', lacking > wanted.length
+            && `Voici les ${fmt.int(wanted.length)} plus jouées, sur ${fmt.int(lacking)}.`]
+            .filter(Boolean).join(' '),
           none: 'Ses cartes les plus jouées sont déjà dans ce deck ou dans votre collection.' },
       ].filter(({ list, hidden, none }) => !hidden && (list.length || none));
 
@@ -666,10 +681,10 @@
             + 'cartes par leur nom.' });
         return;
       }
-      const first = views.find(({ key }) => key === state.view)
+      const open = views.find(({ key }) => key === state.view)
         || views.find(({ list }) => list.length);
       MMCommanders.lists(host, {
-        view: first.key,
+        view: open.key,
         views: views.map(({ list, text, none, ...view }) => ({ ...view, count: list.length,
           body: () => `
             ${MM.availability.emptyNote(list)}
