@@ -13,6 +13,7 @@ import io
 import json
 from contextlib import nullcontext
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -436,6 +437,13 @@ def test_le_mana_demande_garde_ses_symboles():
     assert mana_fr("{U}{U}{B}") == "{U}{U}{B}"
     assert mana_fr("{G} at most") == "{G} au plus"
     assert mana_fr("enough to cast everything") is None
+
+
+@pytest.mark.parametrize("page", ["deck_detail.html", "improve.html", "legal.html"])
+def test_une_page_qui_nomme_des_combos_renvoie_a_leur_source(page):
+    """Commander Spellbook laisse reprendre ses données à cette condition."""
+    texte = (Path(__file__).parents[1] / page).read_text(encoding="utf-8")
+    assert 'href="https://commanderspellbook.com' in texte
 
 
 def test_aucune_traduction_ne_laisse_de_trou():

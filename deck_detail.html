@@ -513,6 +513,9 @@
   const longDate = (iso) => new Date(iso)
     .toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   const NEW_TAB = `${MM.icons.external}<span class="sr-only">(nouvel onglet)</span>`;
+  // Commander Spellbook demande que ses donnees renvoient a leur source.
+  const COMBO_SOURCE = `<a href="https://commanderspellbook.com/" target="_blank" rel="noopener"
+    >Commander Spellbook<span class="sr-only"> (nouvel onglet)</span></a>`;
 
   /** Ce que regarde l'estimation. `key` : la cle du serveur. */
   const CRITERIA = [
@@ -544,7 +547,8 @@
           <p class="row__title">${label}</p>
           <p class="small">${blind ? 'Analyse indisponible'
             : (names.length ? esc(some(names, 6)) : none)}</p>
-          <p class="row__sub">${rule}</p>
+          <p class="row__sub">${rule}${key === 'combos' && names.length
+            ? ` Source : ${COMBO_SOURCE}.` : ''}</p>
         </div>
         <div class="row__aside">${effect}</div>
       </div>`;
@@ -747,9 +751,8 @@
         <p>Seuls sont cherchés les combos de deux cartes nommées : ni ceux de trois cartes, ni ceux
           dont l’une se choisit librement.</p>
         ${unknownCards(combos.unknown_cards)}
-        <p>Combos : <a href="https://commanderspellbook.com/" target="_blank" rel="noopener"
-          >Commander Spellbook<span class="sr-only"> (nouvel onglet)</span></a>, une base tenue par
-          la communauté, vérifiée le ${longDate(combos.synced_at)}.</p>
+        <p>Combos : ${COMBO_SOURCE}, une base tenue par la communauté, vérifiée le
+          ${longDate(combos.synced_at)}.</p>
       </div>`;
   }
 
@@ -1311,6 +1314,10 @@
     }
 
     const isPinned = (card) => pinned.has(cardKey(card.card_name));
+    const wantedMenu = (added) => [
+      ...(added ? [] : [{ label: 'Ajouter au deck', act: 'include', icon: 'plus' }]),
+      { label: 'Retirer de mes achats', act: 'buylist', icon: 'check' },
+    ];
     function tile(card) {
       const name = card.card_name;
       const shared = {
@@ -1319,13 +1326,9 @@
         note: card.inclusion_rate != null ? `${fmt.dec(card.inclusion_rate, 1)} % des decks` : '',
         ...fastFlag(card.fast_mana),
       };
-      return MM.cardTile({ ...info[name], card_name: name }, isPinned(card) ? {
-        ...shared, variant: 'buy',
-        menu: [
-          ...(shared.deckQty ? [] : [{ label: 'Ajouter au deck', act: 'include', icon: 'plus' }]),
-          { label: 'Retirer de mes achats', act: 'buylist', icon: 'check' },
-        ],
-      } : { ...shared, variant: 'analysis', move: 'add', buylist: false });
+      return MM.cardTile({ ...info[name], card_name: name }, isPinned(card)
+        ? { ...shared, variant: 'buy', menu: wantedMenu(shared.deckQty) }
+        : { ...shared, variant: 'analysis', move: 'add', buylist: false });
     }
 
     const grid = (list) => `<div class="card-grid">${list.map(tile).join('')}</div>`;
@@ -1356,10 +1359,16 @@
         if (act === 'include') {
           const result = await MM.api.post('/api/deck-card/add',
             { deck_id: deckId, commander: deck.commander, card_name: name });
+          // La vignette attend sur place que le deck relu la range parmi les siennes :
+          // retiree avant, elle emportait le focus.
+          MM.updateTile(button, { options: {
+            deckQty: result.deck_quantity, menu: wantedMenu(true) } });
           document.dispatchEvent(new CustomEvent('mm:card-change', { detail: {
             card_name: name, scope: 'deck', delta: 1, id: null, count: result.deck_quantity, result } }));
           MM.toast.ok(`${name} ajoutée à ${deck.name}.`);
-        } else if (pinned.has(key)) {
+          return;
+        }
+        if (pinned.has(key)) {
           await MM.api.del('/api/v2/buylist/pinned'
             + MM.api.qs({ card_name: name, deck_id: deckId }));
           pinned.delete(key);
