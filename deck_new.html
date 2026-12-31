@@ -183,9 +183,9 @@
           </section>`,
         others.length && `
           <section class="section compo">
-            <h2 class="h3">Sans deck connu</h2>
-            <p class="muted small">Aucun des decks que nous connaissons ne les joue seuls comme
-              commandant : l’écran ne pourra pas vous proposer de cartes.</p>
+            <h2 class="h3">${known.length ? 'Autres légendes' : 'Légendes'} à ce nom</h2>
+            <p class="muted small">Quand nous ne connaissons aucun deck d’un commandant, l’écran
+              n’a pas de cartes à vous proposer.</p>
             <div class="card-grid">${others.map((card) => MM.cardTile(card, {
               variant: 'discover', primary: CREATE, menu: ['commander'], without: ['buy', 'sell'],
             })).join('')}</div>

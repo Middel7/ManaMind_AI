@@ -255,9 +255,10 @@
     show({ cards }) {
       const term = state.q.toLowerCase();
       // Le nom entier, anglais ou traduit, tape ou repris d'une recherche
-      // recente : il n'y a plus rien a choisir.
-      const exact = cards.find((card) => [card.name, card.printed_name]
-        .some((name) => MM.cardKey(name) === MM.cardKey(state.q)));
+      // recente : il n'y a plus rien a choisir. « Life » n'est que la moitie de
+      // Life // Death, et repond a soixante cartes : la liste reste ouverte.
+      const exact = cards.find((card) => (cards.length === 1 || !card.name.includes(' // '))
+        && [card.name, card.printed_name].some((name) => MM.cardKey(name) === MM.cardKey(state.q)));
       if (exact && exact.name !== unknownCard) { correct({ card: exact.name }); return; }
       MM.announce(cards.length ? fmt.plural(cards.length, 'carte trouvée', 'cartes trouvées')
         : 'Aucune carte trouvée');

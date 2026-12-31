@@ -7,6 +7,7 @@ la collection d'un autre — tous recevaient les propositions du compte 1.
 from __future__ import annotations
 
 import inspect
+import re
 from types import SimpleNamespace as Ligne
 
 import pytest
@@ -21,6 +22,7 @@ from manamind.card_commander_matcher import (
     PALMARES, Referentiel, cle_commandant, commandants_de_la_collection, composition,
     suggest_commanders,
 )
+from manamind.deck_import.catalogue import fold
 from manamind.disponibilite import Inventaire
 from manamind.routers import collection as routes_collection
 
@@ -571,6 +573,31 @@ def test_les_routes_repondent_pour_le_compte_connecte(connecte, session):
         assert reponse.status_code == 200, (route, reponse.text)
     trouves = connecte.get("/api/commander-search?q=at").json()
     assert _noms(trouves, "commanders")[0] == "Atraxa"
+
+
+@pytest.mark.parametrize("saisie, imprime", [
+    ("coeur", "Brigid, cœur du clachan"), ("Deesse", "Esika, déesse de l'Arbre"),
+    ("K’rrik", "K'rrik, fils de Yagmoth"),
+])
+def test_un_commandant_se_cherche_comme_on_le_tape(connecte, monkeypatch, saisie, imprime):
+    """Sans ligature, sans accent, ou avec l'apostrophe d'un téléphone."""
+    recu = {}
+    monkeypatch.setattr(
+        routes_collection, "chercher_commandants",
+        lambda _session, _user_id, nom, motif, _limite: recu.update(nom=nom, motif=motif) or [])
+    reponse = connecte.get("/api/commander-search", params={"q": saisie})
+    assert reponse.json() == {"commanders": []}
+    assert recu["nom"] in fold(imprime)
+    assert re.search(recu["motif"], imprime, re.IGNORECASE)
+
+
+def test_un_commandant_trouve_par_son_nom_francais_le_montre(session, monkeypatch):
+    monkeypatch.setattr(matcher, "_NOMS_FRANCAIS_SQL", text(
+        "SELECT 'Esika // The Prismatic Bridge' AS name, 'Cœur de l''Arbre' AS printed_name"
+        " WHERE :motif = 'coeur'"))
+    trouve, = matcher.chercher_commandants(session, CELUI_QUI_CHERCHE, "coeur", "coeur")
+    assert (trouve["commander"], trouve["printed_name"]) == (
+        "Esika // The Prismatic Bridge", "Cœur de l'Arbre")
 
 
 def test_le_deck_d_un_autre_compte_est_introuvable(connecte, session):

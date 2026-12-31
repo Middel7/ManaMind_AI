@@ -26,6 +26,7 @@ from sqlalchemy import bindparam, text
 
 from .commanders import join_commanders, split_commanders
 from .db.engine import SessionLocal
+from .deck_import.catalogue import fold
 from .disponibilite import SUPPOSEE, Inventaire, cle
 from .nouveautes import compacte
 
@@ -585,30 +586,33 @@ _NOMS_FRANCAIS_SQL = text("""
     SELECT DISTINCT c.name, p.printed_name
     FROM scryfall_card_printings p
     JOIN scryfall_cards c ON c.id = p.card_id
-    WHERE p.lang = 'fr' AND p.printed_name ILIKE :motif AND c.type_line LIKE 'Legendary%'
+    WHERE p.lang = 'fr' AND p.printed_name ~* :motif AND c.type_line LIKE 'Legendary%'
     ORDER BY c.name, p.printed_name
 """)
 
 
-def chercher_commandants(session, user_id: int, saisie: str, limite: int = 12) -> list[dict]:
-    """Les commandants dont le nom, anglais ou français, contient la saisie."""
+def chercher_commandants(session, user_id: int, nom: str, motif: str,
+                         limite: int = 12) -> list[dict]:
+    """Les commandants dont le nom, anglais ou français, contient la saisie.
+
+    `nom` est la saisie telle que `fold` l'écrit, `motif` l'expression qui la
+    reconnaît dans un nom imprimé : « coeur » y trouve « Cœur ».
+    """
     ref = referentiel()
-    terme = normalize_card_name(saisie).strip()
-    if len(terme) < 2:
+    if len(nom) < 2:
         return []
     francais: dict[str, str] = {}
     # L'index des noms imprimés ne sert qu'à partir de trois lettres.
-    if len(terme) >= 3:
-        motif = "".join(c for c in saisie.strip() if c not in "%_\\")
-        for ligne in session.execute(_NOMS_FRANCAIS_SQL, {"motif": f"%{motif}%"}):
+    if len(nom) >= 3:
+        for ligne in session.execute(_NOMS_FRANCAIS_SQL, {"motif": motif}):
             francais.setdefault(ligne.name, ligne.printed_name)
 
     trouves = []
     for commandant in ref.commandants.values():
-        nom = normalize_card_name(commandant.nom)
+        anglais = fold(commandant.nom)
         traduit = next((francais[n] for n in commandant.cartes if n in francais), None)
-        if terme in nom or traduit:
-            debut = nom.startswith(terme) or normalize_card_name(traduit or "").startswith(terme)
+        if nom in anglais or traduit:
+            debut = anglais.startswith(nom) or fold(traduit or "").startswith(nom)
             trouves.append((not debut, -commandant.decks, commandant.nom, commandant, traduit))
     trouves.sort(key=lambda t: t[:3])
 

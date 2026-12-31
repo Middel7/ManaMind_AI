@@ -230,17 +230,6 @@ def main() -> None:
 
         log.info("%d commandant(s) à projeter.", len(commanders))
 
-        # Le recalcul complet repart d'une table vide : sans cela, un commandant
-        # disparu de deck_cards (decks supprimés, nom normalisé autrement) n'est
-        # plus dans la liste ci-dessus, donc jamais réécrit — ses stats obsolètes
-        # survivraient indéfiniment. Projeter un seul commandant ne vide rien :
-        # project_commander() purge déjà les siennes, et les 1 700 autres n'ont
-        # pas à disparaître pour lui.
-        if not args.commander:
-            session.execute(text("TRUNCATE TABLE deck_stat_commander"))
-            session.execute(text("TRUNCATE TABLE deck_stat_commander_curve"))
-            session.commit()
-
         t0 = time.time()
         total_decks = 0
         total_cards = 0
@@ -258,6 +247,17 @@ def main() -> None:
                 )
 
         if not args.commander:
+            # Un commandant disparu de deck_cards (decks supprimés, nom normalisé
+            # autrement) n'est plus dans la liste ci-dessus : rien n'a réécrit ses
+            # statistiques, qui survivraient indéfiniment. Elles partent ici, et
+            # non avec un TRUNCATE avant de commencer : le site lit ces tables
+            # pendant les vingt minutes du calcul, et gardait en mémoire un
+            # référentiel à moitié rempli.
+            for table in ("deck_stat_commander", "deck_stat_commander_curve"):
+                session.execute(
+                    text(f"DELETE FROM {table} WHERE commander <> ALL(CAST(:noms AS text[]))"),
+                    {"noms": commanders})
+            session.commit()
             n = recompute_global_stats(session)
             log.info("deck_stat_global : %d cartes distinctes.", n)
 
