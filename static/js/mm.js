@@ -437,9 +437,26 @@
      compte que s'il vise encore la meme chose, redessinee ou non. */
   const DOUBLE_MS = 500;     // la duree d'un double-clic sous Windows
   const PRESSABLE = 'a, button, input, select, textarea, label, summary, [data-pick]';
-  let press = null;          // le dernier appui : ce qu'il visait, quand et ou
+  const PRESS_KEY = 'mm_press';
+  let press = lastPress();   // le dernier appui : ce qu'il visait, quand et ou
   let stray = false;         // l'appui en cours vise autre chose que le precedent
   let presses = 0;           // ceux que cette page a vus
+
+  /** Celui de la page d'avant : elle s'est ouverte sous le doigt. */
+  function lastPress() {
+    try {
+      const [at, x, y] = JSON.parse(sessionStorage.getItem(PRESS_KEY));
+      return { at: at - performance.timeOrigin, x, y };
+    } catch { return null; }
+  }
+
+  window.addEventListener('pagehide', () => {
+    if (!press) return;
+    try {
+      sessionStorage.setItem(PRESS_KEY,
+        JSON.stringify([press.at + performance.timeOrigin, press.x, press.y]));
+    } catch { /* sans stockage */ }
+  });
 
   /** Ce qui reste d'un element quand la page l'a redessine. */
   function pressed(item) {
@@ -467,10 +484,8 @@
 
   // `detail` compte les clics d'affilee ; il est nul au clavier ou depuis un
   // script. Un second clic sans premier : celui-ci est tombe sur la page d'avant.
-  // Au doigt, un second temps un peu lent compte pour un : l'heure le trahit.
   window.addEventListener('click', (event) => {
-    const late = presses < 2 && (event.detail > 1 || event.timeStamp < DOUBLE_MS);
-    if (!event.detail || !(stray || late)) return;
+    if (!event.detail || !(stray || (event.detail > 1 && presses < 2))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
