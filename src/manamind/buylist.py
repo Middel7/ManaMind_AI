@@ -22,6 +22,7 @@ from sqlalchemy import text
 
 from .collection_advisor import _cmd_freq_db, _normalize
 from .db.engine import SessionLocal
+from .disponibilite import nom_sql
 from .nouveautes import (
     FENETRE_MOIS,
     _cartes_recentes,
@@ -90,9 +91,9 @@ def _lands(session, names: set[str]) -> set[str]:
     """
     if not names:
         return set()
-    rows = session.execute(text("""
+    rows = session.execute(text(f"""
         WITH n AS (
-            SELECT DISTINCT x AS raw, mm_normalize_name(x) AS nk
+            SELECT DISTINCT x AS raw, {nom_sql("x")} AS nk
             FROM unnest(CAST(:names AS text[])) AS x
         )
         SELECT n.raw, c.type_line
@@ -260,11 +261,12 @@ def pin_card(user_id: int, card_name: str, deck_id: str | None = None) -> str | 
     with SessionLocal() as session:
         # Le nom du catalogue, et non la saisie : c'est lui que l'affichage,
         # l'export et la résolution des illustrations attendent.
-        name = session.execute(text("""
+        nom = nom_sql(":n")
+        name = session.execute(text(f"""
             SELECT c.name FROM scryfall_cards c
-            WHERE c.normalized_name = mm_normalize_name(:n)
-               OR split_part(c.normalized_name, ' // ', 1) = mm_normalize_name(:n)
-            ORDER BY (c.normalized_name = mm_normalize_name(:n)) DESC, c.id
+            WHERE c.normalized_name = {nom}
+               OR split_part(c.normalized_name, ' // ', 1) = {nom}
+            ORDER BY (c.normalized_name = {nom}) DESC, c.id
             LIMIT 1
         """), {"n": card_name}).scalar()
         if name is None:

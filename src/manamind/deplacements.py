@@ -154,7 +154,10 @@ def _deplacables(session, cles: Iterable[str]) -> set[str]:
         FROM unnest(CAST(:cles AS text[])) AS n(cle)
         JOIN scryfall_cards sc ON split_part(sc.normalized_name, ' // ', 1) = n.cle
         JOIN scryfall_card_printings p ON p.card_id = sc.id
-        WHERE sc.type_line NOT LIKE 'Card%' AND sc.type_line NOT ILIKE '%Land%'
+        -- Un jeton porte parfois le nom de la carte dont il est la copie, en
+        -- commune : jugée sur lui, une rare passait pour facile à racheter.
+        WHERE sc.type_line NOT LIKE 'Card%' AND sc.type_line NOT ILIKE '%Token%'
+          AND sc.type_line NOT ILIKE '%Land%'
         GROUP BY n.cle
         HAVING bool_or(p.rarity IN ('rare', 'mythic'))
            AND NOT bool_or(p.rarity IN ('common', 'uncommon')

@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from manamind import disponibilite
-from manamind.disponibilite import Faits, Inventaire, cle
+from manamind.disponibilite import Faits, Inventaire, cle, cle_sql, nom_sql
 
 
 @pytest.fixture
@@ -105,6 +105,21 @@ def test_la_cle_se_replie_sur_la_face_avant_sans_accents():
     assert cle("Lim-Dûl's Vault") == "lim-dul's vault"
     assert cle("Sink into Stupor // Soporific Springs") == cle("sink into stupor ")
     assert cle(None) == ""
+
+
+@pytest.mark.parametrize("ecriture", [
+    "Heliod, the Radiant Dawn",
+    "Heliod, the Radiant Dawn // Heliod, the Warped Eclipse",
+    "Heliod, the Radiant Dawn / Heliod, the Warped Eclipse",
+])
+def test_la_base_lit_un_nom_comme_l_application(session, ecriture):
+    """Une fiche, un retrait et un compte qui ne liraient pas « A / B » de la même
+    façon annonceraient une carte possédée, puis la diraient absente."""
+    cle_lue, nom_lu = session.execute(
+        text(f"SELECT {cle_sql(':n')}, {nom_sql(':n')}"), {"n": ecriture}).one()
+    assert cle_lue == cle(ecriture) == "heliod, the radiant dawn"
+    # Le nom entier s'écrit comme dans le catalogue, seule forme que son index connaît.
+    assert " / " not in nom_lu
 
 
 # ── L'inventaire ─────────────────────────────────────────────────────────────

@@ -40,6 +40,7 @@ from sqlalchemy import text
 
 from manamind.commanders import is_commander
 from manamind.db.engine import SessionLocal
+from manamind.disponibilite import nom_sql
 
 EXPORT_URL = "https://json.commanderspellbook.com/variants.json.gz"
 COMBO_URL = "https://commanderspellbook.com/combo/{id}/"
@@ -885,9 +886,9 @@ def _text(source: str, french: str | None) -> dict:
 # Les cartes d'un compte, ou d'un seul deck quand `did` est donné. Le commandant
 # en fait partie : bien des decks importés ne le portent pas dans leur liste.
 # « A / B » se lit comme « A // B », l'écriture du catalogue.
-DECK_NAMES_SQL = """
+DECK_NAMES_SQL = f"""
     SELECT DISTINCT deck_id, card_name,
-           replace(mm_normalize_name(card_name), ' / ', ' // ') AS nn
+           {nom_sql("card_name")} AS nn
     FROM (
         SELECT deck_id, card_name FROM user_deck_cards WHERE user_id = :uid
         UNION ALL
@@ -938,13 +939,13 @@ _COMBOS_SQL = text(f"""
 
 # Cartes de la liste que le catalogue ne connaît ni sous ce nom, ni sous celui
 # d'une face avant : l'analyse ne peut rien dire d'elles.
-_UNKNOWN_SQL = text("""
+_UNKNOWN_SQL = text(f"""
     WITH unmatched AS MATERIALIZED (
-        SELECT dc.card_name, replace(mm_normalize_name(dc.card_name), ' / ', ' // ') AS nn
+        SELECT dc.card_name, {nom_sql("dc.card_name")} AS nn
         FROM user_deck_cards dc
         WHERE dc.user_id = :uid AND dc.deck_id = :did AND NOT EXISTS (
             SELECT 1 FROM scryfall_cards c
-            WHERE c.normalized_name = replace(mm_normalize_name(dc.card_name), ' / ', ' // '))
+            WHERE c.normalized_name = {nom_sql("dc.card_name")})
     )
     SELECT card_name FROM unmatched u
     WHERE NOT EXISTS (

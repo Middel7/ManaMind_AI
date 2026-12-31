@@ -29,6 +29,7 @@ from functools import lru_cache
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from manamind.disponibilite import nom_sql
 from manamind.recommandations import arrondi, cle_de_liste, situer
 
 # Nombre de catégories montrées par l'analyse poussée.
@@ -292,9 +293,9 @@ def _key(name: str) -> str:
 # fois : normaliser des deux côtés d'une jointure la rend quadratique. Une carte
 # recto-verso s'écrit tantôt « A // B », tantôt « A » seule : la face avant est
 # rapprochée à part, sur la courte liste des cartes à deux faces.
-_TAGS_SQL = """
+_TAGS_SQL = f"""
 WITH names AS (SELECT DISTINCT unnest(CAST(:names AS TEXT[])) AS n),
-keyed AS (SELECT n, mm_normalize_name(n) AS k FROM names),
+keyed AS (SELECT n, {nom_sql("n")} AS k FROM names),
 fronts AS (
     SELECT id, split_part(normalized_name, ' // ', 1) AS f
     FROM scryfall_cards

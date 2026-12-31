@@ -26,7 +26,7 @@ from manamind.db.engine import SessionLocal
 from manamind.deck_bracket import (
     BRACKETS, bracket_detail, compatible_game_changers, deck_brackets,
 )
-from manamind.disponibilite import Inventaire
+from manamind.disponibilite import Inventaire, cle_sql, nom_sql
 
 from ._shared import _json_response
 
@@ -106,10 +106,10 @@ _PRICE_SQL = """
 # « A / B » s'y lit « A // B ». Un recto verso que le deck ne nomme que par sa
 # face avant sortait sans image, sans type, sans prix et sans ses jetons : son
 # nom complet se cherche à part, pour ne parcourir le catalogue que s'il en reste.
-_LISTED_SQL = """
+_LISTED_SQL = f"""
     written AS MATERIALIZED (
         SELECT card_name, quantity,
-               replace(mm_normalize_name(card_name), ' / ', ' // ') AS nn
+               {nom_sql("card_name")} AS nn
         FROM user_deck_cards
         WHERE user_id = :uid AND deck_id = :did
     ),
@@ -550,10 +550,10 @@ async def api_set_commander(deck_id: str, request: Request) -> Response:
                     {"error": "Un deck garde au moins un commandant"}, status_code=400)
             commander = join_commanders(remaining)
         else:
-            in_deck = session.execute(text("""
+            in_deck = session.execute(text(f"""
                 SELECT 1 FROM user_deck_cards
                 WHERE user_id = :uid AND deck_id = :did
-                  AND mm_normalize_name(card_name) = mm_normalize_name(:card)
+                  AND {cle_sql("card_name")} = {cle_sql(":card")}
             """), {"uid": user["id"], "did": deck_id, "card": card_name}).scalar()
             if not in_deck:
                 return _json_response(

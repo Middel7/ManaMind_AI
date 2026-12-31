@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import text
 
 from manamind.db.engine import SessionLocal
-from manamind.disponibilite import LIBRE, UTILISEE, Inventaire, cle_sql
+from manamind.disponibilite import LIBRE, UTILISEE, Inventaire, cle_sql, nom_sql
 from manamind.disponibilite import cle as _key
 
 # Cache des agregats du dashboard : { user_id: (timestamp, stats) }
@@ -56,7 +56,7 @@ SORTS = {
 # le nombre de pourcents a echapper depend du chemin d'execution de chacune.
 
 # Bloc SQL commun : resout impression, carte, prix et extension d'un exemplaire.
-_ENRICH_SQL = """
+_ENRICH_SQL = f"""
     -- Impression exacte de l'exemplaire. Elle fait foi pour tout ce qui le
     -- decrit — illustration, extension, rarete, prix —, Secret Lair compris :
     -- l'ecart de ces editions ne vaut que pour une illustration choisie par
@@ -95,8 +95,8 @@ _ENRICH_SQL = """
         FROM user_preferred_printings pref
         JOIN scryfall_card_printings p ON p.scryfall_id = pref.scryfall_id
         WHERE pref.user_id = uc.user_id
-          AND pref.card_key = split_part(
-                COALESCE(sc.normalized_name, mm_normalize_name(uc.card_name)), ' // ', 1)
+          AND pref.card_key = COALESCE(split_part(sc.normalized_name, ' // ', 1),
+                                       {cle_sql("uc.card_name")})
     ) pp ON TRUE
 
     -- Cote de l'exemplaire : le dernier releve Cardmarket de son edition.
@@ -667,17 +667,18 @@ def _resolve_printing(session: Any, name: str, set_code: str | None,
         WHERE LOWER(code) = LOWER(:set) AND set_type = 'memorabilia'
     """), {"set": set_code}).scalar())
     row = None
+    nom = nom_sql(":name")
     for edition in ([set_code, None] if art_set else [set_code]):
-        row = session.execute(text("""
+        row = session.execute(text(f"""
         SELECT p.id, p.card_id, p.scryfall_id, p.set_code, p.collector_number
         FROM scryfall_card_printings p
         JOIN scryfall_cards c ON c.id = p.card_id
-        WHERE (c.normalized_name = mm_normalize_name(:name)
-               OR split_part(c.normalized_name, ' // ', 1) = mm_normalize_name(:name))
+        WHERE (c.normalized_name = {nom}
+               OR split_part(c.normalized_name, ' // ', 1) = {nom})
           AND c.type_line NOT LIKE 'Card%'
           AND p.lang = 'en'
           AND (:set IS NULL OR p.set_code = LOWER(:set))
-        ORDER BY (c.normalized_name = mm_normalize_name(:name)) DESC,
+        ORDER BY (c.normalized_name = {nom}) DESC,
                  (p.set_code NOT ILIKE 'sl%' AND LOWER(p.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
                  (p.digital IS NOT TRUE) DESC,
                  (p.image_normal IS NOT NULL) DESC, p.released_at DESC NULLS LAST
@@ -703,13 +704,14 @@ def _resolve_printing(session: Any, name: str, set_code: str | None,
 
 def _resolve_card_id(session: Any, name: str) -> int | None:
     """La carte designee par un nom, sans s'occuper de l'edition."""
-    return session.execute(text("""
+    nom = nom_sql(":name")
+    return session.execute(text(f"""
         SELECT sc.id FROM scryfall_cards sc
-        WHERE (sc.normalized_name = mm_normalize_name(:name)
-               OR split_part(sc.normalized_name, ' // ', 1) = mm_normalize_name(:name))
+        WHERE (sc.normalized_name = {nom}
+               OR split_part(sc.normalized_name, ' // ', 1) = {nom})
           -- Cartes d'art (« Card // Card ») : hors du projet.
           AND sc.type_line NOT LIKE 'Card%'
-        ORDER BY (sc.normalized_name = mm_normalize_name(:name)) DESC,
+        ORDER BY (sc.normalized_name = {nom}) DESC,
                  (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = sc.id AND q.digital IS NOT TRUE)) DESC,
                  (sc.type_line NOT ILIKE '%Token%') DESC, sc.id
         LIMIT 1
@@ -976,7 +978,7 @@ def set_item_printing(user_id: int, item_id: int, scryfall_id: str,
 # Cle d'une carte dans les preferences d'edition : son nom normalise, replie
 # sur la face avant comme partout ailleurs — les listes ne citent souvent
 # qu'elle d'une carte recto-verso.
-_CARD_KEY_SQL = "split_part(mm_normalize_name(:name), ' // ', 1)"
+_CARD_KEY_SQL = cle_sql(":name")
 
 
 def set_preferred_printing(user_id: int, card_name: str, scryfall_id: str) -> dict | None:
@@ -1202,10 +1204,10 @@ def _card_ids_by_name(session: Any, names: set[str]) -> dict[str, int | None]:
     """
     if not names:
         return {}
-    rows = session.execute(text("""
+    rows = session.execute(text(f"""
         SELECT DISTINCT ON (w.name) w.name, sc.id
         FROM unnest(CAST(:names AS text[])) AS w(name)
-        JOIN scryfall_cards sc ON sc.normalized_name = mm_normalize_name(w.name)
+        JOIN scryfall_cards sc ON sc.normalized_name = {nom_sql("w.name")}
         WHERE sc.type_line NOT LIKE 'Card%'
         ORDER BY w.name,
                  (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = sc.id AND q.digital IS NOT TRUE)) DESC,

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from manamind.commanders import split_commanders
 from manamind.db.engine import SessionLocal
+from manamind.disponibilite import cle_sql, nom_sql
 
 
 def _normalize(name: str) -> str:
@@ -239,12 +240,11 @@ def _deck_line(sess, user_id: int, deck_id: str, card_name: str):
     nomment une carte recto verso par son recto, et « Retirer » répondait
     alors que la carte n'était pas dans le deck.
     """
-    return sess.execute(text("""
+    return sess.execute(text(f"""
         SELECT id, card_name, quantity FROM user_deck_cards
         WHERE user_id = :uid AND deck_id = :did
-          AND split_part(mm_normalize_name(card_name), ' // ', 1)
-            = split_part(mm_normalize_name(:name), ' // ', 1)
-        ORDER BY (mm_normalize_name(card_name) = mm_normalize_name(:name)) DESC, id
+          AND {cle_sql("card_name")} = {cle_sql(":name")}
+        ORDER BY ({nom_sql("card_name")} = {nom_sql(":name")}) DESC, id
         LIMIT 1
     """), {"uid": user_id, "did": deck_id, "name": card_name}).fetchone()
 

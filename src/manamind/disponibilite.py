@@ -64,6 +64,15 @@ def cle(nom: str | None) -> str:
     return simple.split(" // ")[0].split(" / ")[0].strip()
 
 
+def nom_sql(expression: str) -> str:
+    """Le nom entier tel que le catalogue l'écrit : « A / B » s'y lit « A // B ».
+
+    Se compare à `scryfall_cards.normalized_name`. Sans lui, la fiche d'une carte
+    ainsi notée dans un deck répondait « Carte inconnue ».
+    """
+    return f"replace(mm_normalize_name({expression}), ' / ', ' // ')"
+
+
 def cle_sql(expression: str) -> str:
     """La même clé, calculée par PostgreSQL sur une colonne ou un paramètre.
 

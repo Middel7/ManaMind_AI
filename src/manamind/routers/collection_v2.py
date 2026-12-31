@@ -17,7 +17,7 @@ from manamind.commanders import can_lead
 from manamind.db.engine import SessionLocal
 from manamind.deck_import.catalogue import fold
 from manamind.deck_import.parsers.base import MAX_NAME, clean_line
-from manamind.disponibilite import Inventaire
+from manamind.disponibilite import Inventaire, cle_sql, nom_sql
 
 from ._shared import _json_response, preferred_printing_first
 
@@ -425,11 +425,9 @@ async def api_adjust(request: Request) -> Response:
             # Repli sur la face avant : la vignette affiche le nom complet
             # d'une carte recto verso, la ligne n'en porte parfois que le recto
             # — le retrait répondait « absente » d'une carte comptée possédée.
-            rows = session.execute(text("""
+            rows = session.execute(text(f"""
                 SELECT id, quantity FROM user_collection
-                WHERE user_id = :uid
-                  AND split_part(mm_normalize_name(card_name), ' // ', 1)
-                    = split_part(mm_normalize_name(:n), ' // ', 1)
+                WHERE user_id = :uid AND {cle_sql("card_name")} = {cle_sql(":n")}
                 ORDER BY quantity DESC, id
             """), {"uid": user["id"], "n": name}).fetchall()
 
@@ -471,7 +469,7 @@ _VRAIE_CARTE_D_ABORD = """
 
 _RESOUDRE_SQL = text(f"""
     WITH demandes AS MATERIALIZED (
-        SELECT DISTINCT raw, mm_normalize_name(raw) AS cle
+        SELECT DISTINCT raw, {nom_sql("raw")} AS cle
         FROM unnest(CAST(:names AS text[])) AS n(raw)
     ),
     exactes AS MATERIALIZED (
@@ -578,17 +576,18 @@ def api_card_detail(card_name: str, request: Request) -> Response:
 
     with SessionLocal() as session:
         # Repli sur la face avant : les listes ne citent souvent qu'elle.
-        card = session.execute(text("""
+        nom = nom_sql(":name")
+        card = session.execute(text(f"""
             SELECT c.id, c.name, c.mana_cost, c.mana_value, c.type_line,
                    c.oracle_text, c.power, c.toughness, c.loyalty, c.defense,
                    c.color_identity, c.keywords, c.legal_commander,
                    c.edhrec_rank, COALESCE(c.game_changer, false) AS game_changer
             FROM scryfall_cards c
-            WHERE (c.normalized_name = mm_normalize_name(:name)
-                   OR split_part(c.normalized_name, ' // ', 1) = mm_normalize_name(:name))
+            WHERE (c.normalized_name = {nom}
+                   OR split_part(c.normalized_name, ' // ', 1) = {nom})
               -- Cartes d'art (« Card // Card ») : hors du projet.
               AND c.type_line NOT LIKE 'Card%'
-            ORDER BY (c.normalized_name = mm_normalize_name(:name)) DESC,
+            ORDER BY (c.normalized_name = {nom}) DESC,
                      (EXISTS (SELECT 1 FROM scryfall_card_printings q WHERE q.card_id = c.id AND q.digital IS NOT TRUE)) DESC,
                      (c.type_line NOT ILIKE '%Token%') DESC, c.id
             LIMIT 1
@@ -635,7 +634,7 @@ def api_card_detail(card_name: str, request: Request) -> Response:
 
         # Lignes de collection de cette carte : la fiche doit savoir laquelle
         # porte l'edition, pour pouvoir la changer.
-        items = session.execute(text("""
+        items = session.execute(text(f"""
             SELECT uc.id, uc.quantity, UPPER(uc.set_code) AS set_code,
                    uc.collector_number, uc.finish, uc.language, uc.condition,
                    p.scryfall_id, p.image_small, p.image_normal,
@@ -661,27 +660,24 @@ def api_card_detail(card_name: str, request: Request) -> Response:
             ) px ON TRUE
             LEFT JOIN card_min_price cm ON cm.card_id = uc.card_id
             WHERE uc.user_id = :uid
-              AND split_part(mm_normalize_name(uc.card_name), ' // ', 1)
-                = split_part(mm_normalize_name(:name), ' // ', 1)
+              AND {cle_sql("uc.card_name")} = {cle_sql(":name")}
             ORDER BY uc.quantity DESC, uc.id
         """), {"uid": user["id"], "name": card.name}).fetchall()
 
         inventaire = Inventaire.charger(session, user["id"])
 
-        preferred = session.execute(text("""
+        preferred = session.execute(text(f"""
             SELECT scryfall_id FROM user_preferred_printings
-            WHERE user_id = :uid
-              AND card_key = split_part(mm_normalize_name(:name), ' // ', 1)
+            WHERE user_id = :uid AND card_key = {cle_sql(":name")}
         """), {"uid": user["id"], "name": card.name}).scalar()
 
-        decks = session.execute(text("""
+        decks = session.execute(text(f"""
             SELECT DISTINCT d.deck_id, COALESCE(d.name, d.commander) AS name
             FROM user_deck_cards dc
             JOIN user_moxfield_decks d
               ON d.user_id = dc.user_id AND d.deck_id = dc.deck_id
             WHERE dc.user_id = :uid
-              AND split_part(mm_normalize_name(dc.card_name), ' // ', 1)
-                = split_part(mm_normalize_name(:name), ' // ', 1)
+              AND {cle_sql("dc.card_name")} = {cle_sql(":name")}
             ORDER BY 2
         """), {"uid": user["id"], "name": card.name}).fetchall()
 
@@ -770,14 +766,14 @@ def api_card_printings(
     """Impressions disponibles d'une carte, pour choisir l'edition exacte."""
     _user(request)
     with SessionLocal() as session:
-        rows = session.execute(text("""
+        rows = session.execute(text(f"""
             SELECT p.scryfall_id, p.set_code, p.collector_number, p.rarity,
                    p.image_small, p.image_normal, p.released_at,
                    s.name AS set_name, s.icon_svg_uri
             FROM scryfall_card_printings p
             JOIN scryfall_cards c ON c.id = p.card_id
             LEFT JOIN scryfall_mtg_sets s ON LOWER(s.code) = LOWER(p.set_code)
-            WHERE c.normalized_name = mm_normalize_name(:name) AND p.lang = 'en'
+            WHERE c.normalized_name = {nom_sql(":name")} AND p.lang = 'en'
               -- Editions dont l'illustration ne represente pas la carte :
               -- Secret Lair, Marvel Universe (« mar », plus ses inserts
               -- « lmar »), Tortues Ninja Source Material (« pza ») et Avatar Eternal (« tle »). Ecartees de la liste, sauf quand la carte n'existe
