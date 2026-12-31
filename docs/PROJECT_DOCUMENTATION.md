@@ -210,14 +210,14 @@ Quatre composantes, chacune entre 0 et 1, classent les cartes :
 | Composante | Poids | Ce qu'elle mesure |
 |---|---|---|
 | `popularite` | 60 % | part des decks du commandant qui jouent la carte |
-| `synergie` | 25 % | cartes du deck avec lesquelles elle est souvent jouée (`card_neighbors`) |
+| `synergie` | 25 % | cartes du deck qui lui sont liées (`card_neighbors`) |
 | `specificite` | 10 % | combien de fois elle est plus jouée ici que dans les decks de ses couleurs |
 | `besoin` | 5 % | un rôle qui manque nettement au deck |
 
 Les poids vivent dans `POIDS`. **Ils ont été mesurés**, pas choisis : dix cartes
 cachées à 1 200 decks publics, puis le compte de celles que rendent les 42 premières
 propositions. Ces poids en retrouvent 44,4 % ; la popularité seule, 42,6 % ; la
-pondération envisagée au départ (35 / 30 / 20 / 15), 32,0 %. Refaire cette mesure
+pondération envisagée au départ (35 / 30 / 20 / 15), 32,2 %. Refaire cette mesure
 avant de les changer.
 
 - **Pertinence, disponibilité et prix restent séparés** : les deux derniers
@@ -226,6 +226,13 @@ avant de les changer.
   raisons écrites depuis le calcul qu'elles expliquent.
 - Une donnée absente n'est pas un zéro : une carte trop récente pour les
   statistiques se dit « sans statistique ».
+- **« Liée » veut dire « jouée dans le même type de decks »**, et rien de plus :
+  `card_neighbors` vient d'un modèle qui rapproche les cartes aux contextes
+  semblables, il ne compte pas les decks où deux cartes se trouvent ensemble.
+  Aucune phrase ne dit « souvent jouée avec ».
+- La réponse s'arrête aux 250 premières cartes (`AJOUTS_MAX`), sans jamais écarter
+  une carte jouée par 20 % des decks ni une carte que le joueur possède ou suppose
+  posséder : le filtre « Disponibles » n'en oublie donc aucune.
 
 ### Cartes à retirer
 
@@ -237,8 +244,8 @@ un combo connu, un thème que le deck joue vraiment. Un deck incomplet, comparé
 de 20 autres, ou fait pour plus de moitié de cartes rares (`PART_ATYPIQUE`) ne reçoit
 aucune carte « à examiner en premier », sauf celle que le format interdit.
 
-Mesure de contrôle : 2,4 % des cartes choisies par un joueur sont classées « à
-examiner en premier », contre 53,9 % des cartes étrangères glissées dans son deck.
+Mesure de contrôle : 2,5 % des cartes choisies par un joueur sont classées « à
+examiner en premier », contre 54,2 % des cartes étrangères glissées dans son deck.
 
 ### Diagnostic
 
@@ -248,6 +255,13 @@ prescrit pas. Neuf rôles (`roles_deck.py`) : pioche, accélération, interactio
 réunit destruction ciblée, destruction de masse et contresorts), protection, tuteurs,
 récupération du cimetière. Ils reposent sur des listes de tags explicites : un tag
 inconnu ne donne aucun rôle.
+
+La moyenne d'un rôle est celle d'un deck de cent cartes, qui joue 64 sorts chez
+presque tous les commandants (`SORTS`). Une liste publique sur cinq dépasse les cent
+cartes : sans cette mise à l'échelle, la moyenne s'écartait de 7 % de celle des listes
+de cent, contre 3 % désormais. Une liste en chantier, ou de plus de 110 cartes, se
+compare à proportion de ses sorts : la réponse porte alors `scaled`, et la page dit
+« à taille égale ». Les catégories de l'analyse complète gardent la moyenne brute.
 
 Les cinquante catégories de `deck_categories.py` restent affichées, cliquables, au
 niveau détaillé.
@@ -422,7 +436,7 @@ choisissaient un mauvais plan.
 | POST | `/api/deck-card/add`, `/api/deck-card/remove` | Ajoute ou retire une carte **du deck** |
 | GET/DELETE | `/api/moxfield-decks…` | Liste courte des decks ; suppression (404 si le deck n'existe pas) |
 | POST | `/api/deck-rename/{id}` | Renomme un deck |
-| GET | `/api/deck-moves` | Cartes mieux placées dans un autre deck ; propose, ne déplace rien |
+| GET | `/api/deck-moves` | Cartes mieux placées dans un autre deck ; propose, ne déplace rien (`stats.dismissed` : propositions écartées) |
 | GET | `/api/precons`, POST `/api/precons/{id}/add` | Préconstruits, ajout au compte |
 | GET | `/api/v2/stats/mana-curve?commander=` | Courbe et coût moyens des decks publics d'un commandant |
 | GET | `/api/deck-trim?deck=` | Ancien calcul des retraits ; plus aucun écran ne l'appelle |
@@ -547,6 +561,8 @@ Le statut d'une carte se décide **une seule fois**, dans `src/manamind/disponib
 | `unknown` | Collection non renseignée | collection vide : on ne sait rien, et on ne l'affirme pas |
 
 Une carte citée par un deck en engage autant d'exemplaires que sa liste en compte. S'y ajoutent « Dans ce deck » et « Édition à préciser », qui complètent un statut sans le remplacer. Côté serveur, `Inventaire.charger(session, user_id)` lit la collection, les decks et les extensions ouvertes en trois requêtes ; `completer(cartes)` pose les champs `owned, used, free, opened, unknown_printing, deck_count, status`. Côté page, `MM.availability` leur donne leurs mots, leur pictogramme et leur couleur. Une carte supposée n'est **jamais** présentée comme possédée.
+
+Un nom de carte recto verso s'écrit de trois façons : « A // B » dans le catalogue, « A » dans les statistiques et beaucoup de listes, « A / B » dans certains exports. `cle` (Python) et `cle_sql` (SQL) les ramènent à la face avant, `nom_sql` au nom entier du catalogue. Comparer deux `mm_normalize_name()` ne suffit pas : une carte notée « A / B » passait pour inconnue.
 
 ### Filtres
 

@@ -3071,7 +3071,7 @@
     async function refresh(from) {
       await load();
       redraw(from);
-      // Sans quoi la vignette disait encore « Non possédée » d'une carte qu'on
+      // Sans quoi la vignette disait encore « Non possedee » d'une carte qu'on
       // vient d'ajouter, et l'ajout semblait perdu.
       spreadFacts(data.card.name, data);
       document.dispatchEvent(new CustomEvent('mm:card-change', {
