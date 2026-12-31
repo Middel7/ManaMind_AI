@@ -1,32 +1,35 @@
 """Tableau de bord et profil utilisateur.
 
-Le dashboard est la page d'accueil : il montre l'etat de la collection, ce qui
-manque pour en tirer parti, et relance sur la mise a jour quand elle date.
+Le tableau de bord est la page d'accueil. Elle se remplit en trois lectures, de
+la plus utile à la plus lente : les decks récents et les chiffres, les gestes
+possibles (`accueil.actions`), puis le résumé des achats. Chacune peut échouer
+sans emporter les autres.
 """
 
 from __future__ import annotations
 
 import json
-
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import Response
 from sqlalchemy import text
 
-from manamind import collection_store as store
+from manamind import accueil, collection_store as store
 from manamind.auth import COOKIE_NAME, get_current_user
 from manamind.db.engine import SessionLocal
-from manamind.deck_bracket import (
-    BRACKET_NAMES, bracket_summary, deck_flags, manual_brackets,
-)
+from manamind.deck_bracket import BRACKET_NAMES, deck_brackets
 
 from ._shared import _json_response
+from .decks_v2 import _ART_SQL, _LEAD_SQL
 
 router = APIRouter()
 
-# Au-dela, on invite explicitement a verifier la collection.
+# Au-delà, on invite explicitement à vérifier la collection.
 STALE_AFTER_DAYS = 30
+
+# Decks récents rendus à l'accueil.
+RECENT_DECKS = 6
 
 
 def _user(request: Request) -> dict:
@@ -72,114 +75,148 @@ def _load_profile(user_id: int) -> dict:
     }
 
 
-def _progress(user: dict, profile: dict, stats: dict, sets_ouverts: int = 0) -> dict:
-    """Quatre jalons, dans l'ordre ou l'on s'installe.
+def _count(value: int, one: str) -> str | None:
+    """« 1 deck », « 1 200 exemplaires », ou rien quand il n'y en a aucun."""
+    number = f"{value:,}".replace(",", "\u202f")
+    return f"{number} {one}{'s' if value > 1 else ''}" if value else None
 
-    Le profil ouvre la marche : c'est le geste le plus court, et il nomme la
-    personne avant que l'outil ne lui parle de ses cartes. Viennent ensuite la
-    collection, puis un premier deck — l'analyse croise les deux. Les extensions
-    ouvertes ferment le parcours : elles n'ont de sens qu'une fois la collection
-    la, puisqu'elles la completent des communes et peu communes que l'on possede
-    sans les avoir saisies.
+
+def _progress(user: dict, profile: dict, *, copies: int, decks: int,
+              opened_sets: int) -> dict:
+    """Où en est l'installation : deux jalons, et deux étapes facultatives.
+
+    Un deck et une collection suffisent à toutes les analyses, et chacun se
+    passe de l'autre pour commencer. Le profil et les extensions ouvertes
+    améliorent l'ensemble sans rien débloquer : les compter laissait
+    l'installation « inachevée » chez qui n'en avait pas l'usage.
     """
-    has_identity = bool(
+    identity = bool(
         (user.get("display_name") or "").strip() and profile.get("avatar_scryfall_id")
     )
     steps = [
         {
-            "key": "identity",
-            "label": "Compléter mon profil",
-            "detail": "Un pseudo et une carte fétiche, pour que l'espace soit le vôtre.",
-            "done": has_identity,
-            "value": user.get("display_name") if has_identity else None,
-            "href": "/profil",
-            "cta": "Compléter",
+            "key": "deck",
+            "label": "Importer un premier deck",
+            "detail": "Pour découvrir ses améliorations possibles, même sans collection.",
+            "done": decks > 0,
+            "optional": False,
+            "value": _count(decks, "deck"),
+            "href": "/collection/import?type=deck",
+            "cta": "Importer un deck",
         },
         {
             "key": "collection",
             "label": "Importer ma collection",
-            "detail": "Débloque toutes les analyses croisant vos cartes et vos decks.",
-            "done": stats["copies"] > 0,
-            "value": f"{stats['copies']} exemplaires" if stats["copies"] else None,
+            "detail": "Pour savoir lesquelles de vos cartes peuvent servir.",
+            "done": copies > 0,
+            "optional": False,
+            "value": _count(copies, "exemplaire"),
             "href": "/collection/import",
             "cta": "Importer",
         },
         {
-            "key": "deck",
-            "label": "Ajouter un premier deck",
-            "detail": "Permet de savoir quelles cartes vous dorment entre les mains.",
-            "done": stats["decks"] > 0,
-            "value": f"{stats['decks']} decks" if stats["decks"] else None,
-            "href": "/decks",
-            "cta": "Ajouter un deck",
+            "key": "identity",
+            "label": "Compléter mon profil",
+            "detail": "Un pseudo et une carte fétiche, pour que l’espace soit le vôtre.",
+            "done": identity,
+            "optional": True,
+            "value": user.get("display_name") if identity else None,
+            "href": "/profil",
+            "cta": "Compléter",
         },
         {
             "key": "sets",
-            "label": "Sélectionner les extensions que j'ai ouvertes",
-            "detail": "Celles dont vous possédez les communes et peu communes, "
-                      "sans avoir à les saisir une par une.",
-            "done": sets_ouverts > 0,
-            "value": f"{sets_ouverts} extensions" if sets_ouverts else None,
+            "label": "Indiquer les extensions que j’ai ouvertes",
+            "detail": "Leurs communes et peu communes seront supposées disponibles, "
+                      "à vérifier avant de jouer.",
+            "done": opened_sets > 0,
+            "optional": True,
+            "value": _count(opened_sets, "extension"),
             "href": "/collection/boosters",
             "cta": "Sélectionner",
         },
     ]
-    done = sum(1 for step in steps if step["done"])
+    needed = [step for step in steps if not step["optional"]]
+    done = sum(step["done"] for step in needed)
     return {
         "steps": steps,
         "done": done,
-        "total": len(steps),
-        "percent": round(done / len(steps) * 100),
-        "complete": done == len(steps),
+        "total": len(needed),
+        "percent": round(done / len(needed) * 100),
+        "complete": done == len(needed),
+        "dismissed": profile["onboarding_dismissed"],
     }
+
+
+def _recent_decks(session, user_id: int) -> list:
+    """Le dernier deck utilisé, puis les plus récemment créés ou modifiés.
+
+    Aucune date ne dit quand un deck a changé : ceux d'un même import portent
+    toutes la même. L'identifiant de ses cartes, lui, croît avec le temps, et le
+    plus grand est celui de la dernière ajoutée. Un deck sans carte vient d'être
+    créé : il passe devant.
+    """
+    return session.execute(text(f"""
+        WITH recents AS (
+            SELECT d.deck_id, d.user_id, d.name, d.commander,
+                   COALESCE(d.fetched_at, d.created_at) AS updated_at,
+                   COALESCE(c.cards, 0) AS card_count,
+                   COALESCE(d.deck_id = p.last_deck_id, FALSE) AS last_used,
+                   ROW_NUMBER() OVER (
+                       ORDER BY COALESCE(d.deck_id = p.last_deck_id, FALSE) DESC,
+                                c.last_added DESC NULLS FIRST, d.created_at DESC, d.name
+                   ) AS position
+            FROM user_moxfield_decks d
+            LEFT JOIN user_profiles p ON p.user_id = d.user_id
+            LEFT JOIN (
+                SELECT deck_id, SUM(quantity) AS cards, MAX(id) AS last_added
+                FROM user_deck_cards WHERE user_id = :uid GROUP BY 1
+            ) c ON c.deck_id = d.deck_id
+            WHERE d.user_id = :uid
+        )
+        SELECT d.deck_id, d.name, d.commander, d.updated_at, d.card_count, d.last_used,
+               lead.name AS lead_commander, art.scryfall_id
+        FROM recents d
+        {_LEAD_SQL}
+        -- Le nom entier, verso compris : c'est ainsi que le catalogue range les
+        -- commandants à deux faces.
+        {_ART_SQL.format(name_expr="COALESCE(lead.name, d.commander)")}
+        WHERE d.position <= :limit
+        ORDER BY d.position
+    """), {"uid": user_id, "limit": RECENT_DECKS}).fetchall()
 
 
 @router.get("/api/dashboard")
 def api_dashboard(request: Request) -> Response:
+    """Decks récents, chiffres de la collection et étapes de l'installation."""
     user = _user(request)
     stats = store.stats(user["id"])
     profile = _load_profile(user["id"])
 
     with SessionLocal() as session:
-        decks = session.execute(text("""
-            SELECT d.deck_id, d.name, d.commander,
-                   COALESCE(d.fetched_at, d.created_at) AS updated_at,
-                   COALESCE(cards.n, 0) AS card_count
-            FROM user_moxfield_decks d
-            LEFT JOIN LATERAL (
-                SELECT SUM(dc.quantity) AS n
-                FROM user_deck_cards dc
-                WHERE dc.user_id = d.user_id
-                  AND mm_normalize_name(dc.commander) = mm_normalize_name(d.commander)
-            ) cards ON TRUE
-            WHERE d.user_id = :uid
-            ORDER BY COALESCE(d.fetched_at, d.created_at) DESC NULLS LAST
-            LIMIT 6
-        """), {"uid": user["id"]}).fetchall()
-
-        # Lu ici plutot que dans store.stats : ce compte ne sert qu'au parcours
-        # d'installation, et la table tient dans un index.
-        # Decks par bracket, au meme sens que la page des decks : le choix du
-        # joueur prime, sinon le calcul d'apres les cartes.
+        decks = _recent_decks(session, user["id"])
         deck_ids = session.scalars(text(
             "SELECT deck_id FROM user_moxfield_decks WHERE user_id = :uid"
         ), {"uid": user["id"]}).all()
-        flags = deck_flags(session, user["id"])
-        manual = manual_brackets(session, user["id"])
-        brackets = {str(value): 0 for value in BRACKET_NAMES}
-        for deck_id in deck_ids:
-            value = bracket_summary(flags.get(deck_id), manual.get(deck_id))["value"]
-            brackets[str(value)] += 1
+        brackets = deck_brackets(session, user["id"], deck_ids)
 
-        sets_ouverts = session.scalar(text(
+        # Lu ici plutôt que dans store.stats : ce compte ne sert qu'au parcours
+        # d'installation, et la table tient dans un index.
+        opened_sets = session.scalar(text(
             "SELECT count(*) FROM user_opened_sets WHERE user_id = :uid"
         ), {"uid": user["id"]}) or 0
+
+    # Les chiffres sont gardés une minute, et l'import d'un deck ne les périme
+    # pas : on revenait à l'accueil pour y lire qu'il restait à en importer un.
+    if stats["decks"] != len(deck_ids):
+        stats = store.stats(user["id"], use_cache=False)
 
     days = _days_since(stats["last_update"])
     checked_days = _days_since(profile["collection_checked_at"])
     freshness_days = min(d for d in (days, checked_days) if d is not None) \
         if (days is not None or checked_days is not None) else None
 
+    levels = [bracket["value"] for bracket in brackets.values()]
     return _json_response({
         "user": {
             "id": user["id"],
@@ -189,11 +226,12 @@ def api_dashboard(request: Request) -> Response:
         },
         "profile": profile,
         "stats": stats,
-        "brackets": [
-            {"value": int(value), "name": BRACKET_NAMES[int(value)], "decks": count}
-            for value, count in brackets.items()
-        ],
-        "progress": _progress(user, profile, stats, sets_ouverts),
+        # Une collection vide ne dit pas que l'on n'a rien : on n'en sait rien.
+        "collection_known": stats["copies"] > 0,
+        "brackets": [{"value": value, "name": name, "decks": levels.count(value)}
+                     for value, name in BRACKET_NAMES.items()],
+        "progress": _progress(user, profile, copies=stats["copies"], decks=len(deck_ids),
+                              opened_sets=opened_sets),
         "freshness": {
             "days": freshness_days,
             "stale": freshness_days is not None and freshness_days >= STALE_AFTER_DAYS,
@@ -202,29 +240,44 @@ def api_dashboard(request: Request) -> Response:
         "decks": [
             {
                 "deck_id": d.deck_id,
-                "name": d.name or d.commander,
+                "name": d.name or d.commander or "Deck sans nom",
                 "commander": d.commander,
-                "card_count": int(d.card_count or 0),
+                "lead_commander": d.lead_commander,
+                "scryfall_id": d.scryfall_id,
+                "card_count": int(d.card_count),
+                "bracket": brackets[d.deck_id],
                 "updated_at": d.updated_at.isoformat() if d.updated_at else None,
+                "last": d.last_used,
             }
             for d in decks
         ],
     })
 
 
-@router.get("/api/dashboard/highlights")
-def api_highlights(request: Request, limit: int = Query(8, ge=1, le=30)) -> Response:
-    """Cartes à mettre en avant : les rares et mythiques qui dorment."""
+@router.get("/api/dashboard/actions")
+def api_actions(request: Request) -> Response:
+    """Ce qu'il y a à faire : améliorations, nouveautés, cartes inutilisées, vérifications."""
     user = _user(request)
-    return _json_response({
-        "dormant": store.dormant_items(user["id"], limit),
-    })
+    with SessionLocal() as session:
+        return _json_response(accueil.actions(session, user["id"]))
+
+
+@router.get("/api/dashboard/shopping")
+def api_shopping(request: Request) -> Response:
+    """Le résumé de la liste d'achats, aux mêmes nombres que sa page."""
+    return _json_response(accueil.achats(_user(request)["id"]))
 
 
 # ── Profil ────────────────────────────────────────────────────────────────────
 
 @router.get("/api/profile")
 def api_get_profile(request: Request) -> Response:
+    """L'identité et les préférences du compte.
+
+    Chaque page l'appelle pour l'avatar du menu : les chiffres de la
+    collection, que /api/dashboard donne déjà, y coûtaient cent millisecondes à
+    toutes.
+    """
     user = _user(request)
     return _json_response({
         "user": {
@@ -234,14 +287,19 @@ def api_get_profile(request: Request) -> Response:
             "role": user.get("role"),
         },
         "profile": _load_profile(user["id"]),
-        "stats": store.stats(user["id"]),
     })
 
 
 @router.put("/api/profile")
 async def api_update_profile(request: Request) -> Response:
+    """Enregistre les seuls champs présents dans la demande."""
     user = _user(request)
-    body = await request.json()
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
 
     display_name = body.get("display_name")
     fields = {
@@ -253,6 +311,9 @@ async def api_update_profile(request: Request) -> Response:
         )
         if key in body
     }
+    if "onboarding_dismissed" in body:
+        # La colonne n'admet pas NULL : une valeur absente vaut « non ».
+        fields["onboarding_dismissed"] = bool(body["onboarding_dismissed"])
 
     with SessionLocal() as session:
         if isinstance(display_name, str) and display_name.strip():
@@ -293,7 +354,7 @@ async def api_delete_account(request: Request) -> Response:
     confirm = (body.get("confirm_email") or "").strip().lower()
     if confirm != (user.get("email") or "").lower():
         return _json_response(
-            {"error": "L'adresse saisie ne correspond pas à votre compte."}, status_code=400)
+            {"error": "L’adresse saisie ne correspond pas à votre compte."}, status_code=400)
 
     with SessionLocal() as session:
         # Le dernier administrateur ne peut pas partir seul : le site resterait
@@ -402,7 +463,7 @@ async def api_add_recent_search(request: Request) -> Response:
 
 @router.post("/api/profile/collection-checked")
 def api_mark_checked(request: Request) -> Response:
-    """L'utilisateur declare sa collection a jour : remet le compteur a zero."""
+    """L'utilisateur déclare sa collection à jour : remet le compteur à zéro."""
     user = _user(request)
     with SessionLocal() as session:
         session.execute(text("""

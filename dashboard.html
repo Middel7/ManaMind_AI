@@ -26,286 +26,690 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  /* Le bandeau ne fait plus que la hauteur de ce qu'il porte : les 300 px
-     imposes laissaient un grand vide sous les chiffres. */
-  .hero-dash { min-height: 0; }
-  .hero-dash .hero__body { padding-block: var(--sp-5); }
-
-  /* Les six chiffres tiennent sur une seule ligne : le bandeau occupe ici
-     toute la largeur disponible. Sans boutons a loger, ils respirent. */
-  .hero-dash .hero__body { max-width: none; padding-right: var(--sp-6); }
-  .hero-dash .hero__stats { gap: var(--sp-2) var(--sp-6); margin-top: var(--sp-3); }
-  .hero-dash .hero__stat b { font-size: var(--text-xl); }
-
-  /* Le bonjour a la meme voix que la phrase qui le suit. */
-  .hero-dash .hero__hello { margin-bottom: 2px; }
-
-  /* La phrase d'accueil tient sur une seule ligne : elle retrecit plutot que
-     de se couper, et ne revient au fil du texte que sur un ecran etroit. */
-  .hero-dash .hero__title {
-    white-space: nowrap;
-    font-size: clamp(1.1rem, 2vw, var(--text-2xl));
+  /* Les titres de section prennent la voix du bandeau : ils presentent des
+     cartes et des decks, pas des reglages. */
+  .home .section-head h2, .home-path h2 {
+    font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400;
   }
-  @media (max-width: 860px) {
-    .hero-dash .hero__title { white-space: normal; }
+  /* Le bandeau y mene par une ancre : la barre du haut recouvrait le titre. */
+  .home h2 { scroll-margin-top: calc(var(--topbar-h) + var(--sp-4)); }
+
+  /* L'ordre du document est celui du telephone, donc celui d'un lecteur
+     d'ecran : les decks et leurs cartes, les achats, les cartes inutilisees,
+     puis les chiffres. Au-dela de 1080 px les blocs secondaires passent a
+     droite sans que cet ordre change. */
+  .home-grid { display: grid; gap: var(--sp-8); align-items: start; }
+  .home-grid > *, .home-grid__main > * { min-width: 0; }
+  .home-grid__main { display: flex; flex-direction: column; gap: var(--sp-8); }
+  .home-grid__state { display: flex; flex-direction: column; gap: var(--sp-4); }
+  /* Une section vide compte encore pour un enfant : elle laissait un ecart
+     avant et apres elle. */
+  .home-grid > :empty, .home-grid__main > :empty, .home > :empty { display: none; }
+
+  @media (min-width: 1081px) {
+    .home-grid {
+      /* 280 px : la largeur ou une ligne « libelle, chiffre » tient sans coupe. */
+      grid-template-columns: minmax(0, 1fr) 280px;
+      /* La premiere rangee prend la hauteur des achats, la deuxieme absorbe le
+         reste : sans elle, un grand vide s'ouvrait sous les achats. */
+      grid-template-rows: auto 1fr auto;
+      /* L'ecart des panneaux de la colonne etroite ; les sections de gauche
+         gardent le leur. */
+      gap: var(--sp-4) var(--sp-6);
+    }
+    .home-grid__main   { grid-column: 1; grid-row: 1 / 3; }
+    .home-grid__buy    { grid-column: 2; grid-row: 1; }
+    .home-grid__unused { grid-column: 1; grid-row: 3; margin-top: var(--sp-4); }
+    .home-grid__state  { grid-column: 2; grid-row: 2 / 4; }
+    /* Sans achats, la colonne commence a la hauteur des decks. */
+    .home-grid__buy:empty ~ .home-grid__state { grid-row: 1 / 4; }
+  }
+  @media (min-width: 1401px) {
+    .home-grid { grid-template-columns: minmax(0, 1fr) 320px; }
   }
 
-  /* Le texte courant, lui, garde une largeur de lecture confortable. */
-  .hero-dash .hero__body > p { max-width: 820px; }
+  /* La hauteur du bandeau rempli : la page descendait quand sa phrase
+     arrivait. */
+  .home .hero__body--wait { min-height: 205px; }
 
-  /* Deux de ces chiffres mènent à la collection filtrée */
-  a.hero__stat { transition: color var(--dur-fast) var(--ease); }
-  a.hero__stat:hover b { color: var(--accent-bright); }
-  a.hero__stat:hover .muted { color: var(--text-2); }
+  /* Le nom d'un commandant allonge un bouton au-dela d'un telephone. */
+  .home .hero__actions { margin-top: var(--sp-3); }
+  .home .hero__actions .btn { white-space: normal; }
 
-  /* Une carte qui dort mène au choix d'un commandant qui la jouerait */
-
-  /* Le conteneur des relances ne mesure rien quand il est vide, mais il compte
-     pour un enfant : la colonne lui laissait un ecart avant ET apres, soit deux
-     fois trente-deux pixels de vide entre le bandeau et la premiere section.
-     Le meme traitement que .page-head:empty, ailleurs dans le socle. */
-  #alerts:empty { display: none; }
-
-  /* Les decks quittent la ligne des chiffres pour une colonne a droite : la
-     repartition par bracket ne tenait pas sur une seule ligne. Les chiffres
-     gardent leur place sous la phrase d'accueil, la colonne occupe la hauteur
-     du bandeau a droite. */
-  .hero-dash__row { display: flex; align-items: center; gap: var(--sp-6); }
-  .hero-dash__row > .grow { min-width: 0; }
-  .hero-decks {
-    flex-shrink: 0;
-    display: flex; flex-direction: column; gap: var(--sp-1);
-    padding-left: var(--sp-6);
-    border-left: 1px solid var(--line);
-    color: inherit;
+  /* Deux rangees de decks et six vignettes : la largeur de leur colonne en
+     decide, et non celle de l'ecran, dont le menu et la colonne de droite
+     prennent parfois plus de la moitie. En dessous de 660 px, une vignette
+     passait sous 100 px et son statut debordait sur la voisine. */
+  .home-grid__main, .home-grid__unused { container: colonne / inline-size; }
+  .home .deck-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* La largeur se deduit du conteneur, et le reglage « Zoom » s'y applique
+     encore. Le pixel retire absorbe l'arrondi, qui faisait tomber la derniere.
+     Un zoom choisi pour les grandes cartes de la collection reduisait celles-ci
+     a 60 px : il s'arrete a 88, ou leur statut tient encore. */
+  .home .card-grid {
+    --card-fit: calc((100% - 5 * var(--sp-3)) / 6 - 1px);
+    --card-min: max(var(--card-fit), 88px / var(--card-zoom, 1));
   }
-  .hero-decks:hover b { color: var(--accent-bright); }
-  .hero-decks__list { display: flex; flex-direction: column; gap: 2px; }
-  .hero-decks__row {
-    display: flex; justify-content: space-between; gap: var(--sp-4);
-    font-size: var(--text-xs); color: var(--text-2);
+  @container colonne (max-width: 660px) {
+    .home .deck-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* Une troisieme rangee repousserait les ameliorations d'un ecran. */
+    .home .deck-chip:nth-child(n + 5) { display: none; }
+    .home .card-grid { --card-fit: calc((100% - 2 * var(--sp-3)) / 3 - 1px); }
   }
-  /* Sous 860 px la colonne passe sous les chiffres : cote a cote, elle
-     ecrasait la phrase d'accueil. */
-  @media (max-width: 860px) {
-    .hero-dash__row { flex-direction: column; align-items: stretch; }
-    .hero-decks { padding-left: 0; border-left: 0;
-      padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+
+  @media (max-width: 680px) {
+    /* A mi-chemin des phrases d'une et de trois lignes. */
+    .home .hero__body--wait { min-height: 330px; }
+    /* Sur sa ligne : dans le coin, le nom de la carte passait sous les boutons. */
+    .home .hero__credit { position: relative; right: 0; bottom: 0; display: block;
+      padding: 0 var(--sp-5) var(--sp-4); text-align: right; }
+  }
+
+  /* L'illustration du commandant fait reconnaitre le deck avant son nom. */
+  .home-art {
+    width: 64px; aspect-ratio: 4 / 3; flex-shrink: 0;
+    border-radius: var(--r-sm);
+    background: var(--surface-2) center 26% / cover;
+  }
+  .home .row svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-3); }
+  /* Une ligne qui ne mene nulle part ne doit pas s'eclairer comme un lien. */
+  .home div.row:hover { background: none; }
+  .home .row__main, .home .step__text { display: flex; flex-direction: column; gap: 2px; }
+  /* Sur petit ecran, les lignes se decalaient du titre de leur panneau. */
+  .home .panel .row { padding-inline: var(--sp-5); }
+
+  /* Dans un panneau, un volet est une ligne parmi les autres. */
+  .home .panel .fold { border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+    background: none; }
+  .home .panel .fold:last-child { border-bottom: 0; }
+  .home .panel .fold > summary { padding: var(--sp-3) var(--sp-5); font-weight: 500; }
+  .home .panel .fold__body { padding: 0; }
+  .home .panel .fold__body .row { padding-left: var(--sp-8); }
+
+  .home-fresh { padding: var(--sp-4) var(--sp-5); }
+  .home-group + .home-group { border-top: 1px solid var(--line); }
+
+  /* Un echec de chargement tient dans la place de ce qu'il remplace. */
+  .home .empty { padding: var(--sp-6); }
+
+  .home-path { display: flex; flex-direction: column; align-items: flex-start;
+    gap: var(--sp-3); padding: var(--sp-6) var(--sp-5); }
+  .home-path__mark { width: 28px; height: 28px; color: var(--accent); }
+  .home-path__mark svg { width: 100%; height: 100%; }
+  /* Cote a cote, les chemins partagent leurs rangees : leurs boutons s'alignent,
+     qu'un texte soit plus long ou qu'un lien les suive. */
+  @media (min-width: 681px) {
+    .home-path { display: grid; grid-row: span 5; grid-template-rows: subgrid;
+      justify-items: start; }
+  }
+  .home-path__other { font-size: var(--text-sm); color: var(--text-2);
+    text-decoration: underline; text-underline-offset: 3px; }
+  .home-path__other:hover { color: var(--accent); }
+  @media (pointer: coarse) {
+    .home-path__other { display: inline-flex; align-items: center; min-height: var(--tap); }
   }
 </style>
 </head>
 <body>
 
-<div id="page">
-  <section class="hero hero-dash" id="hero">
-    <div class="hero__body">
-      <div class="skeleton skeleton--text" style="width:180px;height:14px"></div>
-      <div class="skeleton skeleton--text" style="width:420px;max-width:100%;height:38px;margin-top:12px"></div>
-      <div class="skeleton skeleton--text" style="width:300px;max-width:100%;height:16px;margin-top:14px"></div>
-    </div>
-  </section>
-
-  <div id="alerts"></div>
-
-  <section class="section" id="dormantSection" hidden>
-    <div class="section-head">
-      <div class="section-head__title">
-        <h2 class="h2">Vos cartes non utilisées dans un deck</h2>
+<div id="page" class="home">
+  <section class="hero" id="hero">
+    <div class="hero__body hero__body--wait">
+      <div class="skeleton skeleton--text" style="width:120px"></div>
+      <div class="stack-2" id="heroWait">
+        <div class="skeleton skeleton--text" style="width:420px;max-width:100%;height:32px"></div>
+        <div class="skeleton skeleton--text" style="width:300px;max-width:100%"></div>
+        <div class="skeleton" style="width:200px;height:45px;margin-top:var(--sp-3)"></div>
       </div>
-      <a class="btn btn--sm" href="/collection?in_deck=no">Tout voir</a>
     </div>
-    <p class="muted small" style="margin-top:-8px">
-      Ces rares et mythiques vous appartiennent mais ne figurent dans aucun de vos decks.
-    </p>
-    <div class="card-grid" id="dormantGrid"></div>
   </section>
+
+  <div id="paths"></div>
+
+  <div class="home-grid" id="home" aria-busy="true">
+    <div class="home-grid__main">
+      <div id="decks">
+        <div class="section">
+          <div class="skeleton skeleton--text" style="width:160px;height:24px"></div>
+          <div class="skeleton" style="height:228px"></div>
+        </div>
+      </div>
+      <div id="start"></div>
+      <div id="upgrades"></div>
+      <div id="news"></div>
+    </div>
+    <div class="home-grid__buy" id="buy"></div>
+    <div class="home-grid__unused" id="unused"></div>
+    <div class="home-grid__state" id="state"></div>
+  </div>
 </div>
 
 <script src="/static/js/mm.js"></script>
 <script>
-(async () => {
-  // Les trois requetes de la page ne dependent pas les unes des autres, mais
-  // s'enchainaient en cascade : MM.boot attend /auth/me, puis /api/dashboard,
-  // puis /api/dashboard/highlights. On les lance ensemble et on n'attend plus
-  // que la plus lente. Le resultat est enveloppe pour qu'un rejet arrivant
-  // avant son await ne remonte pas en unhandledrejection.
-  const dashboardReq = MM.api.get('/api/dashboard')
-    .then((value) => ({ value }), (error) => ({ error }));
-  const highlightsReq = MM.api.get('/api/dashboard/highlights?limit=12')
+(() => {
+  const { esc, el } = MM;
+  const { int, eur, pct, rate, plural } = MM.fmt;
+
+  const UPGRADES_SHOWN = 5;
+
+  /* Trois lectures, de la plus utile a la plus lente. Chacune remplit ses
+     sections, echoue et se relance sans toucher aux autres. */
+  const URLS = {
+    dashboard: '/api/dashboard',
+    actions: '/api/dashboard/actions',
+    shopping: '/api/dashboard/shopping',
+  };
+  // { value } ou { error } une fois la reponse arrivee, rien avant.
+  const home = {};
+  let known = null;   // les cartes resolues, par leur nom
+
+  // Le resultat est enveloppe : un rejet arrive parfois avant qu'on l'attende.
+  const read = (key) => MM.api.get(URLS[key])
     .then((value) => ({ value }), (error) => ({ error }));
 
-  const user = await MM.boot({ title: 'Accueil', nav: 'home' });
-  if (!user) return;
+  // Lancees avant MM.boot, qui attend la session : il se remplit pendant qu'elle repond.
+  const first = { dashboard: read('dashboard'), actions: read('actions') };
+  const booted = MM.boot({ title: 'Accueil', nav: 'home' });
+  const place = MM.place(() => ({ open: !el('[data-act="more-upgrades"]') }));
 
-  const dashboardRes = await dashboardReq;
-  if (dashboardRes.error) {
-    MM.el('#hero').innerHTML = `<div class="hero__body">
-      <p class="muted">${MM.esc(dashboardRes.error.message)}</p></div>`;
-    return;
+  /* ── Mots ─────────────────────────────────────────────────────────────── */
+
+  const front = (name) => String(name).split(' // ')[0];
+  /** Le commandant comme on l'appelle a table : « Kyler », « Atreus & Kratos ». */
+  const shortName = (commander) => MM.commanders(commander)
+    .map((name) => front(name).split(',')[0]).join(' & ');
+  const deckUrl = (deck) => `/decks/${encodeURIComponent(deck.deck_id)}`;
+  const improveUrl = (deck, rest = '') => `/analyse?deck=${encodeURIComponent(deck.deck_id)}${rest}`;
+
+  /** Le deck par lequel commencer : il lui faut un commandant et des cartes. */
+  const readyDeck = (decks) => decks.find((deck) => !MM.commanderMissing(deck) && deck.card_count > 1);
+
+  /** L'action du moment : la premiere qui a de quoi se faire. */
+  function headline({ stats, decks, collection_known }, actions) {
+    const count = stats.decks;
+    const ready = readyDeck(decks);
+    const importDeck = { label: 'Importer un deck', href: '/collection/import?type=deck' };
+
+    if (!count && !collection_known) return {
+      title: 'Par où voulez-vous commencer\u00a0?',
+      text: 'Un seul de ces chemins suffit, les autres resteront ouverts.', links: [] };
+
+    if (!count) {
+      const cards = stats.distinct_cards;
+      return {
+        title: `${plural(cards, 'carte attend', 'cartes attendent')} un deck.`,
+        text: 'Importez-en un pour voir lesquelles l’amélioreraient, ou cherchez un '
+          + 'commandant qui les jouerait.',
+        links: [importDeck, { label: 'Explorer les commandants', href: '/collection/commandants' }] };
+    }
+
+    const { upgrades, news, unused, thresholds, checks = [] } = actions || {};
+    if (!collection_known && ready) {
+      // Un deck sans commandant ne se compare a aucun autre.
+      const lost = checks.find((point) => point.key === 'no_commander');
+      const able = count - (lost ? lost.count : 0);
+      return {
+        title: able > 1
+          ? `${lost ? `${int(able)} de vos` : `Vos ${int(able)}`} decks sont prêts à être analysés.`
+          : `${lost ? 'Un de vos decks' : 'Votre deck'} est prêt à être analysé.`,
+        text: `Comparez-${able > 1 ? 'les' : 'le'} à ceux des autres joueurs. Avec votre collection, `
+          + 'vous saurez aussi quelles cartes vous avez déjà.',
+        links: [{ label: `Analyser ${shortName(ready.commander)}`, href: improveUrl(ready) },
+          { label: 'Importer ma collection', href: '/collection/import' }] };
+    }
+
+    if (upgrades && upgrades.count) {
+      const [best] = upgrades.decks;
+      const total = upgrades.decks.length;
+      return {
+        // Au-dela d'une centaine, le nombre d'ajouts n'aide plus a choisir.
+        title: upgrades.count > 99
+          ? `${plural(total, 'deck peut', 'decks peuvent')} s’améliorer sans achat.`
+          : `${plural(upgrades.count, 'amélioration possible', 'améliorations possibles')} sans achat.`,
+        text: `Des cartes disponibles dans votre collection, présentes dans au moins ${
+          pct(thresholds.upgrade, 0)} des decks de vos commandants.`,
+        links: [{ label: `Améliorer ${shortName(best.commander)}`, href: best.href },
+          ...(total > 1 ? [{ label: `Voir les ${int(total)} decks`, href: '#ameliorations' }] : [])] };
+    }
+    if (news && news.count) return {
+      title: `${plural(news.count, 'nouveauté correspond', 'nouveautés correspondent')} à vos decks.`,
+      text: `Des cartes parues depuis moins de ${thresholds.news_months} mois, déjà jouées avec vos `
+        + 'commandants.',
+      links: [{ label: news.count > 1 ? 'Voir les nouveautés' : 'Voir la nouveauté', href: news.href }] };
+    if (unused && unused.count) return {
+      title: `${plural(unused.count, 'carte inutilisée pourrait', 'cartes inutilisées pourraient')} `
+        + 'rejoindre vos decks.',
+      text: 'Elles sont dans votre collection, et dans aucun de vos decks.',
+      links: [{ label: unused.count > 1 ? 'Voir ces cartes' : 'Voir cette carte', href: unused.href }] };
+
+    return {
+      title: 'Je vous aide à mieux piloter votre collection\u00a0!',
+      text: '',
+      links: ready ? [{ label: `Analyser ${shortName(ready.commander)}`, href: improveUrl(ready) }]
+        : [{ label: `Ouvrir ${decks[0].name}`, href: deckUrl(decks[0]) }] };
   }
-  const data = dashboardRes.value;
 
-  const { stats, progress, freshness, profile } = data;
-  const empty = stats.copies === 0;
+  /* ── Sections ─────────────────────────────────────────────────────────── */
 
-  /* ── Hero ─────────────────────────────────────────────────────────────── */
+  const head = (id, title, link = '') => `
+    <div class="section-head"><h2 id="${id}" tabindex="-1">${title}</h2>${link}</div>`;
 
-  const featured = (stats.top_cards && stats.top_cards[0]) || null;
-  const artId = (profile && profile.banner_scryfall_id)
-    || (featured && featured.scryfall_id);
-  const art = artId ? MM.scryfallArt(artId) : null;
+  // Le squelette du document sert encore tant que la phrase n'est pas connue.
+  const heroWait = el('#heroWait').outerHTML;
+  let drawn = '';     // le bandeau affiche : le redessiner a l'identique prendrait le focus
+  function drawHero(html, message = '') {
+    if (html === drawn) return;
+    drawn = html;
+    el('#hero').innerHTML = html;
+    if (message) MM.announce(message);
+  }
 
-  const greeting = user.display_name ? `Bonjour ${user.display_name}` : 'Bonjour';
+  function renderHero() {
+    const { value, error } = home.dashboard;
+    if (error) {
+      // Le meme echec se redessine : son bouton etait desactive par la relance.
+      drawn = '';
+      drawHero(`<div class="hero__body">${MM.failure(error.message, 'retry-dashboard')}</div>`);
+      return;
+    }
+    const { stats, profile, decks, user } = value;
+    const featured = (stats.top_cards || [])[0];
+    const illustrated = decks.find((deck) => deck.scryfall_id);
+    const art = profile.banner_scryfall_id || (featured || illustrated || {}).scryfall_id;
+    const credit = profile.banner_scryfall_id ? ''
+      : (featured ? featured.card_name : illustrated && illustrated.lead_commander) || '';
 
-  const heroStats = empty ? '' : `
-    <div class="hero__stats">
-      <span class="hero__stat"><b>${MM.fmt.int(stats.copies)}</b>
-        <span class="muted small">exemplaires</span></span>
-      <span class="hero__stat"><b>${MM.fmt.int(stats.distinct_cards)}</b>
-        <span class="muted small">cartes différentes</span></span>
-      <a class="hero__stat" href="/collection?in_deck=yes"
-         ><b>${MM.fmt.int(Math.max(0, stats.lines - stats.dormant))}</b>
-        <span class="muted small">utilisées</span></a>
-      <a class="hero__stat" href="/collection?in_deck=no"
-         ><b>${MM.fmt.int(stats.dormant)}</b>
-        <span class="muted small">inutilisées</span></a>
-      <span class="hero__stat"><b>${MM.fmt.eur(stats.value_eur, { compact: true })}</b>
-        <span class="muted small">de valeur estimée</span></span>
-    </div>`;
+    // Un compte qui a des decks attend ses actions : la phrase et ses boutons
+    // gardent leur place plutot que de changer sous les yeux.
+    const waiting = !home.actions && stats.decks;
+    const { title, text, links } = waiting ? {} : headline(value, (home.actions || {}).value);
 
-  // Colonne de droite : les decks, puis leur repartition par bracket. Elle
-  // mene a la page des decks.
-  const brackets = data.brackets || [];
-  const heroDecks = empty ? '' : `
-    <a class="hero-decks" href="/decks" title="Voir mes decks">
-      <span class="hero__stat"><b>${MM.fmt.int(stats.decks)}</b>
-        <span class="muted small">${stats.decks > 1 ? 'decks' : 'deck'}</span></span>
-      <span class="hero-decks__list">
-        ${brackets.map((entry) => `
-          <span class="hero-decks__row ${entry.decks ? '' : 'dim'}">
-            <span>Bracket ${entry.value} · ${MM.esc(entry.name)}</span>
-            <b class="num">${MM.fmt.int(entry.decks)}</b>
-          </span>`).join('')}
-      </span>
-    </a>`;
-
-  MM.el('#hero').innerHTML = `
-    ${art ? `<div class="hero__art" style="background-image:url('${MM.esc(art)}')"></div>` : ''}
-    <div class="hero__body">
-     <div class="hero-dash__row">
-      <div class="grow stack-2">
-      <p class="hero__title hero__hello">${MM.esc(greeting)}</p>
-      <h2 class="hero__title">${empty
-        ? 'Votre collection a besoin de vous'
-        : 'Je vous aide à mieux piloter votre collection !'}</h2>
-      ${empty ? `<p class="muted">Importez vos cartes et vos decklists, l'outil vous
-        recommandera quels decks construire et quelles cartes utiliser pour améliorer
-        vos listes.</p>` : ''}
-      ${heroStats}
+    drawHero(`
+      ${art ? `<div class="hero__art" style="background-image:url('${esc(MM.scryfallArt(art))}')"></div>` : ''}
+      <div class="hero__body ${waiting ? 'hero__body--wait' : ''}">
+        <p class="muted">${esc(user.display_name ? `Bonjour ${user.display_name}` : 'Bonjour')}</p>
+        ${waiting ? heroWait : `
+          <h2 class="hero__title" tabindex="-1">${esc(title)}</h2>
+          ${text ? `<p class="muted small">${esc(text)}</p>` : ''}
+          ${links.length ? `<div class="hero__actions">
+            ${links.map((link, index) => `<a class="btn btn--lg ${index ? '' : 'btn--primary'}"
+              href="${esc(link.href)}">${esc(link.label)}</a>`).join('')}</div>` : ''}`}
       </div>
-      ${heroDecks}
-     </div>
-      ${empty ? `
-        <div class="hero__actions" style="margin-top:var(--sp-4)">
-          <a class="btn btn--primary btn--lg" href="/collection/import">
-            ${MM.icons.upload} Importer ma collection</a>
-          <a class="btn btn--lg" href="/collection/ajout">Ajouter carte par carte</a>
-        </div>` : ''}
-    </div>
-    ${featured && !profile.banner_scryfall_id && !empty
-      ? `<span class="hero__credit">${MM.esc(featured.card_name)}</span>` : ''}`;
-
-  /* ── Relances ─────────────────────────────────────────────────────────── */
-
-  const alerts = [];
-
-  if (!progress.complete) {
-    alerts.push(`
-      <div class="panel">
-        <div class="panel__head">
-          <div class="stack-2">
-            <h3 class="h3">Terminez votre installation</h3>
-            <p class="xs dim">${progress.done} étape${progress.done > 1 ? 's' : ''}
-              sur ${progress.total}</p>
-          </div>
-          <div style="width:140px"><div class="progress">
-            <div class="progress__bar" style="width:${progress.percent}%"></div>
-          </div></div>
-        </div>
-        <div class="panel__body">
-          <div class="steps">
-            ${progress.steps.map((step) => `
-              <a class="step ${step.done ? 'step--done' : ''}" href="${MM.esc(step.href)}">
-                <span class="step__mark">${step.done ? MM.icons.check : ''}</span>
-                <span class="step__text">
-                  <span class="step__title">${MM.esc(step.label)}</span>
-                  <span class="step__detail">${MM.esc(step.value || step.detail)}</span>
-                </span>
-                ${step.done ? '' : `<span class="btn btn--sm btn--outline">
-                  ${MM.esc(step.cta)}</span>`}
-              </a>`).join('')}
-          </div>
-        </div>
-      </div>`);
+      ${credit ? `<span class="hero__credit">${esc(front(credit))}</span>` : ''}`, title);
   }
 
-  if (!empty && freshness.stale) {
-    alerts.push(`
-      <div class="panel panel--accent">
-        <div class="panel__body cluster">
-          <span class="accent">${MM.icons.warning}</span>
-          <div class="grow">
-            <p class="strong">Votre collection n'a pas bougé depuis ${freshness.days} jours</p>
-            <p class="small muted">Ajoutez vos dernières acquisitions pour que les
-              recommandations restent justes.</p>
-          </div>
-          <div class="cluster-2">
-            <a class="btn btn--primary btn--sm" href="/collection/ajout">Mettre à jour</a>
-            <button class="btn btn--sm" id="markChecked">Elle est à jour</button>
-          </div>
-        </div>
-      </div>`);
+  function renderDecks() {
+    const { value } = home.dashboard;
+    el('#decks').innerHTML = value ? MM.deckStrip(value.decks, {
+      title: 'Decks récents', href: deckUrl,
+      meta: (deck) => `${plural(deck.card_count, 'carte')} · Bracket ${deck.bracket.value}`,
+    }) : '';
   }
 
-  MM.el('#alerts').innerHTML = alerts.join('');
+  /** Les trois facons de commencer, puis ce qui reste a faire. */
+  function renderStart() {
+    const { value } = home.dashboard;
+    if (!value) return;
+    const { progress, stats, collection_known } = value;
+    const empty = !stats.decks && !collection_known;
 
-  const markButton = MM.el('#markChecked');
-  if (markButton) {
-    markButton.addEventListener('click', async () => {
-      markButton.disabled = true;
-      try {
-        await MM.api.post('/api/profile/collection-checked');
-        MM.toast.ok('Collection marquée à jour.');
-        markButton.closest('.panel').remove();
-      } catch (err) { MM.toast.error(err.message); markButton.disabled = false; }
+    const path = ({ icon, title, text, label, href, other }) => `
+      <section class="panel home-path">
+        <span class="home-path__mark">${MM.icons[icon]}</span>
+        <h2>${title}</h2>
+        <p class="muted small">${text}</p>
+        <a class="btn btn--primary" href="${href}">${label}</a>
+        ${other ? `<a class="home-path__other" href="${other.href}">${other.label}</a>` : ''}
+      </section>`;
+    el('#paths').innerHTML = empty ? `
+      <div class="stack-6">
+        <div class="grid-3">
+          ${path({ icon: 'decks', title: 'J’ai déjà des decks',
+            text: 'Importez votre premier deck et découvrez ses améliorations possibles.',
+            label: 'Importer un deck', href: '/collection/import?type=deck',
+            other: { label: 'Ajouter un préconstruit', href: '/decks/precons' } })}
+          ${path({ icon: 'collection', title: 'J’ai une collection',
+            text: 'Importez vos cartes pour identifier celles qui peuvent servir.',
+            label: 'Importer ma collection', href: '/collection/import',
+            other: { label: 'Ajouter carte par carte', href: '/collection/ajout' } })}
+          ${path({ icon: 'crown', title: 'Je cherche une idée',
+            text: 'Découvrez des commandants et les possibilités de votre collection.',
+            label: 'Explorer les commandants', href: '/collection/commandants' })}
+        </div>
+        <p class="muted small">Facultatif, quand vous le voudrez&nbsp;:
+          <a class="accent" href="/profil">compléter votre profil</a> ou
+          <a class="accent" href="/collection/boosters">indiquer les extensions que vous avez
+          ouvertes</a>. Vous retrouverez ces étapes dans votre profil.</p>
+      </div>` : '';
+
+    const left = progress.steps.filter((entry) => !entry.done);
+    el('#start').innerHTML = empty || progress.complete || progress.dismissed ? '' : `
+      <section class="section">
+        <div class="section-head">
+          <div class="section-head__title"><h2 id="premiers-pas" tabindex="-1">Premiers pas</h2>
+            <span class="muted small">${plural(progress.done, 'étape faite', 'étapes faites')}
+              sur ${progress.total}</span></div>
+          <button class="btn btn--sm" type="button" data-act="later"
+            title="Vous retrouverez ces étapes dans votre profil">Plus tard</button>
+        </div>
+        <div class="steps">
+          ${left.map((entry) => `
+            <a class="step" href="${esc(entry.href)}">
+              <span class="step__mark"></span>
+              <div class="step__text">
+                <p class="step__title cluster-2">${esc(entry.label)}
+                  ${entry.optional ? '<span class="badge">Facultatif</span>' : ''}</p>
+                <p class="step__detail">${esc(entry.detail)}</p>
+              </div>
+              <span class="btn btn--sm btn--outline">${esc(entry.cta)}</span>
+            </a>`).join('')}
+        </div>
+      </section>`;
+  }
+
+  function renderUpgrades() {
+    const { value, error } = home.actions || {};
+    const { value: account } = home.dashboard || {};
+    const host = el('#upgrades');
+    // Sans deck il n'y a rien a ameliorer : inutile d'annoncer un echec.
+    if (account && !account.stats.decks) { host.innerHTML = ''; return; }
+    if (!home.actions) {
+      host.innerHTML = account && account.collection_known ? `<section class="section">
+        ${head('ameliorations', 'Améliorations sans achat')}
+        <div class="skeleton" style="height:365px"></div></section>` : '';
+      return;
+    }
+    if (error) {
+      host.innerHTML = `<section class="section">${head('ameliorations', 'Améliorations sans achat')}
+        <div class="panel">${MM.failure(error.message, 'retry-actions')}</div></section>`;
+      return;
+    }
+    const { decks } = value.upgrades;
+    if (!decks.length) { host.innerHTML = ''; return; }
+
+    const row = (deck) => `
+      <a class="row" href="${esc(deck.href)}">
+        <span class="home-art" data-art="${esc(deck.commander)}"></span>
+        <span class="row__main">
+          <span class="row__title truncate">${esc(deck.name)}</span>
+          <span class="row__sub clamp-2">${deck.cards.map((card) => esc(front(card.card_name))).join(', ')}${
+            deck.count > deck.cards.length ? '…' : ''}</span>
+        </span>
+        <span class="row__aside"><span class="badge badge--ok">${plural(deck.count, 'carte')}</span>
+          ${MM.icons.chevron}</span>
+      </a>`;
+    const more = decks.length - UPGRADES_SHOWN;
+    host.innerHTML = `
+      <section class="section">
+        ${head('ameliorations', 'Améliorations sans achat')}
+        <div class="panel rows">
+          ${decks.slice(0, UPGRADES_SHOWN).map(row).join('')}
+          ${more > 0 ? `<button class="btn btn--ghost" type="button" data-act="more-upgrades">
+              Voir ${more > 1 ? `les ${int(more)} autres decks` : 'l’autre deck'}</button>
+            <div class="rows" id="moreUpgrades" hidden>${
+              decks.slice(UPGRADES_SHOWN).map(row).join('')}</div>` : ''}
+        </div>
+      </section>`;
+    paintArts();
+  }
+
+  /** Montre tous les decks a ameliorer ; le premier devoile prend le focus. */
+  function openUpgrades(focus) {
+    const button = el('[data-act="more-upgrades"]');
+    if (!button) return;
+    const rest = el('#moreUpgrades');
+    rest.hidden = false;
+    button.remove();
+    if (focus) el('a', rest).focus();
+  }
+
+  function paintArts() {
+    if (!known) return;
+    MM.els('[data-art]').forEach((art) => {
+      const card = known[MM.commanders(art.dataset.art)[0]];
+      const url = card && MM.img.art(card);
+      if (url) art.style.backgroundImage = `url('${url}')`;
     });
   }
 
-  if (empty) return;
+  /** Six vignettes au plus, chacune avec sa raison et le deck qui la jouerait. */
+  function tiles(cards, deckLink) {
+    if (!known) return MM.cardSkeletons(cards.length);
+    return cards.map((card) => MM.cardTile({ ...known[card.card_name], card_name: card.card_name }, {
+      variant: 'discover',
+      reason: `Jouée dans ${rate(card.inclusion_rate)} de ${shortName(card.commander)}`,
+      primary: { label: 'Voir le deck', href: deckLink(card) },
+      menu: ['commander'],
+    })).join('');
+  }
 
-  /* ── Mises en avant ───────────────────────────────────────────────────── */
+  function renderCards() {
+    // Posees avant les premiers pas, ces cartes descendaient d'un ecran a leur
+    // arrivee.
+    if (!home.dashboard || !home.actions) return;
+    const { value } = home.actions;
+    const { news, unused } = value || {};
 
-  try {
-    const highlightsRes = await highlightsReq;
-    if (highlightsRes.error) throw highlightsRes.error;
-    const highlights = highlightsRes.value;
+    // Le nombre est celui de la page des achats, qui compte aussi des commandants
+    // trop peu joues pour qu'un taux ait un sens : il peut n'y avoir rien a montrer.
+    el('#news').innerHTML = news && news.cards.length ? `
+      <section class="section">
+        ${head('nouveautes', 'Nouvelles cartes pour vos decks', `<a class="btn btn--sm"
+          href="${esc(news.href)}">Voir ${news.count > 1
+            ? `les ${int(news.count)} nouveautés` : 'la nouveauté'}</a>`)}
+        <div class="card-grid card-grid--sm">${
+          tiles(news.cards, (card) => improveUrl(card, '#nouveautes'))}</div>
+      </section>` : '';
 
-    if (highlights.dormant.length) {
-      MM.el('#dormantSection').hidden = false;
-      // Le nombre de cartes qui dorment ne se repete pas ici : le bandeau du
-      // haut le donne deja, et sur telephone il serrait le titre contre le
-      // bouton « Tout voir ».
-      MM.el('#dormantGrid').innerHTML =
-        // Le clic sur l'illustration ouvre la fiche de la carte, comme partout
-        // ailleurs. La recherche de commandant, qu'il declenchait ici seulement,
-        // a son bouton sous chaque vignette.
-        highlights.dormant.map((item) => MM.cardTile(item, {
-          context: 'collection',
-        })).join('');
+    // Celles que les ameliorations citent deja n'y reviennent pas.
+    el('#unused').innerHTML = unused && unused.cards.length ? `
+      <section class="section">
+        ${head('inutilisees', 'Cartes inutilisées à rejouer', `<a class="btn btn--sm"
+          href="${esc(unused.href)}">Voir ${unused.count > 1
+            ? `les ${int(unused.count)} cartes` : 'la carte'}</a>`)}
+        <div class="card-grid card-grid--sm">${tiles(unused.cards, (card) =>
+          improveUrl(card, `&own=free&min=${value.thresholds.unused}#ajouter`))}</div>
+      </section>` : '';
+  }
 
+  function renderBuy() {
+    const { value, error } = home.shopping || {};
+    const host = el('#buy');
+    if (error) {
+      host.innerHTML = `<section class="panel">
+        <div class="panel__head"><h2 class="h3" id="achats" tabindex="-1">Mes achats</h2></div>
+        ${MM.failure(error.message, 'retry-shopping')}</section>`;
+      return;
     }
+    if (!value) return;
+    host.innerHTML = !value.cards ? '' : `
+      <section class="panel">
+        <div class="panel__head">
+          <h2 class="h3" id="achats" tabindex="-1">Mes achats</h2>
+          <a class="btn btn--sm" href="${esc(value.href)}">Voir la liste</a>
+        </div>
+        <div class="panel__body stack-2">
+          <p class="stat__value">${eur(value.total_eur)}</p>
+          <p class="small muted">environ, pour ${plural(value.cards, 'carte')}
+            (${plural(value.copies, 'exemplaire')})</p>
+          ${value.capped ? `<p class="xs dim">Les plus jouées parmi les ${int(value.total)} qui
+            manquent à vos decks.</p>` : ''}
+          ${value.unpriced ? `<p class="xs dim">Sans compter ${
+            plural(value.unpriced, 'carte')} sans prix connu.</p>` : ''}
+        </div>
+      </section>`;
+  }
 
-  } catch { /* les mises en avant sont secondaires */ }
+  /* ── A verifier, puis les chiffres ────────────────────────────────────── */
+
+  /** Une ligne qui mene quelque part ; un volet quand elle vise plusieurs decks. */
+  function check({ title, text, href, decks, aside }) {
+    const body = `<span class="row__main"><span class="small">${title}</span>
+      <span class="row__sub">${text}</span></span>`;
+    if (!decks || decks.length === 1) return `
+      <a class="row" href="${esc(href || decks[0].href)}">${body}
+        ${MM.icons.chevron}</a>`;
+    return `<details class="fold"><summary>${body}</summary><div class="fold__body rows">
+      ${decks.map((deck) => `<a class="row" href="${esc(deck.href)}">
+        <span class="grow small truncate">${esc(deck.name)}</span>
+        ${aside ? `<span class="xs dim">${aside(deck)}</span>` : ''}</a>`).join('')}</div></details>`;
+  }
+
+  const CHECKS = {
+    editions: ({ count, copies, href }) => check({ href,
+      title: `${plural(count, 'édition reste', 'éditions restent')} à préciser`,
+      text: `${plural(copies, 'exemplaire')} dont l’édition n’est pas enregistrée` }),
+    assumed: ({ count, decks }) => check({ decks,
+      title: `${plural(count, 'carte')} de vos decks à vérifier`,
+      text: 'Supposées d’après les extensions que vous avez ouvertes',
+      aside: (deck) => plural(deck.count, 'carte') }),
+    no_commander: ({ count, decks }) => check({ decks,
+      title: `${plural(count, 'deck')} sans commandant`,
+      text: `${count > 1 ? 'Désignez-les' : 'Désignez-le'} pour obtenir des analyses` }),
+  };
+
+  function renderState() {
+    // Les verifications passent devant les chiffres : poses les premiers, ils
+    // descendaient d'un cran a l'arrivee des autres.
+    if (!home.dashboard || !home.actions) return;
+    const { stats, brackets, freshness, collection_known } = home.dashboard.value || {};
+    const { checks = [] } = home.actions.value || {};
+
+    const stale = collection_known && freshness.stale;
+    const toCheck = !checks.length && !stale ? '' : `
+      <section class="panel" id="checks">
+        <div class="panel__head"><h2 class="h3" id="a-verifier" tabindex="-1">À vérifier</h2></div>
+        ${checks.length ? `<div class="rows home-group">${
+          checks.map((point) => CHECKS[point.key](point)).join('')}</div>` : ''}
+        ${stale ? `<div class="home-fresh home-group stack-2" id="fresh">
+          <p class="small">Collection inchangée depuis ${int(freshness.days)} jours</p>
+          <p class="xs dim">Vos dernières acquisitions y sont-elles&nbsp;? Les propositions en dépendent.</p>
+          <div class="cluster-2">
+            <a class="btn btn--sm" href="/collection/ajout">Mettre à jour</a>
+            <button class="btn btn--sm" type="button" data-act="checked">Elle est à jour</button>
+          </div></div>` : ''}
+      </section>`;
+
+    const figure = (label, value, href) => {
+      const inside = `<span class="grow small muted">${label}</span><span class="strong num">${value}</span>`;
+      return href ? `<a class="row" href="${esc(href)}">${inside}</a>` : `<div class="row">${inside}</div>`;
+    };
+    // Sans deck, toute la collection est inutilisee : le compter n'apprend rien.
+    const played = collection_known && stats.decks
+      && (stats.distinct_cards - stats.dormant) / stats.distinct_cards * 100;
+    const figures = !stats || (!collection_known && !stats.decks) ? '' : `
+      <section class="panel">
+        <div class="panel__head"><h2 class="h3">En chiffres</h2></div>
+        ${collection_known ? `<div class="rows home-group">
+          ${figure('Exemplaires', int(stats.copies), '/collection')}
+          ${figure('Cartes différentes', int(stats.distinct_cards))}
+          ${stats.decks ? figure('Cartes jouées dans un deck', pct(played, 0), '/collection?in_deck=yes')
+            + figure('Cartes inutilisées', int(stats.dormant), '/collection/inutilisees') : ''}
+          ${figure('Valeur estimée', eur(stats.value_eur, { compact: true }))}
+        </div>` : ''}
+        ${stats.decks ? `<div class="rows home-group">
+          ${figure('Decks', int(stats.decks), '/decks')}
+          ${brackets.filter((entry) => entry.decks).map((entry) =>
+            figure(`Bracket ${entry.value} · ${esc(entry.name)}`, int(entry.decks))).join('')}
+        </div>` : ''}
+      </section>`;
+
+    el('#state').innerHTML = toCheck + figures;
+  }
+
+  /* ── Chargement ───────────────────────────────────────────────────────── */
+
+  /** Ce que chaque lecture fait paraitre. */
+  const RENDER = {
+    dashboard() {
+      renderHero(); renderDecks(); renderStart(); renderUpgrades(); renderCards(); renderState();
+    },
+    actions() { if (home.dashboard) renderHero(); renderUpgrades(); renderCards(); renderState(); },
+    shopping: renderBuy,
+  };
+
+  async function show(key, answer = read(key)) {
+    home[key] = await answer;
+    RENDER[key]();
+    if (key === 'actions') await resolve();
+    // Sans l'attendre : la page est utile avant que ce calcul, le plus long, aboutisse.
+    if (key === 'dashboard') buy();
+  }
+
+  /** Une seule resolution pour toutes les illustrations de la page. */
+  async function resolve() {
+    const { value } = home.actions;
+    if (!value) return;
+    const names = [...value.news.cards, ...value.unused.cards].map((card) => card.card_name)
+      .concat(value.upgrades.decks.map((deck) => MM.commanders(deck.commander)[0]));
+    // Sans elle, les vignettes gardent leur nom et l'image que Scryfall en donne.
+    known = await MM.resolveCards(names).catch(() => ({}));
+    renderCards();
+    paintArts();
+  }
+
+  /** Les achats. Sans collection, ils compteraient des cartes que l'on possede
+   *  peut-etre. */
+  async function buy() {
+    const { value } = home.dashboard;
+    if (!value || !value.collection_known || !value.stats.decks) return;
+    const answer = read('shopping');
+    // Au telephone ce bloc suit les ameliorations : pose avant elles, il
+    // descendait d'un ecran a leur arrivee.
+    await first.actions;
+    el('#buy').innerHTML = '<div class="skeleton" style="height:230px"></div>';
+    await show('shopping', answer);
+  }
+
+  Promise.allSettled([show('dashboard', first.dashboard), show('actions', first.actions), booted])
+    .then(() => {
+      el('#home').removeAttribute('aria-busy');
+      if (place.saved && place.saved.open) openUpgrades(false);
+      place.restore();
+    });
+
+  /* ── Gestes ───────────────────────────────────────────────────────────── */
+
+  const TITLES = { dashboard: '.hero__title', actions: '#ameliorations', shopping: '#achats' };
+
+  const ACTS = {
+    'more-upgrades': () => openUpgrades(true),
+
+    async later(button) {
+      button.disabled = true;
+      try {
+        await MM.api.put('/api/profile', { onboarding_dismissed: true });
+        el('#start').innerHTML = '';
+        MM.toast.ok('Étapes masquées. Votre profil les garde.');
+        el('#page').focus({ preventScroll: true });
+      } catch (error) { MM.toast.error(error.message); button.disabled = false; }
+    },
+
+    async checked(button) {
+      button.disabled = true;
+      try {
+        await MM.api.post('/api/profile/collection-checked');
+        home.dashboard.value.freshness.stale = false;
+        renderState();
+        MM.toast.ok('Collection marquée à jour.');
+        el('#page').focus({ preventScroll: true });
+      } catch (error) { MM.toast.error(error.message); button.disabled = false; }
+    },
+  };
+
+  el('#page').addEventListener('click', (event) => {
+    if (event.target.closest('a[href="#ameliorations"]')) openUpgrades(false);
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const [, retry] = button.dataset.act.split('retry-');
+    if (retry) {
+      button.disabled = true;
+      // La section est redessinee : le focus va a son titre, ou au nouveau
+      // bouton si elle echoue encore.
+      show(retry).then(() => (el(`[data-act="retry-${retry}"]`) || el(TITLES[retry]) || el('#page'))
+        .focus({ preventScroll: true }));
+    } else if (ACTS[button.dataset.act]) ACTS[button.dataset.act](button);
+  });
 })();
 </script>
 </body>
