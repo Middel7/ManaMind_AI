@@ -616,7 +616,12 @@
       cache = cache.filter((entry) => entry !== item);
       state.total -= 1;
       const node = MM.el(`.mtg-card[data-id="${event.detail.id}"]`, results);
+      // La carte part avec le bouton qui vient de la retirer : au clavier, la
+      // lecture reprend a sa voisine plutot qu'en haut de la page.
+      const next = node && node.contains(document.activeElement)
+        && (node.nextElementSibling || node.previousElementSibling);
       if (node) node.remove();
+      if (next) MM.el('.mtg-card__name', next).focus();
     }
     updateSummary();
   });
