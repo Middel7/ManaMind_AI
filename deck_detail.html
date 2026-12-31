@@ -19,542 +19,793 @@
 <style>
   /* Le titre se renomme d'un double-clic : le curseur texte l'annonce, et le
      champ qui le remplace garde sa voix pour que la ligne ne saute pas. */
-  .deck-title[data-rename] { cursor: text; }
+  .deck-title { cursor: text; }
   .deck-title__input {
     font-family: var(--font-display);
     font-size: var(--text-2xl);
     max-width: 640px;
   }
 
-  .type-group { margin-bottom: var(--sp-6); }
-  .type-group__head {
-    display: flex; align-items: baseline; gap: var(--sp-3);
+  /* Le bracket et les Game Changers se lisent comme les autres chiffres du
+     bandeau, mais ils s'ouvrent : le chevron le dit sans attendre le survol. */
+  .deck-stat { align-self: center; }
+  .deck-stat svg { width: 1em; height: 1em; align-self: center; color: var(--text-3); }
+  .deck-stat:hover svg, .deck-stat:focus-visible svg { color: var(--accent); }
+
+  /* Sur trois colonnes, la phrase du cout moyen etirait la sienne et etranglait
+     celle du titre. */
+  @media (min-width: 1201px) {
+    .deck-rows { max-width: 340px; }
+  }
+  /* Sur deux colonnes, cinq couleurs se chevauchaient sous le titre : elles
+     passent sous la courbe, sur toute la largeur. */
+  @media (min-width: 861px) and (max-width: 1200px) {
+    .hero__cols > .deck-curve { grid-row: 1; }
+    .hero__cols > .deck-rows { grid-column: 1 / -1; }
+  }
+  /* Faute de largeur, une part se coupait et laissait son signe seul a la
+     ligne : elle passe entiere sous son compte. */
+  .deck-curve .curve__pct, .deck-rows .mana-count .dim { white-space: nowrap; }
+  .deck-rows .mana-count { flex-wrap: wrap; row-gap: 0; }
+  /* Dans la premiere colonne, trois boutons s'empilaient : sous les trois, ils
+     tiennent sur une ligne et le bandeau reste bas. */
+  .deck-actions { grid-column: 1 / -1; }
+  .deck-actions .btn svg { flex: none; }
+
+  /* Seuls les chiffres qui s'ouvrent ont besoin de la hauteur d'un doigt. */
+  @media (pointer: coarse) {
+    .deck-figure { min-height: 0; }
+  }
+
+  /* Dans un volet, une ligne s'aligne sur le texte qui l'entoure : sa marge
+     propre la decalait d'un cran, et le fond du survol collait alors au texte.
+     Le plancher passe sous le critere quand la largeur manque, plutot que de
+     l'ecraser. */
+  .deck-why .row { padding-inline: 0; background: none; align-items: flex-start;
+    flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+  .deck-why .row__main { flex-basis: 240px; }
+
+  .deck-combo {
+    display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2);
+    padding-block: var(--sp-4);
+    border-bottom: 1px solid var(--line);
+  }
+  .deck-combo:last-child { border-bottom: 0; padding-bottom: 0; }
+  .deck-combo__cards { display: flex; flex-wrap: wrap; align-items: center;
+    gap: var(--sp-2) var(--sp-4); }
+  /* L'image et le nom ne font qu'un bouton : la cible fait la hauteur de la
+     miniature, et l'on reconnait la carte avant de lire son nom. */
+  .deck-combo__card {
+    display: flex; align-items: center; gap: var(--sp-3);
+    text-align: left; font-size: var(--text-sm); font-weight: 600;
+  }
+  .deck-combo__card:hover { color: var(--accent); }
+  /* Aligne sur le texte du combo, son cadre invisible ne le decale pas. */
+  .deck-combo .btn { margin-left: calc(-1 * var(--sp-2)); }
+
+  /* L'ajout se tient au bout de la rangee d'onglets, ou commence la liste. */
+  .deck-bar { display: flex; flex-wrap: wrap; align-items: flex-end;
+    gap: var(--sp-3) var(--sp-4); }
+  .deck-bar > .view-tabs { flex: 1 1 260px; }
+
+  .deck-filters { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); }
+
+  .deck-group + .deck-group { margin-top: var(--sp-6); }
+  .deck-group__head {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3);
     padding-bottom: var(--sp-2); margin-bottom: var(--sp-3);
     border-bottom: 1px solid var(--line);
   }
   /* La chance de piocher la categorie se lit en bout de ligne, loin du titre :
-     c'est une information de second plan. */
-  .type-group__chance { margin-left: auto; text-align: right; }
-  /* Les Game Changers se lisent des la premiere ligne de la liste, sans ouvrir
-     la fenetre du bandeau ; sur telephone, la liste passe sous le titre plutot
-     que de deborder. */
-  .type-group__head { flex-wrap: wrap; }
-  .type-group__gc {
-    margin-left: auto; min-width: 0;
-    white-space: normal; text-align: right;
+     c'est une information de second plan. Les Game Changers, eux, se lisent des
+     la premiere ligne, sans rien ouvrir. */
+  .deck-group__chance, .deck-group__gc { margin-left: auto; min-width: 0; text-align: right; }
+  .deck-group__gc { white-space: normal; }
+  .deck-group__gc b { color: var(--text); font-weight: 500; }
+
+  /* Sur une seule colonne, les boutons passent devant la courbe : on vient
+     d'abord agir sur le deck. */
+  @media (max-width: 860px) {
+    .deck-actions { order: 1; }
+    .deck-curve, .deck-rows { order: 2; }
   }
-  .type-group__gc b { color: var(--text); font-weight: 500; }
 
-
-  /* La courbe de mana tient dans le bandeau, sous les chiffres du deck */
-
-
-  /* Badge cliquable : « a acquerir » mene a l'offre Cardmarket de la carte */
-  .badge--link { text-decoration: none; cursor: pointer; }
-  .badge--link:hover { filter: brightness(1.25); }
-
-  /* Le bracket se lit comme les autres chiffres du bandeau, mais il se
-     corrige : le crayon et le survol disent qu'on peut cliquer dessus. */
-  .deck-bracket { align-self: center; color: var(--text); }
-  .deck-bracket svg { width: 1em; height: 1em; color: var(--text-3); }
-  .deck-bracket:hover svg, .deck-bracket:focus-visible svg { color: var(--accent); }
-  /* Les cartes qui fondent le calcul tiennent en une phrase chacune : une
-     liste a puces etirerait la fenetre pour quelques noms. */
-  .bracket-why b { color: var(--text); font-weight: 500; }
+  /* Au telephone, trois boutons a leur largeur faisaient un escalier : le
+     dernier se reduit a son pictogramme, celui des vignettes. Sous 380 px, le
+     deuxieme passe a la ligne plutot que de pousser le bandeau hors de l'ecran. */
+  @media (max-width: 680px) {
+    .deck-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .deck-actions .btn { white-space: normal; }
+    .deck-actions > :first-child { grid-column: 1 / -1; }
+    .deck-actions__more { display: none; }
+    .deck-bar__tools { flex: 1 1 100%; }
+    .deck-bar__tools .btn { flex: 1 1 auto; }
+  }
 </style>
 </head>
 <body>
 
 <div id="page">
   <section class="hero" id="hero">
+    <div class="hero__art" id="heroArt" hidden></div>
     <div class="hero__body">
-      <div class="skeleton skeleton--text" style="width:320px;max-width:100%;height:36px"></div>
-      <div class="skeleton skeleton--text" style="width:220px;max-width:100%;margin-top:12px"></div>
+      <div class="hero__cols">
+        <div class="grow">
+          <p class="eyebrow" id="heroEyebrow" hidden></p>
+          <h1 class="hero__title deck-title" id="heroTitle"
+              title="Double-cliquez pour renommer ce deck"><span class="sr-only">Deck</span>
+            <span class="skeleton skeleton--text"
+                  style="display:block;width:260px;max-width:100%;height:32px"></span></h1>
+          <div class="hero__stats" id="heroStats">
+            <span class="skeleton skeleton--text" style="width:220px"></span>
+          </div>
+        </div>
+        <div class="deck-curve" id="heroCurve"></div>
+        <div class="deck-rows" id="heroRows"></div>
+        <div class="hero__actions deck-actions" id="heroActions"></div>
+      </div>
     </div>
   </section>
 
-  <div id="content"></div>
-</div>
+  <div class="card-grid" id="loading" aria-busy="true"></div>
 
-<img class="peek" id="peek" alt="">
+  <div class="stack-6" id="content" hidden>
+    <p class="note" id="commanderNote" hidden>
+      <b>Ce deck n’a pas de commandant.</b> Les suggestions partent toutes de lui.
+      Ouvrez le menu « … » de l’une de ses cartes légendaires, puis choisissez
+      « En faire le commandant ».
+    </p>
+
+    <section aria-labelledby="levelTitle">
+      <h2 class="sr-only" id="levelTitle">Bracket et combos</h2>
+      <div class="folds">
+        <details class="fold" id="bracketFold">
+          <summary>Pourquoi ce bracket&nbsp;? <span class="fold__meta" id="bracketMeta"></span></summary>
+          <div class="fold__body stack-6" id="bracketBody"></div>
+        </details>
+        <details class="fold" id="comboFold">
+          <summary>Combos détectés <span class="fold__meta" id="comboMeta"></span></summary>
+          <div class="fold__body stack" id="comboBody"></div>
+        </details>
+      </div>
+    </section>
+
+    <section class="stack" aria-labelledby="listTitle">
+      <h2 class="sr-only" id="listTitle">Contenu du deck</h2>
+      <div class="deck-bar">
+        <div class="view-tabs" id="views" aria-label="Contenu du deck">
+          <button class="view-tab" type="button" data-tab="cartes">Cartes</button>
+          <button class="view-tab" type="button" data-tab="jetons">Jetons
+            <span class="view-tab__count" id="tokenCount" hidden></span></button>
+        </div>
+        <!-- Ces deux gestes ne visent que les cartes : en vue jetons, ils
+             designeraient autre chose que ce que la page montre. -->
+        <div class="cluster-2 deck-bar__tools" id="cardTools">
+          <button class="btn" type="button" id="addCard">Ajouter une carte</button>
+          <button class="btn" type="button" id="openFilters">Filtres</button>
+        </div>
+      </div>
+
+      <div class="stack" id="view">
+        <div class="stack" id="cardFilters">
+          <div class="deck-filters" id="filters">
+            <div class="filter-group" role="group" aria-label="Coût en mana">
+              <span class="label">Coût en mana</span>
+              <div class="chips" id="costChips"></div>
+            </div>
+            <div class="filter-group" role="group" aria-label="Regrouper">
+              <span class="label">Regrouper</span>
+              <div class="chips" id="groupChips"></div>
+            </div>
+          </div>
+          <div id="recap" hidden></div>
+        </div>
+        <div id="cardList"></div>
+      </div>
+    </section>
+  </div>
+</div>
 
 <script src="/static/js/mm.js"></script>
 <script>
 (async () => {
+  const { el, els, esc, fmt, cardKey } = MM;
   const deckId = decodeURIComponent(location.pathname.split('/').filter(Boolean).pop());
+  const deckUrl = `/api/v2/decks/${encodeURIComponent(deckId)}`;
 
-  const user = await MM.boot({ title: 'Deck', nav: 'decks' });
+  el('#loading').innerHTML = MM.cardSkeletons(12);
+
+  const user = await MM.boot({ title: 'Deck', nav: 'decks', sub: 'browse' });
   if (!user) return;
 
-  let data;
-  try {
-    data = await MM.api.get(`/api/v2/decks/${encodeURIComponent(deckId)}`);
-  } catch (err) {
-    MM.el('#hero').innerHTML = `<div class="hero__body">
-      <h2 class="hero__title">Deck introuvable</h2>
-      <p class="muted">${MM.esc(err.message)}</p>
-      <div class="hero__actions"><a class="btn" href="/decks">Retour à mes decks</a></div>
-    </div>`;
-    return;
+  /* ── Etat ─────────────────────────────────────────────────────────────── */
+
+  // La vue et le cout choisis vivent dans l'adresse : revenir de l'analyse rend
+  // la meme liste.
+  const DEFAULTS = { vue: 'cartes', cout: '' };
+  const state = MM.urlState.read(DEFAULTS);
+  const place = MM.place();
+
+  let deck = null;
+  let cards = [];
+  let ticket = 0;            // une reponse en retard ne remplace pas la bonne
+
+  const isCommander = (card) => MM.commanders(deck.commander)
+    .some((name) => cardKey(name) === cardKey(card.card_name));
+
+  // La paire s'ecrit par ordre alphabetique pour les statistiques ; le
+  // principal, choisi ou deduit par le serveur, passe devant a l'affichage.
+  const isLead = (card) => MM.commanders(deck.commander).length > 1
+    && cardKey(deck.lead_commander) === cardKey(card.card_name);
+
+  const copies = (list) => list.reduce((sum, card) => sum + card.quantity, 0);
+
+  // Exemplaires par carte, tenus a jour des le reglage : une carte ajoutee
+  // n'entre dans `cards` qu'a la relecture du deck, et la fenetre d'ajout peut
+  // la montrer de nouveau avant.
+  const counts = new Map();
+  const inDeck = (name) => counts.get(cardKey(name)) || 0;
+
+  /** Lit le deck. Faux si un reglage ou un autre appel l'a devance. */
+  async function read() {
+    const mine = (ticket += 1);
+    let data;
+    try {
+      data = await MM.api.get(deckUrl);
+    } catch (error) {
+      if (mine !== ticket) return false;
+      throw error;
+    }
+    if (mine !== ticket) return false;
+    ({ deck, cards } = data);
+    counts.clear();
+    cards.forEach((card) =>
+      counts.set(cardKey(card.card_name), inDeck(card.card_name) + card.quantity));
+    // Les reglages « Ce deck » des vignettes visent ce deck.
+    MM.deckContext = { deck_id: deckId, commander: deck.commander };
+    return true;
   }
 
-  const deck = data.deck;
-  let cards = data.cards;
-  document.title = `ManaMind — ${deck.name}`;
+  /** « A · B · C et 4 autres » : une enumeration entiere noierait la ligne. */
+  function some(items, limit) {
+    if (items.length <= limit + 1) return items.join(' · ');
+    return `${items.slice(0, limit).join(' · ')} et ${fmt.int(items.length - limit)} autres`;
+  }
 
-  /* ── Hero ─────────────────────────────────────────────────────────────── */
+  /* ── Bandeau ──────────────────────────────────────────────────────────── */
 
   // Courbe moyenne des decks jouant le meme commandant. Elle arrive apres le
   // bandeau : la comparaison est un supplement, et le deck s'affiche sans
   // attendre les statistiques.
-  let manaReference = null;
+  let reference = null;
+  let compared;              // le commandant dont vient cette moyenne
+  async function compare() {
+    const { commander } = deck;
+    if (compared === commander) return;
+    compared = commander;
+    reference = null;
+    const found = await MM.mana.reference(commander);
+    if (!found || compared !== commander) return;
+    reference = found;
+    renderMana();
+  }
+
+  function renderMana() {
+    const options = { commander: deck.commander, reference };
+    el('#heroCurve').innerHTML = cards.length
+      ? MM.mana.curve(cards, 112, { ...options, average: false }) : '';
+    el('#heroRows').innerHTML = cards.length
+      ? MM.mana.rows(cards, { ...options, average: true }) : '';
+  }
+
+  function renderStats() {
+    const { bracket } = deck;
+    const missing = deck.card_count - deck.owned_count;
+    const lands = MM.mana.lands(cards).front;
+    const changers = bracket.game_changers.length;
+    const s = (count) => (count > 1 ? 's' : '');
+    const inside = (value, label, tone = '') =>
+      `<b class="${tone}">${value}</b> <span class="muted small">${label}</span>`;
+    const figure = (...parts) => `<span class="hero__stat deck-figure">${inside(...parts)}</span>`;
+    const link = (act, title, ...parts) => `
+      <button class="hero__stat deck-stat" type="button" data-act="${act}" title="${title}"
+        >${inside(...parts)}${MM.icons.chevron}</button>`;
+
+    el('#heroStats').innerHTML = [
+      figure(fmt.int(deck.card_count), `carte${s(deck.card_count)}`),
+      // Collection vide : on ne sait pas ce qui manque, on n'en dit rien. D'un
+      // deck vide non plus : il n'y a pas de part de zero carte.
+      ...(deck.collection_known && deck.card_count ? [
+        figure(`${Math.round(deck.owned_ratio * 100)} %`, 'en collection'),
+        missing ? figure(fmt.int(missing), `manquante${s(missing)}`, 'accent') : '',
+      ] : []),
+      figure(fmt.int(lands), `terrain${s(lands)}`),
+      figure(fmt.eur(deck.value_eur, { compact: true }), 'de valeur'),
+      link('bracket', 'Voir ce qui le fixe, ou déclarer le vôtre',
+        bracket.value, `bracket ${bracket.manual ? 'déclaré' : 'estimé'}`),
+      changers
+        ? link('changers', 'Voir les Game Changers de ce deck', fmt.int(changers),
+          `Game Changer${s(changers)}`)
+        : figure(0, 'Game Changer'),
+    ].join('');
+  }
 
   function renderHero() {
-    // Un deck peut avoir deux commandants : l'illustration vient du
-    // principal, sinon du premier d'entre eux qui en porte une.
-    const commanderCard = cards.find((card) => isLead(card) && card.scryfall_id)
-      || cards.find((card) =>
-        MM.isCommander(deck.commander, card.card_name) && card.scryfall_id)
+    // Un deck peut avoir deux commandants : l'illustration vient du principal,
+    // sinon du premier d'entre eux qui en porte une.
+    const shown = cards.find((card) => isLead(card) && card.scryfall_id)
+      || cards.find((card) => isCommander(card) && card.scryfall_id)
       || cards.find((card) => card.scryfall_id);
-    const art = commanderCard && commanderCard.scryfall_id
-      ? MM.scryfallArt(commanderCard.scryfall_id) : null;
-    const missing = deck.card_count - deck.owned_count;
+    const art = el('#heroArt');
+    art.hidden = !shown;
+    if (shown) art.style.backgroundImage = `url('${MM.scryfallArt(shown.scryfall_id)}')`;
 
-    MM.el('#hero').innerHTML = `
-      ${art ? `<div class="hero__art" style="background-image:url('${MM.esc(art)}')"></div>` : ''}
-      <div class="hero__body">
-        <div class="hero__cols">
-        <div class="grow">
-        ${(() => { const sur = MM.deckEyebrow(MM.leadFirst(deck), deck.name)
-                     || (deck.commander ? '' : 'Deck');
-                   return sur ? `<p class="eyebrow">${MM.esc(sur)}</p>` : ''; })()}
-        <h2 class="hero__title deck-title" data-rename
-            title="Double-cliquez pour renommer ce deck">${MM.esc(deck.name)}</h2>
-        <div class="hero__stats">
-          <span class="hero__stat"><b>${MM.fmt.int(deck.card_count)}</b>
-            <span class="muted small">cartes</span></span>
-          <span class="hero__stat"><b>${Math.round(deck.owned_ratio * 100)} %</b>
-            <span class="muted small">en collection</span></span>
-          ${missing ? `<span class="hero__stat"><b class="accent">${MM.fmt.int(missing)}</b>
-            <span class="muted small">manquantes</span></span>` : ''}
-          <span class="hero__stat"><b>${MM.fmt.int(MM.mana.lands(cards).front)}</b>
-            <span class="muted small">terrains</span></span>
-          <span class="hero__stat"><b>${MM.fmt.eur(deck.value_eur, { compact: true })}</b>
-            <span class="muted small">de valeur</span></span>
-          ${deck.bracket ? `<button class="hero__stat deck-bracket" id="bracketStat"
-              title="Voir le détail du calcul ou choisir le bracket vous-même">
-            <b>${deck.bracket.value}</b>
-            <span class="muted small">bracket ${deck.bracket.manual ? 'choisi' : 'calculé'}</span>
-            ${MM.icons.edit}</button>` : ''}
-          ${deck.bracket ? gameChangerStat(deck.bracket.game_changers || []) : ''}
-        </div>
-        <div class="hero__actions">
-          <a class="btn btn--primary"
-             href="/decks/analyse?deck=${encodeURIComponent(deckId)}&run=popular&collection=1"
-             title="Cartes de votre collection qui amélioreraient ce deck">
-            ${MM.icons.sparkle} Améliorer avec ma collection</a>
-          <a class="btn" href="/decks/analyse?deck=${encodeURIComponent(deckId)}"
-             title="Analyser le deck : ajouts et retraits suggérés, sans se limiter à
-                    votre collection">
-            ${MM.icons.chart} Améliorer avec l'analyse</a>
-        </div>
-        </div>
-        <div class="hero__curve">${MM.mana.curve(cards, 112, {
-          commander: deck.commander, reference: manaReference, average: false })}</div>
-        <div>${MM.mana.rows(cards, {
-          commander: deck.commander, reference: manaReference, average: true })}</div>
-      </div>
-      </div>`;
+    const lone = MM.commanderMissing(deck);
+    const eyebrow = lone ? 'Sans commandant' : MM.deckEyebrow(MM.leadFirst(deck), deck.name);
+    el('#heroEyebrow').hidden = !eyebrow;
+    el('#heroEyebrow').textContent = eyebrow;
+    el('#heroTitle').textContent = deck.name;
+    el('#swapLabel').textContent = lone ? 'Trouver un commandant' : 'Trouver un autre commandant';
+    el('#commanderNote').hidden = !lone || !cards.length;
+    renderStats();
+    renderMana();
   }
 
-  /* ── Commandant principal ─────────────────────────────────────────────── */
-
-  // La paire s'ecrit par ordre alphabetique pour les statistiques ; le
-  // principal, choisi ou deduit par le serveur, passe devant a l'affichage.
-  function isLead(card) {
-    return Boolean(deck.lead_commander) && MM.commanders(deck.commander).length > 1
-      && MM.isCommander(deck.lead_commander, card.card_name);
+  // Les boutons ne se redessinent pas avec le reste du bandeau : le menu
+  // qu'ouvre le dernier partirait avec lui.
+  const deckQuery = `deck=${encodeURIComponent(deckId)}`;
+  function renderActions() {
+    el('#heroActions').innerHTML = `
+      <a class="btn btn--primary" href="/analyse?${deckQuery}"
+         title="Ce qui va et ne va pas, et les cartes à ajouter ou à retirer"
+        >${MM.icons.chart} Améliorer ce deck</a>
+      <a class="btn" href="/decks/commandant?${deckQuery}"
+         title="Les commandants qui joueraient le plus de ses cartes"
+        >${MM.icons.crown} <span id="swapLabel"></span></a>
+      <button class="btn" type="button" id="moreActions" data-act="more" aria-haspopup="menu"
+              aria-expanded="false" aria-label="Autres actions"
+        >${MM.icons.more} <span class="deck-actions__more">Autres actions</span></button>`;
   }
 
-  /* ── Regroupement par type ────────────────────────────────────────────── */
+  function openActions(trigger) {
+    MM.menu(trigger, { title: deck.name, items: [
+      ...(deck.collection_known ? [{ label: 'Améliorer avec ma collection', icon: 'collection',
+        href: `/analyse?${deckQuery}&own=mine#ajouter` }] : []),
+      { label: 'Renommer', act: 'rename', icon: 'edit' },
+      { label: 'Exporter la liste', act: 'export', icon: 'upload' },
+      ...(/^https?:/.test(deck.url || '')
+        ? [{ label: 'Voir la source', icon: 'eye', href: deck.url, external: true }] : []),
+      { label: 'Supprimer ce deck', act: 'delete', icon: 'trash', danger: true },
+    ] });
+  }
 
-  const TYPE_ORDER = [
-    ['Commandant', (card) => MM.isCommander(deck.commander, card.card_name)],
-    ['Créatures', (card) => /Creature/i.test(card.type_line)],
-    ['Éphémères', (card) => /Instant/i.test(card.type_line)],
-    ['Rituels', (card) => /Sorcery/i.test(card.type_line)],
-    // Les equipements se jouent et se comptent a part des autres artefacts :
-    // un deck en veut un nombre precis, noye sinon parmi les rocks de mana.
-    ['Artefacts', (card) => /Artifact/i.test(card.type_line)
-      && !/Equipment/i.test(card.type_line)],
-    ['Équipements', (card) => /Equipment/i.test(card.type_line)],
-    ['Enchantements', (card) => /Enchantment/i.test(card.type_line)],
-    ['Planeswalkers', (card) => /Planeswalker/i.test(card.type_line)],
-    ['Terrains', (card) => /Land/i.test(card.type_line)],
-    ['Autres', () => true],
+  /** Le titre devient un champ. Entree ou la sortie du champ enregistrent,
+   *  Echap annule : meme geste que sur la page des decks. */
+  function editTitle() {
+    const title = el('#heroTitle');
+    if (title.hidden) return;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'input deck-title__input';
+    input.maxLength = 120;
+    input.value = deck.name;
+    input.setAttribute('aria-label', 'Nom du deck');
+
+    let settled = false;
+    async function leave({ save, refocus = false }) {
+      if (settled) return;
+      settled = true;
+      const name = input.value.trim();
+      if (save && name && name !== deck.name) {
+        input.disabled = true;
+        try {
+          await MM.api.post(`/api/deck-rename/${encodeURIComponent(deckId)}`, { name });
+          deck.name = name;
+          MM.setTitle(name);
+          renderHero();
+          MM.toast.ok(`Deck renommé « ${name} ».`);
+        } catch (error) {
+          MM.toast.error(error.message);
+        }
+      }
+      input.remove();
+      title.hidden = false;
+      if (refocus) el('#moreActions').focus();
+    }
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      // La touche passerait sinon au bouton qui reprend le focus, et l'ouvrirait.
+      event.preventDefault();
+      leave({ save: event.key === 'Enter', refocus: true });
+    });
+    input.addEventListener('blur', () => leave({ save: true }));
+    title.hidden = true;
+    title.before(input);
+    input.focus();
+    input.select();
+  }
+
+  async function exportDeck() {
+    try {
+      const result = await MM.api.get(`/api/deck-txt/${encodeURIComponent(deckId)}`);
+      const content = result.content
+        || cards.map((card) => `${card.quantity} ${card.card_name}`).join('\n');
+      const dialog = MM.modal({
+        title: 'Exporter la liste',
+        body: `<textarea class="textarea" id="exportArea" readonly style="min-height:320px"
+                 aria-label="Liste du deck, à copier">${esc(content)}</textarea>`,
+        footer: '<button class="btn btn--primary" type="button" data-copy>Copier</button>',
+      });
+      el('[data-copy]', dialog.root).addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(content);
+          MM.toast.ok('Liste copiée.');
+        } catch {
+          el('#exportArea', dialog.root).select();
+          MM.toast('La liste est sélectionnée : copiez-la.');
+        }
+      });
+    } catch (error) { MM.toast.error(error.message); }
+  }
+
+  async function deleteDeck() {
+    const ok = await MM.confirm({
+      title: 'Supprimer ce deck ?',
+      text: `${deck.name} et sa liste seront supprimés. Votre collection est conservée.`,
+      confirmLabel: 'Supprimer', danger: true,
+    });
+    if (!ok) return;
+    try {
+      await MM.api.del(`/api/moxfield-decks/${encodeURIComponent(deckId)}`);
+      MM.toast.ok('Deck supprimé.');
+      setTimeout(() => { location.href = '/decks'; }, 700);
+    } catch (error) { MM.toast.error(error.message); }
+  }
+
+  el('#heroTitle').addEventListener('dblclick', (event) => {
+    event.preventDefault();
+    if (deck) editTitle();
+  });
+
+  el('#hero').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act]');
+    if (!button) return;
+    const { act } = button.dataset;
+    if (act === 'more') openActions(button);
+    if (act === 'bracket') showBracket();
+    if (act === 'changers') openGameChangers();
+    // Le menu rend d'abord le focus a son bouton.
+    if (act === 'rename') setTimeout(editTitle, 0);
+    if (act === 'export') exportDeck();
+    if (act === 'delete') deleteDeck();
+    if (act === 'retry') location.reload();
+  });
+
+  /* ── Bracket ──────────────────────────────────────────────────────────── */
+
+  const BRACKETS = {
+    1: 'Exhibition', 2: 'Battlecruiser', 3: 'Clash', 4: 'High-Power', 5: 'Unlimited',
+  };
+  const LOWEST = 2;     // l'estimation part de la : le bracket 1 ne se deduit pas
+  const RULES_URL = 'https://magic.wizards.com/en/news/announcements/'
+    + 'commander-brackets-beta-update-december-14-2026';
+  const level = (value) => `${value} · ${BRACKETS[value]}`;
+  const longDate = (iso) => new Date(iso)
+    .toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const NEW_TAB = `${MM.icons.external}<span class="sr-only">(nouvel onglet)</span>`;
+
+  /** Ce que regarde l'estimation. `key` : la cle du serveur. */
+  const CRITERIA = [
+    { key: 'combos', label: 'Combos à deux cartes', none: 'Aucun connu',
+      rule: 'Écartés des brackets 1 à 3. Un combo qui détruit les terrains en masse mène au 5.' },
+    { key: 'game_changers', label: 'Game Changers', none: 'Aucun',
+      rule: 'Aucun aux brackets 1 et 2, trois au plus au 3, six au plus au 4.' },
+    { key: 'fast_mana', label: 'Mana rapide permanent', none: 'Aucune carte',
+      rule: 'Une catégorie de Game Changers : aucun jusqu’au bracket 3, trois au plus au 4.' },
+    { key: 'mass_land_denial', label: 'Destruction massive de terrains', none: 'Aucune carte',
+      rule: 'Écartée jusqu’au bracket 4.' },
+    { key: 'extra_turns', label: 'Tours supplémentaires', none: 'Aucune carte',
+      rule: 'Une carte passe ; à partir de deux, le deck est au 4.' },
   ];
 
-  /** Commandants en tete, puis les sorts par cout, les terrains a part : a
-   *  zero mana, ils noieraient les quelques sorts gratuits du deck. */
-  function groupByCost(list) {
-    const byName = (a, b) => a.card_name.localeCompare(b.card_name, 'fr');
-    const isLand = (card) => /Land/i.test((card.type_line || '').split('//')[0]);
-    const groups = [];
-    const commanders = list.filter((card) => MM.isCommander(deck.commander, card.card_name));
-    const rest = list.filter((card) => !commanders.includes(card));
-    if (commanders.length) {
-      groups.push([commanders.length > 1 ? 'Commandants' : 'Commandant',
-        commanders.sort((a, b) => isLead(b) - isLead(a) || byName(a, b))]);
-    }
-    const spells = rest.filter((card) => !isLand(card));
-    MANA_STEPS.forEach((step) => {
-      const matched = spells.filter((card) => atStep(card, step)).sort(byName);
-      if (!matched.length) return;
-      const label = step === LAST_STEP ? `${step} manas et plus`
-        : `${step} mana${step > 1 ? 's' : ''}`;
-      groups.push([label, matched]);
-    });
-    const unknown = spells.filter((card) => manaStep(card) === null).sort(byName);
-    if (unknown.length) groups.push(['Coût inconnu', unknown]);
-    const lands = rest.filter(isLand).sort(byName);
-    if (lands.length) groups.push(['Terrains', lands]);
-    return groups;
-  }
-
-  function group(list) {
-    const groups = [];
-    const remaining = list.slice();
-    TYPE_ORDER.forEach(([label, test]) => {
-      const matched = [];
-      for (let i = remaining.length - 1; i >= 0; i -= 1) {
-        if (test(remaining[i])) matched.unshift(remaining.splice(i, 1)[0]);
-      }
-      if (matched.length) {
-        if (label === 'Commandant' && matched.length > 1) label = 'Commandants';
-        // Dans chaque categorie, du moins cher en mana au plus cher : c'est
-        // ainsi qu'on lit une liste de deck, et que se voit sa courbe. Une
-        // carte dont le cout n'est pas connu ferme la marche.
-        groups.push([label, matched.sort((a, b) =>
-          // Le commandant principal ouvre la liste, avant tout tri par cout.
-          (label.startsWith('Commandant') ? isLead(b) - isLead(a) : 0)
-          || (a.mana_value ?? Infinity) - (b.mana_value ?? Infinity)
-          || a.card_name.localeCompare(b.card_name, 'fr'))]);
-      }
-    });
-    return groups;
-  }
-
-
-  function render() {
-    renderHero();
-
-    MM.el('#content').innerHTML = `
-      <div class="stack-6">
-        <div class="panel">
-          <div class="panel__head panel__head--filters">
-            <!-- Deux onglets a la place du titre : les jetons sont une autre
-                 lecture du meme deck, pas un second panneau. Des chips plutot
-                 qu'un composant d'onglets, que le socle n'a pas. -->
-            <div class="chips" id="viewTabs">
-              <button class="chip" data-view="cards" aria-pressed="${view === 'cards'}"
-                      title="Les cartes du deck">Liste du deck</button>
-              <button class="chip" data-view="tokens" aria-pressed="${view === 'tokens'}"
-                      title="Les jetons que ce deck met en jeu">Jetons${tokenCount()}</button>
-            </div>
-            <!-- Le filtre tient sur la ligne du titre : la liste commence
-                 aussitot dessous, sans bandeau intermediaire. -->
-            <div id="manaFilterHost" class="grow"></div>
-            <!-- Type ou cout : une lecture de la liste, comme le filtre, et non
-                 un geste sur les cartes ; elle se range donc a ses cotes. -->
-            <div id="groupModeHost" class="cluster-2"></div>
-            <!-- Ajouter une carte, exporter la liste : trois gestes qui ne
-                 visent que les cartes. En vue jetons ils designeraient autre
-                 chose que ce que le panneau montre. -->
-            <div class="cluster-2">
-              ${view !== 'cards' ? '' : `
-              <button class="btn btn--sm" id="addCard">Ajouter une carte</button>
-              <button class="btn btn--sm btn--ghost" id="exportDeck">Exporter le deck</button>`}
-            </div>
-          </div>
-          <div class="panel__body" id="cardList"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel__head"><h2 class="h3">Réglages</h2></div>
-          <div class="panel__body stack">
-            <div class="field" style="max-width:420px">
-              <label class="label" for="deckName">Nom du deck</label>
-              <input class="input" id="deckName" type="text"
-                     value="${MM.esc(deck.name)}" maxlength="120">
-            </div>
-            <div class="cluster-2">
-              <button class="btn btn--sm" id="renameDeck">Renommer</button>
-              ${deck.url ? `<a class="btn btn--sm btn--ghost" href="${MM.esc(deck.url)}"
-                target="_blank" rel="noopener">Voir la source ${MM.icons.external}</a>` : ''}
-              <button class="btn btn--sm btn--danger" id="deleteDeck">Supprimer ce deck</button>
-            </div>
-          </div>
-        </div>
-      </div>`;
-
-    renderPanel();
-    bind();
-  }
-
-  /** Boutons de commandement d'une vignette : une legendaire peut le devenir
-   *  — seule ou en second — et l'un des deux commandants peut cesser de l'etre.
-   *  Retirer le dernier laisserait le deck sans analyse possible : le bouton
-   *  n'apparait alors pas. */
-  function commanderActions(card) {
-    const current = MM.commanders(deck.commander);
-    if (MM.isCommander(deck.commander, card.card_name)) {
-      if (current.length < 2) return [];
-      return [
-        ...(isLead(card) ? [] : [{
-          label: 'Principal', act: 'lead', variant: 'ghost',
-          title: `Faire de « ${MM.esc(card.card_name)} » le commandant principal` }]),
-        { label: 'Retirer des commandants', act: 'uncmd', variant: 'ghost',
-          title: `« ${MM.esc(card.card_name)} » redeviendrait une carte ordinaire` },
-      ];
-    }
-    if (!/Legendary/i.test(card.type_line || '')) return [];
-    return [{
-      label: 'Commandant', act: 'setcmd', variant: 'ghost',
-      title: current.length
-        ? `Faire de « ${MM.esc(card.card_name)} » un commandant de ce deck`
-        : `Définir « ${MM.esc(card.card_name)} » comme commandant`,
-    }];
-  }
-
-  /* ── Jetons du deck ───────────────────────────────────────────────────── */
-
-  // Quel onglet le panneau montre. La bascule ne touche pas au deck : elle
-  // choisit ce qui s'affiche, comme le filtre de cout.
-  let view = 'cards';
-  // null tant que l'appel n'a pas repondu : la vue n'est demandee qu'a la
-  // premiere ouverture de l'onglet, une liste de cent cartes n'ayant aucune
-  // raison d'attendre une requete dont on ne se servira peut-etre jamais.
-  let tokens = null;
-
-  const TOKEN_COLORS = { W: 'blanc', U: 'bleu', B: 'noir', R: 'rouge', G: 'vert' };
-
-  /** Compte affiche sur l'onglet : ce qui manque, la seule chose a faire. */
-  function tokenCount() {
-    if (tokens === null) return '';
-    const manquants = tokens.missing_count;
-    return `<span class="chip__count">${MM.fmt.int(manquants)}</span>`;
-  }
-
-  /**
-   * Ce qui distingue un jeton de ses homonymes.
-   *
-   * Trois jetons Soldat 1/1 blancs coexistent dans le catalogue : le nom seul
-   * ne suffit pas a savoir lequel sortir de la boite. Force et endurance,
-   * couleur et type les separent.
-   */
-  function tokenDesc(token) {
-    const bits = [];
-    if (token.power !== null && token.power !== undefined && token.toughness) {
-      bits.push(`${token.power}/${token.toughness}`);
-    }
-    const couleurs = (token.colors || []).map((code) => TOKEN_COLORS[code]).filter(Boolean);
-    if (couleurs.length) bits.push(couleurs.join(' et '));
-    // « Token Creature — Soldier » : le mot « Token » revient sur chaque ligne
-    // d'une liste qui ne contient que des jetons.
-    const type = (token.type_line || '').replace(/^Token\s*/i, '');
-    if (type) bits.push(type);
-    return bits.join(' · ');
-  }
-
-  /** Les cartes qui reclament ce jeton, en clair et sans liste a rallonge. */
-  function tokenSources(token) {
-    const sources = token.sources || [];
-    if (!sources.length) return 'Ajouté à la main';
-    const tete = sources.slice(0, 3).map((name) => MM.esc(name)).join(', ');
-    const reste = sources.length - 3;
-    return reste > 0
-      ? `Demandé par ${tete} et ${MM.fmt.int(reste)} autre${reste > 1 ? 's' : ''}`
-      : `Demandé par ${tete}`;
-  }
-
-  function tokenRow(token) {
+  function criterion({ key, label, none, rule }) {
+    const { bracket } = deck;
+    const floor = bracket.floors[key];
+    const blind = key === 'combos' && bracket.combos.state === 'unavailable';
+    const names = key === 'combos'
+      ? bracket.combos.detected.map((combo) => combo.cards.join(' + ')) : bracket[key];
+    const effect = floor > LOWEST
+      ? `<span class="badge ${floor === bracket.computed ? 'badge--warn' : ''}"
+           >Bracket ${floor}${floor < 5 ? ' au moins' : ''}</span>`
+      : `<span class="xs dim">${blind ? 'Non vérifié' : 'Sans effet'}</span>`;
     return `
       <div class="row">
         <div class="row__main">
-          <div class="row__title">${MM.esc(token.name)}
-            <span class="dim xs">${MM.esc(tokenDesc(token))}</span></div>
-          <div class="row__sub">${tokenSources(token)}</div>
+          <p class="row__title">${label}</p>
+          <p class="small">${blind ? 'Analyse indisponible'
+            : (names.length ? esc(some(names, 6)) : none)}</p>
+          <p class="row__sub">${rule}</p>
         </div>
-        <div class="row__aside">
-          <button class="btn btn--sm ${token.added ? 'btn--ghost' : ''}"
-                  data-token="${MM.esc(token.key)}"
-                  data-act="${token.added ? 'token-drop' : 'token-add'}">
-            ${token.added ? 'Retirer' : 'Ajouter'}</button>
+        <div class="row__aside">${effect}</div>
+      </div>`;
+  }
+
+  function renderBracket() {
+    const { bracket } = deck;
+    const { value, computed, manual, combos } = bracket;
+    const causes = CRITERIA.filter(({ key }) => bracket.floors[key] === computed)
+      .map(({ label }) => label.toLowerCase().replace('game changers', 'Game Changers'));
+
+    el('#bracketMeta').textContent = manual
+      ? `Bracket ${level(value)}, déclaré` : `Bracket ${level(value)}, estimé`;
+    el('#bracketBody').innerHTML = `
+      <div class="stack-2">
+        <h3 class="h4">Bracket estimé : ${level(computed)}</h3>
+        <p class="small muted">${computed > LOWEST
+          ? `Ce qui l’impose : ${causes.join(' ; ')}.`
+          : 'Rien dans la liste ne demande davantage.'}</p>
+        <div class="rows deck-why">${CRITERIA.map(criterion).join('')}</div>
+      </div>
+      <div class="stack-2">
+        <h3 class="h4">Bracket déclaré${manual ? ` : ${level(value)}` : ''}</h3>
+        <p class="small muted">${manual
+          ? `Vous l’avez choisi : c’est lui qui s’affiche. L’estimation donne ${computed}.`
+          : 'Vous n’avez rien déclaré : l’estimation s’affiche. Choisissez un niveau si votre '
+            + 'façon de jouer le deck en décide autrement.'}</p>
+        <div class="chips" role="group" aria-label="Déclarer un bracket">
+          ${Object.keys(BRACKETS).map((key) => `
+            <button class="chip" type="button" data-bracket="${key}"
+                    aria-pressed="${value === Number(key)}">${level(key)}
+              ${computed === Number(key) ? '<span class="chip__count">estimé</span>' : ''}
+            </button>`).join('')}
+        </div>
+        ${manual ? `<div><button class="btn btn--sm" type="button" data-bracket="${computed}"
+          >Revenir à l’estimation</button></div>` : ''}
+      </div>
+      <div class="stack-2">
+        <h3 class="h4">Limites</h3>
+        <div class="note stack-2">
+          <p>L’estimation est un minimum d’après la liste. Elle ne connaît ni votre intention, ni
+            la façon dont le deck se joue. Elle part du bracket 2 : le 1 ne peut qu’être déclaré.</p>
+          ${combos.state === 'unavailable'
+            ? '<p>Les combos à deux cartes n’ont pas pu être vérifiés.</p>' : ''}
+          ${unknownCards(combos.unknown_cards)}
+          <p>Critères officiels du 14 décembre 2026, encore en version d’essai :
+            <a href="${RULES_URL}" target="_blank" rel="noopener">lire l’annonce, en
+              anglais<span class="sr-only"> (nouvel onglet)</span></a>.</p>
         </div>
       </div>`;
   }
 
-  function tokenSection(title, list, vide) {
+  /** Les cartes que le catalogue ne reconnait pas echappent aux combos. */
+  function unknownCards(names) {
+    if (!names.length) return '';
+    return `<p>${names.length > 1
+      ? 'Ces cartes n’ont pas été reconnues, ni leurs combos cherchés'
+      : 'Cette carte n’a pas été reconnue, ni ses combos cherchés'} : ${esc(some(names, 8))}.</p>`;
+  }
+
+  /** Ouvre l'explication : c'est la que mene le chiffre du bandeau. */
+  function showBracket() {
+    const fold = el('#bracketFold');
+    fold.open = true;
+    fold.scrollIntoView({ block: 'nearest' });
+    el('summary', fold).focus({ preventScroll: true });
+  }
+
+  let declaring = false;
+  el('#bracketBody').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-bracket]');
+    if (!button || declaring) return;
+    const chosen = Number(button.dataset.bracket);
+    declaring = true;
+    try {
+      // Choisir le niveau que l'estimation donne deja revient a la suivre : rien
+      // a retenir, le deck suivra ses cartes si elles changent.
+      const { bracket } = await MM.api.post(`${deckUrl}/bracket`,
+        { bracket: chosen === deck.bracket.computed ? null : chosen });
+      deck.bracket = bracket;
+      renderStats();
+      MM.keepFocus(renderBracket);
+      MM.toast.ok(bracket.manual ? `Bracket ${level(bracket.value)} déclaré pour ce deck.`
+        : `Le deck suit l’estimation : bracket ${level(bracket.value)}.`);
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      declaring = false;
+    }
+  });
+
+  /* ── Combos ───────────────────────────────────────────────────────────── */
+
+  const NATURES = {
+    win: 'Victoire', loop: 'Boucle', lock: 'Verrou',
+    land_denial: 'Destruction massive de terrains', other: 'Effet fort',
+  };
+  const COMBOS_SHOWN = 5;
+
+  /** Un texte de la source : traduit, ou tel quel quand aucune traduction
+   *  n'existe. Les symboles de mana qu'il cite se dessinent. */
+  function phrase({ text, lang }) {
+    const drawn = esc(text).replace(/(\{[^{}]+\})+/g, (symbols) => MM.mana.cost(symbols));
+    return lang === 'en' ? `<span lang="en">${drawn}</span>` : drawn;
+  }
+
+  /** Dit la langue d'un texte qui n'a pas de traduction. */
+  function language(texts) {
+    const english = texts.filter(({ lang }) => lang === 'en').length;
+    if (!english) return '';
+    return english === texts.length ? ' (en anglais)' : ' (en partie en anglais)';
+  }
+
+  function comboCard(name) {
+    const card = cards.find((item) => cardKey(item.card_name) === cardKey(name))
+      || { card_name: name };
+    return `<button class="deck-combo__card" type="button" data-card-detail="${esc(name)}"
+              title="Ouvrir la fiche de ${esc(name)}"
+        ><img class="row__thumb" src="${esc(MM.img.card(card, 'small'))}" alt=""
+              data-card="${esc(name)}" loading="lazy"><span>${esc(name)}</span></button>`;
+  }
+
+  function comboItem(combo) {
+    const { cards: pair, nature, results, prerequisites, mana_needed: mana } = combo;
+    const effects = results.length > 4
+      ? `${results.slice(0, 3).map(phrase).join(' · ')} et ${results.length - 3} autres effets`
+      : results.map(phrase).join(' · ');
     return `
-      <div class="type-group">
-        <div class="type-group__head">
-          <h3 class="h4">${MM.esc(title)}</h3>
-          <span class="xs dim">${MM.fmt.int(list.length)}</span>
-        </div>
-        ${list.length
-          ? list.map(tokenRow).join('')
-          : `<p class="muted small">${MM.esc(vide)}</p>`}
+      <li class="deck-combo">
+        <div class="deck-combo__cards">${pair.map(comboCard).join('<span class="dim">+</span>')}</div>
+        <p class="small"><b>${NATURES[nature]}</b>${language(results)} : ${effects}.</p>
+        ${combo.commander_needed ? `<p class="small muted">Demande que
+          ${esc(combo.commander_needed)} soit votre commandant.</p>` : ''}
+        ${prerequisites.length ? `<p class="small muted">Condition${prerequisites.length > 1
+          ? 's' : ''}${language(prerequisites)} : ${prerequisites.map(phrase).join(' ; ')}.</p>` : ''}
+        ${mana ? `<p class="small muted">Mana nécessaire${language([mana])} : ${phrase(mana)}.</p>` : ''}
+        <a class="btn btn--sm btn--ghost" href="${esc(combo.url)}" target="_blank" rel="noopener"
+           aria-label="Voir les étapes, en anglais : ${esc(pair.join(' et '))} (nouvel onglet)"
+          >Voir les étapes, en anglais ${MM.icons.external}</a>
+      </li>`;
+  }
+
+  /** Les premiers combos, le reste dans un volet : un deck peut en compter
+   *  plus de vingt. */
+  function comboList(list) {
+    const items = (part) => `<ul>${part.map(comboItem).join('')}</ul>`;
+    if (list.length <= COMBOS_SHOWN + 1) return items(list);
+    return `${items(list.slice(0, COMBOS_SHOWN))}
+      <details class="fold">
+        <summary>Voir les ${fmt.int(list.length - COMBOS_SHOWN)} autres</summary>
+        <div class="fold__body">${items(list.slice(COMBOS_SHOWN))}</div>
+      </details>`;
+  }
+
+  /** Ce que les combos detectes font au bracket, et quoi en faire. */
+  function comboEffect(detected) {
+    const lands = detected.some(({ nature }) => nature === 'land_denial');
+    return `Les règles du 14 décembre 2026 écartent les combos à deux cartes des brackets 1 à 3 :
+      le deck est donc estimé au bracket 4 au moins.${lands ? ` L’un d’eux détruit les terrains en
+      masse, ce qui mène au bracket 5.` : ''} Si un combo n’est pas voulu, remplacez l’une de ses
+      deux cartes.`;
+  }
+
+  let shownCombos = '';
+  function renderCombos() {
+    const { combos } = deck.bracket;
+    // Identiques, ils ne se redessinent pas : le volet deplie se refermait.
+    const print = JSON.stringify(combos);
+    if (print === shownCombos) return;
+    shownCombos = print;
+
+    const { detected, potential } = combos;
+    const known = combos.state !== 'unavailable';
+    const partial = combos.state === 'partial' ? ', analyse incomplète' : '';
+    const found = [
+      detected.length ? fmt.plural(detected.length, 'détecté') : '',
+      potential.length ? `${fmt.plural(potential.length, 'possible')
+        }${detected.length ? '' : ', sous conditions'}` : '',
+    ].filter(Boolean).join(' · ');
+    el('#comboMeta').textContent = known
+      ? `${found || `Aucun connu au ${fmt.date(combos.synced_at)}`}${partial}`
+      : 'Analyse indisponible';
+
+    if (!known) {
+      el('#comboBody').innerHTML = `<p class="small">Analyse indisponible : la base des combos
+        n’est pas encore chargée. Le bracket est estimé sans eux.</p>`;
+      return;
+    }
+    el('#comboBody').innerHTML = `
+      ${detected.length ? `<p class="small muted">${comboEffect(detected)}</p>
+        ${comboList(detected)}` : `<p class="small">Aucun combo à deux cartes ${potential.length
+          ? 'n’est garanti par cette liste' : 'connu dans ce deck'}, d’après la base du
+          ${longDate(combos.synced_at)}.</p>`}
+      ${potential.length ? `<div class="stack-2">
+        <h3 class="h4">Possibles, sous conditions</h3>
+        <p class="small muted">Ces paires demandent en plus une carte ou une situation que la liste
+          ne garantit pas : elles ne changent rien au bracket.</p>
+        ${comboList(potential)}</div>` : ''}
+      <div class="note stack-2">
+        <p>Seuls sont cherchés les combos de deux cartes nommées : ni ceux de trois cartes, ni ceux
+          dont l’une se choisit librement.</p>
+        ${unknownCards(combos.unknown_cards)}
+        <p>Combos : <a href="https://commanderspellbook.com/" target="_blank" rel="noopener"
+          >Commander Spellbook<span class="sr-only"> (nouvel onglet)</span></a>, une base tenue par
+          la communauté, vérifiée le ${longDate(combos.synced_at)}.</p>
       </div>`;
   }
 
-  function renderTokens() {
-    const host = MM.el('#cardList');
-    if (tokens === null) {
-      host.innerHTML = `<p class="muted small">Recherche des jetons…</p>`;
-      return;
-    }
-    // Un jeton mis de cote puis devenu inutile — la carte qui l'appelait a
-    // quitte le deck — reste montre parmi les ajoutes : sinon la ligne
-    // disparaitrait sans que rien ne permette de la retirer.
-    const ajoutes = tokens.tokens.filter((token) => token.added).concat(tokens.extras);
-    const manquants = tokens.tokens.filter((token) => !token.added);
+  /* ── Cartes ───────────────────────────────────────────────────────────── */
 
-    if (!ajoutes.length && !manquants.length) {
-      host.innerHTML = MM.empty({
-        icon: 'layers',
-        title: 'Aucun jeton',
-        text: `Aucune carte de ${deck.name} ne met de jeton en jeu.`,
-      });
-      return;
-    }
-
-    host.innerHTML = tokenSection('Déjà ajoutés', ajoutes,
-        'Aucun jeton mis de côté pour ce deck.')
-      + tokenSection('Manquants', manquants,
-        'Tous les jetons nécessaires sont là.');
-  }
-
-  /** Charge les jetons a la premiere ouverture de l'onglet, puis a chaque
-   *  changement : ajouter ou retirer une carte change ce que le deck reclame. */
-  async function loadTokens({ force = false } = {}) {
-    if (tokens !== null && !force) return;
-    try {
-      tokens = await MM.api.get(`/api/v2/decks/${encodeURIComponent(deckId)}/tokens`);
-    } catch (err) {
-      tokens = { tokens: [], extras: [], added_count: 0, missing_count: 0 };
-      MM.toast.error(err.message);
-    }
-    // L'onglet porte le nombre de jetons manquants : il change avec la liste.
-    MM.el('#viewTabs [data-view="tokens"]').innerHTML = `Jetons${tokenCount()}`;
-    if (view === 'tokens') renderTokens();
-  }
-
-  async function setToken(key, add, button) {
-    const token = tokens.tokens.concat(tokens.extras).find((item) => item.key === key);
-    if (!token) return;
-    button.disabled = true;
-    try {
-      if (add) {
-        await MM.api.post(`/api/v2/decks/${encodeURIComponent(deckId)}/tokens`, {
-          key: token.key, name: token.name, type_line: token.type_line, quantity: 1,
-        });
-        MM.toast.ok(`${token.name} ajouté aux jetons de ce deck.`);
-      } else {
-        await MM.api.del(
-          `/api/v2/decks/${encodeURIComponent(deckId)}/tokens/${encodeURIComponent(key)}`);
-        MM.toast.ok(`${token.name} retiré des jetons de ce deck.`);
-      }
-      await loadTokens({ force: true });
-    } catch (err) {
-      MM.toast.error(err.message);
-      button.disabled = false;
-    }
-  }
-
-  /* ── Filtre par coût de mana ──────────────────────────────────────────── */
-
-  // Sept familles : les coûts 0 à 5, puis 6 et plus. Les terrains, qui ne
-  // coûtent rien, se retrouvent donc avec les sorts à zéro.
+  // Sept familles : les couts 0 a 5, puis 6 et plus. Les terrains, qui ne
+  // coutent rien, se retrouvent donc avec les sorts a zero.
   const MANA_STEPS = [0, 1, 2, 3, 4, 5, 6];
   const LAST_STEP = MANA_STEPS[MANA_STEPS.length - 1];
-  let manaFilter = null;   // null : tous les coûts
+  if (!MANA_STEPS.map(String).includes(state.cout)) state.cout = '';
+
+  // Une carte dont le cout n'a pas pu etre resolu n'appartient a aucune
+  // famille : elle reste visible tant qu'aucun filtre n'est pose, plutot que
+  // de passer pour une carte a zero mana.
+  const manaStep = (card) => (card.mana_value === null || card.mana_value === undefined
+    ? null : Math.min(LAST_STEP, Math.floor(card.mana_value)));
+  const costName = (step) => (step === LAST_STEP ? `${step} manas et plus`
+    : fmt.plural(step, 'mana'));
+  const shownCards = () => (state.cout === '' ? cards
+    : cards.filter((card) => manaStep(card) === Number(state.cout)));
 
   // Regroupement des cartes : par type ou par cout. Retenu par navigateur,
   // comme un reglage d'affichage ; un stockage indisponible n'y change rien.
   const GROUP_KEY = 'mm_deck_group_mode';
   let groupMode = 'type';
-  try { if (localStorage.getItem(GROUP_KEY) === 'cost') groupMode = 'cost'; } catch {}
+  try { if (localStorage.getItem(GROUP_KEY) === 'cost') groupMode = 'cost'; } catch { /* idem */ }
 
-  // Une carte dont le coût n'a pas pu être résolu n'appartient à aucune
-  // famille : elle reste visible tant qu'aucun filtre n'est posé, plutôt que
-  // de passer pour une carte à zéro mana.
-  const manaStep = (card) => (card.mana_value === null || card.mana_value === undefined
-    ? null : Math.min(LAST_STEP, Math.floor(card.mana_value)));
+  // La face avant decide : une carte dont seul le verso est un terrain se joue
+  // d'abord comme un sort.
+  const frontType = (card) => (card.type_line || '').split('//')[0];
+  const TYPES = [
+    ['Créatures', /Creature/],
+    ['Éphémères', /Instant/],
+    ['Rituels', /Sorcery/],
+    // Les equipements se jouent et se comptent a part des autres artefacts :
+    // un deck en veut un nombre precis, noye sinon parmi les rocks de mana.
+    ['Artefacts', /^(?!.*Equipment).*Artifact/],
+    ['Équipements', /Equipment/],
+    ['Enchantements', /Enchantment/],
+    ['Planeswalkers', /Planeswalker/],
+    ['Batailles', /Battle/],
+    ['Terrains', /Land/],
+    ['Autres', /^/],
+  ];
 
-  const atStep = (card, step) => manaStep(card) === step;
+  const byName = (a, b) => a.card_name.localeCompare(b.card_name, 'fr');
+  // Une carte dont le cout n'est pas connu ferme la marche.
+  const byCost = (a, b) => (a.mana_value ?? Infinity) - (b.mana_value ?? Infinity) || byName(a, b);
 
-  function filteredCards() {
-    return manaFilter === null ? cards : cards.filter((card) => atStep(card, manaFilter));
+  /** Du moins cher en mana au plus cher dans chaque type : c'est ainsi qu'on
+   *  lit une liste de deck, et que se voit sa courbe. */
+  function groupByType(list) {
+    const typeOf = (card) => TYPES.find(([, test]) => test.test(frontType(card)))[0];
+    return TYPES.map(([label]) => [label,
+      list.filter((card) => typeOf(card) === label).sort(byCost)]);
   }
 
-  function manaFilterBar() {
-    const copies = (list) => list.reduce((sum, card) => sum + card.quantity, 0);
-    const chip = (step, label, title, count) => `
-      <button class="chip" data-mana="${step === null ? '' : step}"
-              aria-pressed="${manaFilter === step}"
-              ${count ? '' : 'disabled'} title="${MM.esc(title)}">
-        ${label} <span class="chip__count">${MM.fmt.int(count)}</span></button>`;
-
-    return `
-      <span class="filter-label">Coût en mana</span>
-      <div class="chips" id="manaFilter">
-        ${chip(null, 'Tous', 'Toutes les cartes du deck', copies(cards))}
-        ${MANA_STEPS.map((step) => chip(
-          step,
-          step === LAST_STEP ? `${step}+` : `${step}`,
-          step === LAST_STEP
-            ? `Cartes à ${step} manas et plus`
-            : `Cartes à ${step} mana${step > 1 ? 's' : ''}`,
-          copies(cards.filter((card) => atStep(card, step))),
-        )).join('')}
-      </div>`;
+  /** Les sorts par cout, les terrains a part : a zero mana, ils noieraient les
+   *  quelques sorts gratuits du deck. */
+  function groupByCost(list) {
+    const isLand = (card) => /Land/.test(frontType(card));
+    const spells = list.filter((card) => !isLand(card)).sort(byName);
+    return [
+      ...MANA_STEPS.map((step) => [costName(step), spells.filter((card) => manaStep(card) === step)]),
+      ['Coût inconnu', spells.filter((card) => manaStep(card) === null)],
+      ['Terrains', list.filter(isLand).sort(byName)],
+    ];
   }
 
-  /** Aiguille le corps du panneau vers l'onglet ouvert. Le filtre de cout ne
-   *  vaut que pour les cartes : en vue jetons, il ne filtrerait rien. */
-  function renderPanel() {
-    if (view === 'tokens') {
-      MM.el('#manaFilterHost').innerHTML = '';
-      MM.el('#groupModeHost').innerHTML = '';
-      renderTokens();
-      loadTokens();
-      return;
-    }
-    renderCards();
-  }
-
-  function renderCards() {
-    // Retirer la dernière carte d'un coût vide sa famille : y rester
-    // n'afficherait plus rien.
-    if (manaFilter !== null && !cards.some((card) => atStep(card, manaFilter))) {
-      manaFilter = null;
-    }
-
-    MM.el('#manaFilterHost').innerHTML = manaFilterBar();
-
-    const shown = filteredCards();
-    const mode = (value, label, title) => `
-      <button class="chip" data-group="${value}" aria-pressed="${groupMode === value}"
-              title="${MM.esc(title)}">${label}</button>`;
-    MM.el('#groupModeHost').innerHTML = `
-      <span class="filter-label">Regrouper</span>
-      <div class="chips" id="groupMode">
-        ${mode('type', 'Par type', 'Créatures, éphémères, artefacts…')}
-        ${mode('cost', 'Par coût', 'Par coût en mana, terrains à part')}
-      </div>`;
-    MM.el('#cardList').innerHTML = shown.length
-      ? renderGroups(shown)
-      : `<p class="muted small">Aucune carte à ce coût.</p>`;
+  function grouped(list) {
+    const commanders = list.filter(isCommander).sort((a, b) => isLead(b) - isLead(a) || byName(a, b));
+    const rest = list.filter((card) => !isCommander(card));
+    return [
+      [commanders.length > 1 ? 'Commandants' : 'Commandant', commanders],
+      ...(groupMode === 'cost' ? groupByCost(rest) : groupByType(rest)),
+    ].filter(([, found]) => found.length);
   }
 
   // Main de depart et premiere pioche : les huit cartes vues avant de jouer.
@@ -575,569 +826,594 @@
     return 1 - miss;
   }
 
-  function renderGroups(shown) {
-    const copiesOf = (list) => list.reduce((sum, card) => sum + card.quantity, 0);
+  /** Actions de commandement d'une carte : une legendaire peut le devenir,
+   *  seule ou en second, et l'un des deux commandants cesser de l'etre. Retirer
+   *  le dernier laisserait le deck sans analyse possible : rien ne le propose. */
+  function commanderActions(card) {
+    const current = MM.commanders(deck.commander).length;
+    if (isCommander(card)) {
+      return current < 2 ? [] : [
+        ...(isLead(card) ? [] : [{ label: 'En faire le principal', act: 'lead', icon: 'crown',
+          hint: 'il illustre le deck' }]),
+        { label: 'Retirer des commandants', act: 'uncrown', icon: 'close',
+          hint: 'la carte reste dans le deck' },
+      ];
+    }
+    return /Legendary/.test(card.type_line || '')
+      ? [{ label: `En faire ${current ? 'un' : 'le'} commandant`, act: 'crown', icon: 'crown' }] : [];
+  }
+
+  const deckTile = (card) => MM.cardTile(card, {
+    variant: 'deck',
+    deckQty: card.quantity,
+    ...(isLead(card) ? { flag: 'Principal',
+      flagTitle: 'Commandant principal : il illustre le deck' } : {}),
+    // Le retrait ferme la liste, comme la suppression dans le menu du deck.
+    menu: [...commanderActions(card), 'buy', 'sell', 'commander',
+      { label: 'Retirer du deck', act: 'drop', icon: 'trash', danger: true }],
+  });
+
+  function renderGroups(list) {
     // La bibliotheque compte tout le deck, filtre de cout ou non : c'est elle
     // que l'on pioche, quelles que soient les cartes affichees.
-    const library = copiesOf(cards.filter((card) => !MM.isCommander(deck.commander, card.card_name)));
-    const groups = groupMode === 'cost' ? groupByCost(shown) : group(shown);
-    const gameChangers = deck.bracket?.game_changers || [];
-    return groups.map(([label, list], index) => {
-      const copies = copiesOf(list);
-      const inLibrary = !label.startsWith('Commandant');
-      const chance = inLibrary ? seenChance(copies, library) : null;
+    const library = copies(cards.filter((card) => !isCommander(card)));
+    const changers = deck.bracket.game_changers;
+    return grouped(list).map(([label, found], index) => {
+      const count = copies(found);
       return `
-        <div class="type-group">
-          <div class="type-group__head">
-            <h3 class="h4">${MM.esc(label)}</h3>
-            <span class="xs dim">${copies}</span>
-            ${chance !== null ? `<span class="xs muted type-group__chance"
-                title="Chance d'avoir au moins une de ces cartes parmi les ${SEEN_CARDS} premières : main de départ et première pioche">
-                ${MM.fmt.pct(chance * 100, 0)} dans les ${SEEN_CARDS} premières cartes</span>` : ''}
-            ${index === 0 && gameChangers.length ? `<button
-                class="btn btn--ghost btn--sm type-group__gc" data-game-changers
-                title="Voir les Game Changers de ce deck">
-                Game Changers : <b>${gameChangers.map(MM.esc).join(', ')}</b></button>` : ''}
+        <div class="deck-group">
+          <div class="deck-group__head">
+            <h3 class="h4">${label}</h3>
+            <span class="xs dim">${fmt.int(count)}</span>
+            ${isCommander(found[0]) ? '' : `<span class="xs muted deck-group__chance"
+              title="Chance d’en avoir au moins une parmi les ${SEEN_CARDS} premières cartes : main de départ et première pioche"
+              >${fmt.pct(seenChance(count, library) * 100, 0)} dans les ${SEEN_CARDS} premières cartes</span>`}
+            ${index === 0 && changers.length ? `<button class="btn btn--ghost btn--sm deck-group__gc"
+              type="button" data-act="changers" title="Voir les Game Changers de ce deck"
+              ><span>Game Changers : <b>${esc(some(changers, 6))}</b></span></button>` : ''}
           </div>
-          <div class="card-grid">
-            ${list.map((card) => MM.cardTile(card, {
-              context: 'deck',
-              deckQty: card.quantity,
-              ...(isLead(card) ? { flag: 'Principal',
-                flagTitle: 'Commandant principal : il illustre le deck' } : {}),
-              actions: [
-                ...commanderActions(card),
-                { label: 'Retirer', act: 'drop', variant: 'ghost',
-                  title: `Retirer ${MM.esc(card.card_name)} du deck` },
-              ],
-            })).join('')}
-          </div>
+          <div class="card-grid">${found.map(deckTile).join('')}</div>
         </div>`;
     }).join('');
   }
 
+  function renderCards() {
+    // Retirer la derniere carte d'un cout vide sa famille : y rester
+    // n'afficherait plus rien.
+    if (!shownCards().length) state.cout = '';
+    MM.urlState.write(state, DEFAULTS);
+    el('#cardFilters').hidden = !cards.length;
+    el('#openFilters').hidden = !cards.length;
 
-  async function reload() {
-    const fresh = await MM.api.get(`/api/v2/decks/${encodeURIComponent(deckId)}`);
-    cards = fresh.cards;
-    Object.assign(deck, fresh.deck);
-    // La liste a change : les jetons qu'elle reclame aussi. Ne recharger que
-    // ceux deja demandes une fois — l'onglet jamais ouvert peut attendre.
-    if (tokens !== null) await loadTokens({ force: true });
-    // Les cartes ajoutees portent le nom du commandant : s'il vient de
-    // changer, le contexte des reglages doit suivre.
-    if (MM.deckContext) MM.deckContext.commander = deck.commander;
-    render();
+    const chip = (value, label, name) => {
+      const count = copies(value === '' ? cards
+        : cards.filter((card) => manaStep(card) === Number(value)));
+      return `<button class="chip" type="button" data-cost="${value}"
+                aria-pressed="${state.cout === value}" ${count ? '' : 'disabled'} title="${name}"
+                aria-label="${name} : ${fmt.plural(count, 'carte')}">${label}
+                <span class="chip__count">${fmt.int(count)}</span></button>`;
+    };
+    el('#costChips').innerHTML = chip('', 'Tous', 'Tous les coûts')
+      + MANA_STEPS.map((step) => chip(String(step), step === LAST_STEP ? `${step}+` : step,
+        costName(step))).join('');
+
+    const mode = (value, label, title) => `
+      <button class="chip" type="button" data-group="${value}" title="${title}"
+              aria-pressed="${groupMode === value}">${label}</button>`;
+    el('#groupChips').innerHTML = mode('type', 'Par type', 'Créatures, éphémères, artefacts…')
+      + mode('cost', 'Par coût', 'Par coût en mana, terrains à part');
+
+    el('#cardList').innerHTML = cards.length ? renderGroups(shownCards()) : MM.empty({
+      icon: 'decks', title: 'Ce deck est vide',
+      text: 'Ajoutez ses premières cartes, son commandant compris.',
+      action: { label: 'Ajouter une carte', act: 'add' } });
+    filters.refresh();
+    place.restore();
   }
 
+  function setCost(value) {
+    state.cout = value;
+    MM.keepFocus(renderCards);
+    MM.announce(`${fmt.plural(copies(shownCards()), 'carte')}${value === '' ? ''
+      : ` à ${costName(Number(value))}`}.`);
+  }
+
+  const filters = MM.filters({
+    panel: el('#filters'), trigger: el('#openFilters'), recap: el('#recap'), list: el('#cardList'),
+    title: 'Filtrer le deck',
+    active: () => (state.cout === '' ? []
+      : [{ label: `Coût : ${costName(Number(state.cout))}`, clear: () => setCost('') }]),
+    reset: () => setCost(''),
+    count: () => copies(shownCards()),
+  });
+
+  el('#costChips').addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-cost]');
+    if (chip) setCost(chip.dataset.cost);
+  });
+  el('#groupChips').addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-group]');
+    if (!chip) return;
+    groupMode = chip.dataset.group;
+    try { localStorage.setItem(GROUP_KEY, groupMode); } catch { /* idem */ }
+    MM.keepFocus(renderCards);
+  });
+
+  /* ── Commandement ─────────────────────────────────────────────────────── */
+
   /**
-   * Un deck qui a deja un commandant laisse le choix : la carte le rejoint —
-   * Partner, Background, Doctor's companion en donnent deux — ou prend sa
+   * Un deck qui a deja un commandant laisse le choix : la carte le rejoint
+   * (Partner, Background et Doctor's companion en donnent deux) ou prend sa
    * place. Deux boutons valent mieux qu'une question fermee.
    *
    * @returns {Promise<'add'|'replace'|null>} null si l'on renonce
    */
   function askCommanderMode(name, current) {
     return new Promise((resolve) => {
-      let settled = false;
-      const done = (value) => { if (!settled) { settled = true; resolve(value); } };
       const dialog = MM.modal({
         title: 'Commandant du deck',
-        body: `<p class="muted">${MM.esc(deck.name)} a pour commandant
-                 « ${MM.esc(current[0])} ». « ${MM.esc(name)} » peut le rejoindre
-                 — un deck en accepte deux — ou prendre sa place.</p>`,
-        footer: `<button class="btn" data-cancel>Annuler</button>
-                 <button class="btn" data-mode="replace">Remplacer</button>
-                 <button class="btn btn--primary" data-mode="add">Ajouter en second</button>`,
-        onClose: () => done(null),
+        body: `<p class="muted">${esc(deck.name)} a pour commandant « ${esc(current)} ».
+                 « ${esc(name)} » peut le rejoindre, car un deck en accepte deux, ou prendre sa
+                 place.</p>`,
+        footer: `<button class="btn" type="button" data-close>Annuler</button>
+                 <button class="btn" type="button" data-mode="replace">Remplacer</button>
+                 <button class="btn btn--primary" type="button" data-mode="add">Ajouter en
+                   second</button>`,
+        onClose: () => resolve(null),
       });
       dialog.root.addEventListener('click', (event) => {
         const choice = event.target.closest('[data-mode]');
-        if (choice) { done(choice.dataset.mode); dialog.close(); return; }
-        if (event.target.closest('[data-cancel]')) { done(null); dialog.close(); }
+        if (!choice) return;
+        resolve(choice.dataset.mode);
+        dialog.close();
       });
     });
+  }
+
+  /** Envoie un geste qui change le deck, le dit, puis relit la fiche. */
+  async function apply(route, body, message) {
+    try {
+      const result = await MM.api.post(route, body);
+      MM.toast.ok(typeof message === 'function' ? message(result) : message);
+      await reload();
+    } catch (error) {
+      MM.toast.error(error.message);
+    }
   }
 
   /** Designe une carte comme commandant : seule, en second, ou a la place des
    *  deux commandants en poste. */
-  async function setCommander(name, button) {
+  async function setCommander(name) {
     const current = MM.commanders(deck.commander);
     let mode = 'replace';
-
     if (current.length === 1) {
-      mode = await askCommanderMode(name, current);
+      mode = await askCommanderMode(name, current[0]);
       if (!mode) return;
     } else {
-      const ok = await MM.confirm({
-        title: current.length > 1
-          ? 'Remplacer les deux commandants ?' : 'Définir comme commandant ?',
-        text: current.length > 1
-          ? `${deck.name} a deux commandants, « ${current.join(' » et « ')} ». `
-            + `« ${name} » prendra leur place.`
-          : `« ${name} » deviendra le commandant de ${deck.name}.`,
-        confirmLabel: current.length > 1 ? 'Remplacer' : 'Définir',
+      const ok = await MM.confirm(current.length ? {
+        title: 'Remplacer les deux commandants ?', confirmLabel: 'Remplacer',
+        text: `${deck.name} a deux commandants, « ${current.join(' » et « ')} ». `
+          + `« ${name} » prendra leur place.`,
+      } : {
+        title: 'Définir comme commandant ?', confirmLabel: 'Définir',
+        text: `« ${name} » deviendra le commandant de ${deck.name}.`,
       });
       if (!ok) return;
     }
-
-    button.disabled = true;
-    try {
-      const result = await MM.api.post(
-        `/api/v2/decks/${encodeURIComponent(deckId)}/commander`,
-        { card_name: name, mode });
-      MM.toast.ok(result.commanders && result.commanders.length > 1
-        ? `Ce deck est désormais commandé par « ${result.commanders.join(' » et « ')} ».`
-        : `${name} est désormais le commandant de ce deck.`);
-      await reload();
-    } catch (err) {
-      MM.toast.error(err.message);
-      button.disabled = false;
-    }
+    await apply(`${deckUrl}/commander`, { card_name: name, mode },
+      ({ commanders }) => (commanders.length > 1
+        ? `Ce deck est désormais commandé par « ${commanders.join(' » et « ')} ».`
+        : `${name} est désormais le commandant de ce deck.`));
   }
 
-  /** Retire l'un des deux commandants : la carte reste dans le deck. */
-  async function dropCommander(name, button) {
+  async function dropCommander(name) {
     const ok = await MM.confirm({
       title: 'Retirer des commandants ?',
-      text: `« ${name} » redeviendra une carte ordinaire de ${deck.name}, `
-        + `qui sera analysé sous son seul autre commandant. La carte reste `
-        + `dans la liste.`,
+      text: `« ${name} » redeviendra une carte ordinaire de ${deck.name}, qui sera analysé sous `
+        + 'son seul autre commandant. La carte reste dans la liste.',
       confirmLabel: 'Retirer',
     });
-    if (!ok) return;
-
-    button.disabled = true;
-    try {
-      await MM.api.post(`/api/v2/decks/${encodeURIComponent(deckId)}/commander`,
-        { card_name: name, mode: 'remove' });
-      MM.toast.ok(`${name} n'est plus un commandant de ce deck.`);
-      await reload();
-    } catch (err) {
-      MM.toast.error(err.message);
-      button.disabled = false;
+    if (ok) {
+      await apply(`${deckUrl}/commander`, { card_name: name, mode: 'remove' },
+        `${name} n’est plus un commandant de ce deck.`);
     }
   }
 
-  /** Designe le commandant principal : la paire ne change pas, seul l'ordre
-   *  d'affichage et l'illustration du deck suivent. */
-  async function setLead(name, button) {
-    button.disabled = true;
-    try {
-      await MM.api.post(`/api/v2/decks/${encodeURIComponent(deckId)}/lead`,
-        { card_name: name });
-      MM.toast.ok(`${name} est désormais le commandant principal de ce deck.`);
-      await reload();
-    } catch (err) {
-      MM.toast.error(err.message);
-      button.disabled = false;
+  async function dropCard(name) {
+    const count = inDeck(name);
+    const ok = await MM.confirm({
+      title: 'Retirer cette carte ?',
+      text: `${count > 1 ? `Les ${fmt.int(count)} exemplaires de « ${name} » seront retirés`
+        : `« ${name} » sera retirée`} de ${deck.name}. Votre collection n’est pas modifiée.`,
+      confirmLabel: 'Retirer', danger: true,
+    });
+    if (ok) {
+      await apply('/api/deck-card/remove',
+        { deck_id: deckId, commander: deck.commander, card_name: name, all: true },
+        `${name} retirée de ${deck.name}.`);
     }
   }
 
-  /* ── Bracket ──────────────────────────────────────────────────────────── */
+  function addCards() {
+    // Fenetre commune a tous les ecrans qui ajoutent des cartes : elle reste
+    // ouverte pour en enchainer plusieurs.
+    MM.addCardDialog({ deckQty: inDeck });
+  }
+  el('#addCard').addEventListener('click', addCards);
 
-  const BRACKET_NAMES = {
-    1: 'Exhibition', 2: 'Battlecruiser', 3: 'Clash', 4: 'High-Power', 5: 'Unlimited',
-  };
+  el('#cardList').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-act], [data-token]');
+    if (!button) return;
+    const { act, card, token } = button.dataset;
+    if (token) toggleToken(token);
+    if (act === 'add') addCards();
+    if (act === 'changers') openGameChangers();
+    if (act === 'crown') setCommander(card);
+    if (act === 'uncrown') dropCommander(card);
+    if (act === 'lead') {
+      apply(`${deckUrl}/lead`, { card_name: card },
+        `${card} est désormais le commandant principal de ce deck.`);
+    }
+    if (act === 'drop') dropCard(card);
+    if (act === 'tokens') loadTokens();
+  });
 
-  /** Une ligne du detail : le critere, puis les cartes qui le declenchent. */
-  function bracketReason(label, names) {
-    if (!names || !names.length) return '';
-    return `<p class="small muted bracket-why">${label} (${MM.fmt.int(names.length)}) :
-      <b>${names.map(MM.esc).join(', ')}</b></p>`;
+  /* ── Jetons ───────────────────────────────────────────────────────────── */
+
+  // null tant que l'onglet n'a pas ete ouvert : une liste de cent cartes n'a
+  // aucune raison d'attendre une requete dont on ne se servira peut-etre jamais.
+  let tokens = null;
+  let tokenTicket = 0;
+
+  /**
+   * Ce qui distingue un jeton de ses homonymes.
+   *
+   * Trois jetons Soldat 1/1 blancs coexistent dans le catalogue : le nom seul
+   * ne suffit pas a savoir lequel sortir de la boite. Force et endurance,
+   * couleur et type les separent.
+   */
+  function tokenDesc(token) {
+    const size = token.power != null && token.toughness ? `${token.power}/${token.toughness}` : '';
+    const colors = (token.colors || []).map(fmt.color).join(' et ');
+    // « Token Creature — Soldier » : le mot « Token » revient sur chaque ligne
+    // d'une liste qui ne contient que des jetons.
+    const type = (token.type_line || '').replace(/^Token\s*/i, '');
+    return [size, colors, type].filter(Boolean).join(' · ');
   }
 
-  /** Nombre de Game Changers ; un clic ouvre leur liste quand il y en a. */
-  function gameChangerStat(names) {
-    const label = `<b>${MM.fmt.int(names.length)}</b>
-      <span class="muted small">game changer${names.length > 1 ? 's' : ''}</span>`;
-    if (!names.length) return `<span class="hero__stat">${label}</span>`;
-    return `<button class="hero__stat deck-bracket" id="gameChangerStat"
-        title="Voir les Game Changers de ce deck">${label}</button>`;
+  function tokenRow(token) {
+    const verb = token.added ? 'Retirer' : 'Ajouter';
+    const sources = token.sources || [];
+    return `
+      <div class="row">
+        <div class="row__main">
+          <p class="row__title">${esc(token.name)}
+            <span class="dim xs">${esc(tokenDesc(token))}</span></p>
+          <p class="row__sub">${sources.length ? `Demandé par ${esc(some(sources, 3))}`
+            : 'Ajouté à la main'}</p>
+        </div>
+        <div class="row__aside">
+          <button class="btn btn--sm ${token.added ? 'btn--ghost' : ''}" type="button"
+                  data-token="${esc(token.key)}"
+                  aria-label="${verb} : ${esc(token.name)}, ${esc(tokenDesc(token))}">${verb}</button>
+        </div>
+      </div>`;
   }
 
-  /** Les Game Changers du deck en vignettes, le mana rapide signale. */
+  function tokenSection(title, list, none) {
+    return `
+      <div class="deck-group">
+        <div class="deck-group__head">
+          <h3 class="h4">${title}</h3>
+          <span class="xs dim">${fmt.int(list.length)}</span>
+        </div>
+        ${list.length ? `<div class="rows">${list.map(tokenRow).join('')}</div>`
+          : `<p class="muted small">${none}</p>`}
+      </div>`;
+  }
+
+  function renderTokens() {
+    const host = el('#cardList');
+    if (!tokens) {
+      host.innerHTML = '<p class="muted small">Recherche des jetons…</p>';
+      return;
+    }
+    // Un jeton mis de cote puis devenu inutile, la carte qui l'appelait ayant
+    // quitte le deck, reste parmi les ajoutes : sinon la ligne disparaitrait
+    // sans que rien ne permette de la retirer.
+    const added = [...tokens.tokens.filter((token) => token.added), ...tokens.extras];
+    const missing = tokens.tokens.filter((token) => !token.added);
+    host.innerHTML = added.length || missing.length
+      ? tokenSection('Déjà ajoutés', added, 'Aucun jeton mis de côté pour ce deck.')
+        + tokenSection('Manquants', missing, 'Tous les jetons nécessaires sont là.')
+      : MM.empty({ icon: 'layers', title: 'Aucun jeton',
+        text: `Aucune carte de ${deck.name} ne met de jeton en jeu.` });
+    place.restore();
+  }
+
+  async function loadTokens() {
+    const mine = (tokenTicket += 1);
+    let found;
+    try {
+      found = await MM.api.get(`${deckUrl}/tokens`);
+    } catch (error) {
+      if (mine === tokenTicket && state.vue === 'jetons') {
+        el('#cardList').innerHTML = MM.failure(error.message, 'tokens');
+      }
+      return;
+    }
+    if (mine !== tokenTicket) return;
+    tokens = found;
+    // L'onglet porte ce qui manque : c'est la seule chose a faire.
+    const count = el('#tokenCount');
+    count.hidden = false;
+    count.innerHTML = `${fmt.int(tokens.missing_count)}<span class="sr-only"> manquants</span>`;
+    count.title = `${fmt.plural(tokens.missing_count, 'jeton')} à ajouter`;
+    if (state.vue === 'jetons') MM.keepFocus(renderTokens);
+  }
+
+  let savingToken = false;
+  async function toggleToken(key) {
+    const token = [...tokens.tokens, ...tokens.extras].find((item) => item.key === key);
+    if (!token || savingToken) return;
+    savingToken = true;
+    try {
+      if (token.added) {
+        await MM.api.del(`${deckUrl}/tokens/${encodeURIComponent(key)}`);
+        MM.toast.ok(`${token.name} retiré des jetons de ce deck.`);
+      } else {
+        await MM.api.post(`${deckUrl}/tokens`, {
+          key, name: token.name, type_line: token.type_line, quantity: 1 });
+        MM.toast.ok(`${token.name} ajouté aux jetons de ce deck.`);
+      }
+      await loadTokens();
+    } catch (error) {
+      MM.toast.error(error.message);
+    } finally {
+      savingToken = false;
+    }
+  }
+
+  /* ── Game Changers ────────────────────────────────────────────────────── */
+
+  /** Les Game Changers du deck en vignettes, puis ceux qu'il pourrait jouer. */
   function openGameChangers() {
-    const bracket = deck.bracket;
-    const wanted = new Set(bracket.game_changers || []);
-    const fast = new Set(bracket.fast_mana || []);
-    const list = cards.filter((card) => wanted.has(card.card_name));
-    const fastFlag = { flag: 'Mana rapide',
-      flagTitle: 'Mana rapide permanent : interdit en bracket 3' };
+    const { bracket } = deck;
+    const fast = new Set(bracket.fast_mana.map(cardKey));
+    const names = new Set(bracket.game_changers.map(cardKey));
+    const list = cards.filter((card) => names.has(cardKey(card.card_name)));
     const dialog = MM.modal({
-      title: `Game Changers du deck (${MM.fmt.int(list.length)})`, wide: 'xl',
+      title: 'Game Changers', wide: 'xl',
       body: `<div class="stack">
-        <p class="small muted">Jusqu'à 3 Game Changers, sans mana rapide permanent,
-          pour le bracket 3 ; jusqu'à 6, dont 3 de mana rapide, pour le 4.</p>
-        <div class="card-grid">
-          ${list.map((card) => MM.cardTile(card, {
-            context: 'deck',
-            deckQty: card.quantity,
-            ...(fast.has(card.card_name) ? fastFlag : {}),
-          })).join('')}
-        </div>
-        <div id="gcOthers" class="stack">
-          <div class="card-grid">${MM.cardSkeletons(6)}</div>
-        </div>
+        <p class="small muted">Trois au plus, sans mana rapide permanent, pour le bracket 3 ; six au
+          plus, dont trois de mana rapide, pour le 4.</p>
+        <h3 class="h4">Dans ce deck (${fmt.int(list.length)})</h3>
+        <div class="card-grid">${list.map((card) => MM.cardTile(card, {
+          variant: 'deck', deckQty: card.quantity, ...fastFlag(fast.has(cardKey(card.card_name))),
+        })).join('')}</div>
+        <div class="stack" id="otherChangers"></div>
       </div>`,
     });
-    loadOtherGameChangers(dialog, fastFlag);
+    loadOtherChangers(el('#otherChangers', dialog.root));
   }
 
+  const fastFlag = (fast) => (fast ? { flag: 'Mana rapide',
+    flagTitle: 'Mana rapide permanent : écarté jusqu’au bracket 3' } : {});
+
   /** Game Changers de l'identite du commandant que le deck ne joue pas :
-   *  d'abord ceux de la buylist, a acheter, puis les autres possibles, les
-   *  plus joues avec ce commandant en tete. Ajouter une carte a la buylist
-   *  la fait passer d'une section a l'autre. */
-  async function loadOtherGameChangers(dialog, fastFlag) {
-    const host = MM.el('#gcOthers', dialog.root);
-    const identity = [...new Set(cards
-      .filter((card) => MM.isCommander(deck.commander, card.card_name))
-      .flatMap((card) => card.color_identity || []))].join('');
-    const inDeck = new Set(cards.map((card) => card.card_name.toLowerCase()));
-    let others;
-    let resolved;
+   *  d'abord ceux des achats, puis les autres possibles, les plus joues avec ce
+   *  commandant en tete. Mettre une carte aux achats la fait passer d'une
+   *  section a l'autre. */
+  async function loadOtherChangers(host) {
+    const commanders = cards.filter(isCommander);
+    if (!commanders.length) {
+      host.innerHTML = `<p class="note">Désignez le commandant du deck pour voir ceux que ses
+        couleurs permettent.</p>`;
+      return;
+    }
+    host.innerHTML = `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(6)}</div>`;
+    const identity = [...new Set(commanders.flatMap((card) => card.color_identity || []))].join('');
     const pinned = new Set();
+    let others;
+    let info;
     try {
-      const [data, pins] = await Promise.all([
-        MM.api.get(`/api/v2/game-changers?identity=${encodeURIComponent(identity)
-          }&commander=${encodeURIComponent(deck.commander || '')}`),
-        // Seules les cartes mises de cote pour ce deck : la buylist est
-        // commune, mais une carte voulue pour un autre deck n'est pas a
-        // acheter pour celui-ci. Sans reponse, tout reste dans les possibles.
+      const [possible, pins] = await Promise.all([
+        MM.api.get('/api/v2/game-changers' + MM.api.qs({ identity, commander: deck.commander })),
+        // Seules les cartes mises de cote pour ce deck : une carte voulue pour
+        // un autre n'est pas a acheter pour celui-ci. Sans reponse, tout reste
+        // dans les possibles.
         MM.api.get('/api/v2/buylist/pinned' + MM.api.qs({ deck_id: deckId }))
           .catch(() => ({ cards: [] })),
       ]);
-      pins.cards.forEach((name) => pinned.add(name.toLowerCase()));
-      others = data.cards.filter((card) => !inDeck.has(card.card_name.toLowerCase()));
-      resolved = others.length
-        ? await MM.resolveCards(others.map((card) => card.card_name)) : {};
-    } catch (err) {
-      host.innerHTML = MM.empty({ icon: 'warning', title: 'Liste indisponible',
-        text: err.message });
+      pins.cards.forEach((name) => pinned.add(cardKey(name)));
+      others = possible.cards.filter((card) => !inDeck(card.card_name));
+      info = await MM.resolveCards(others.map((card) => card.card_name), { deckId });
+    } catch (error) {
+      host.innerHTML = MM.failure(error.message);
+      el('[data-act="retry"]', host).addEventListener('click', () => loadOtherChangers(host));
       return;
     }
 
-    const tile = (card) => MM.cardTile(
-      { ...(resolved[card.card_name] || {}), card_name: card.card_name },
-      {
-        context: 'deck',
-        deckQty: 0,
-        buylist: pinned.has(card.card_name.toLowerCase()),
-        // « Dans ma buylist » ne disait pas qu'un clic retire la carte : le
-        // retrait des achats de ce deck a son bouton, nomme pour ce qu'il fait.
-        actions: pinned.has(card.card_name.toLowerCase())
-          ? [{ label: 'Retirer des achats', act: 'buylist', variant: 'danger',
-               title: `Ne plus acheter ${card.card_name} pour ce deck`
-                 + ' (une quantité en moins dans la buylist)' }]
-          : [],
-        // La note n'est faite que d'un nombre formate ici ; courte, elle laisse
-        // lire le code d'edition qui partage sa ligne.
-        note: card.inclusion_rate != null
-          ? `${MM.fmt.dec(card.inclusion_rate, 1)} % des decks` : '',
-        ...(card.fast_mana ? fastFlag : {}),
-      });
-
-    function render() {
-      const wish = others.filter((card) => pinned.has(card.card_name.toLowerCase()));
-      const rest = others.filter((card) => !pinned.has(card.card_name.toLowerCase()));
-      host.innerHTML = `
-        <h3 class="h4">À acheter (${MM.fmt.int(wish.length)})</h3>
-        ${wish.length
-          ? `<div class="card-grid">${wish.map(tile).join('')}</div>`
-          : '<p class="small muted">Ajoutez à votre buylist un Game Changer possible : il se rangera ici.</p>'}
-        <h3 class="h4">Possibles avec ce commandant (${MM.fmt.int(rest.length)})</h3>
-        ${rest.length
-          ? `<div class="card-grid">${rest.map(tile).join('')}</div>`
-          : MM.empty({ icon: 'check', title: 'Aucun autre Game Changer',
-              text: 'Le deck joue ou attend déjà tous ceux que ses couleurs permettent.' })}`;
+    const isPinned = (card) => pinned.has(cardKey(card.card_name));
+    function tile(card) {
+      const name = card.card_name;
+      const shared = {
+        deckQty: inDeck(name),
+        // La note n'est faite que d'un nombre formate ici.
+        note: card.inclusion_rate != null ? `${fmt.dec(card.inclusion_rate, 1)} % des decks` : '',
+        ...fastFlag(card.fast_mana),
+      };
+      return MM.cardTile({ ...info[name], card_name: name }, isPinned(card) ? {
+        ...shared, variant: 'buy',
+        menu: [
+          ...(shared.deckQty ? [] : [{ label: 'Ajouter au deck', act: 'include', icon: 'plus' }]),
+          { label: 'Retirer de mes achats', act: 'buylist', icon: 'check' },
+        ],
+      } : { ...shared, variant: 'analysis', move: 'add', buylist: false });
     }
-    render();
+
+    const grid = (list) => `<div class="card-grid">${list.map(tile).join('')}</div>`;
+    function draw() {
+      const wanted = others.filter(isPinned);
+      const rest = others.filter((card) => !isPinned(card));
+      host.innerHTML = `
+        <h3 class="h4">À acheter (${fmt.int(wanted.length)})</h3>
+        ${wanted.length ? grid(wanted) : `<p class="small muted">Ajoutez à vos achats un Game Changer
+          possible : il se rangera ici.</p>`}
+        <h3 class="h4">Possibles avec ce commandant (${fmt.int(rest.length)})</h3>
+        ${rest.length ? grid(rest) : MM.empty({ icon: 'check', title: 'Aucun autre Game Changer',
+          text: 'Le deck joue ou attend déjà tous ceux que ses couleurs permettent.' })}`;
+    }
+    draw();
 
     host.addEventListener('click', async (event) => {
-      const button = event.target.closest('[data-act="buylist"]');
+      const button = event.target.closest('[data-act="buylist"], [data-act="include"]');
       if (!button) return;
-      const name = button.dataset.card;
-      const inList = pinned.has(name.toLowerCase());
-      button.disabled = true;
+      const { act, card: name } = button.dataset;
+      const key = cardKey(name);
       try {
-        if (inList) {
+        if (act === 'include') {
+          const result = await MM.api.post('/api/deck-card/add',
+            { deck_id: deckId, commander: deck.commander, card_name: name });
+          document.dispatchEvent(new CustomEvent('mm:card-change', { detail: {
+            card_name: name, scope: 'deck', delta: 1, id: null, count: result.deck_quantity, result } }));
+          MM.toast.ok(`${name} ajoutée à ${deck.name}.`);
+        } else if (pinned.has(key)) {
           await MM.api.del('/api/v2/buylist/pinned'
             + MM.api.qs({ card_name: name, deck_id: deckId }));
-          pinned.delete(name.toLowerCase());
-          MM.toast.ok(`${name} n'est plus à acheter pour ce deck.`);
+          pinned.delete(key);
+          MM.toast.ok(`${name} n’est plus à acheter pour ce deck.`);
         } else {
           await MM.api.post('/api/v2/buylist/pinned', { card_name: name, deck_id: deckId });
-          pinned.add(name.toLowerCase());
-          MM.toast.ok(`${name} ajoutée à votre buylist pour ce deck.`);
+          pinned.add(key);
+          MM.toast.ok(`${name} ajoutée à vos achats pour ce deck.`);
         }
-        render();
-      } catch (err) {
-        MM.toast.error(err.message);
-        button.disabled = false;
+        MM.keepFocus(draw);
+      } catch (error) {
+        MM.toast.error(error.message);
       }
     });
   }
 
-  /** Detail du calcul et choix manuel : un clic sur un niveau l'enregistre. */
-  function openBracketDialog() {
-    const bracket = deck.bracket;
-    const reasons = [
-      bracketReason('Game Changers', bracket.game_changers),
-      bracketReason('dont mana rapide permanent', bracket.fast_mana),
-      bracketReason('Destruction massive de terrains', bracket.mass_land_denial),
-      bracketReason('Tours supplémentaires', bracket.extra_turns),
-    ].join('');
+  /* ── Relecture apres un changement ────────────────────────────────────── */
 
-    const dialog = MM.modal({
-      title: 'Bracket du deck',
-      body: `<div class="stack">
-        <p>Bracket calculé : <b class="accent">${bracket.computed}
-          · ${BRACKET_NAMES[bracket.computed]}</b></p>
-        ${reasons || `<p class="small muted">Aucun Game Changer, aucune destruction
-          massive de terrains, aucun tour supplémentaire.</p>`}
-        <p class="small muted">Règles du 14 décembre 2026 : 1 à 3 Game Changers
-          sans mana rapide permanent pour le bracket 3 ; jusqu'à 6, dont 3 de mana
-          rapide, pour le 4 ; au-delà, ou avec une destruction massive de terrains,
-          le 5. Plus d'une carte de tour supplémentaire mène au 4.</p>
-        <p class="small muted">Le calcul donne un minimum. Il ne voit ni les combos
-          à deux cartes, interdites jusqu'au bracket 3, ni l'intention du deck :
-          le bracket 1 ne se choisit qu'à la main.</p>
-        <div class="chips" role="group" aria-label="Choisir le bracket">
-          ${Object.entries(BRACKET_NAMES).map(([level, name]) => `
-            <button class="chip" data-bracket="${level}"
-                    aria-pressed="${bracket.value === Number(level)}">
-              ${level} · ${name}</button>`).join('')}
-        </div>
-      </div>`,
-      footer: `${bracket.manual ? `<button class="btn" data-reset>
-                  Revenir au bracket calculé</button>` : ''}
-               <button class="btn btn--primary" data-cancel>Fermer</button>`,
-    });
+  // Un reglage change les totaux, le bracket, parfois les combos. Le deck est
+  // relu quand les appuis cessent, et non a chacun.
+  const SETTLE_MS = 700;
+  let settling = null;
+  const menuOpen = () => el('.menu:not([hidden])');
 
-    dialog.root.addEventListener('click', async (event) => {
-      if (event.target.closest('[data-cancel]')) return dialog.close();
-      const pick = event.target.closest('[data-bracket]');
-      const reset = event.target.closest('[data-reset]');
-      if (!pick && !reset) return;
-      const value = pick ? Number(pick.dataset.bracket) : null;
-      // Choisir le niveau que le calcul donne deja revient a s'y fier : rien
-      // a retenir, le deck suivra ses cartes si elles changent.
-      const manual = value === bracket.computed ? null : value;
-      MM.els('[data-bracket], [data-reset]', dialog.root)
-        .forEach((button) => { button.disabled = true; });
-      try {
-        const result = await MM.api.post(
-          `/api/v2/decks/${encodeURIComponent(deckId)}/bracket`, { bracket: manual });
-        deck.bracket = result.bracket;
-        renderHero();
-        dialog.close();
-        MM.toast.ok(result.bracket.manual
-          ? `Bracket ${result.bracket.value} retenu pour ce deck.`
-          : `Le deck reprend son bracket calculé (${result.bracket.value}).`);
-      } catch (err) {
-        MM.toast.error(err.message);
-        MM.els('[data-bracket], [data-reset]', dialog.root)
-          .forEach((button) => { button.disabled = false; });
-      }
-    });
+  function settle() {
+    clearTimeout(settling);
+    settling = setTimeout(reload, SETTLE_MS);
   }
 
-  // Le bandeau se redessine seul (renommage, courbe de reference) : l'ecoute
-  // reste sur son conteneur, qui ne change pas.
-  // Double-clic sur le titre : il devient un champ. Entree ou la sortie du
-  // champ enregistrent, Echap annule. Meme geste que sur la page des decks.
-  MM.el('#hero').addEventListener('dblclick', (event) => {
-    const title = event.target.closest('.deck-title[data-rename]');
-    if (!title) return;
-    event.preventDefault();
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.className = 'input deck-title__input';
-    input.maxLength = 120;
-    input.value = deck.name;
-    input.setAttribute('aria-label', 'Nom du deck');
-
-    let settled = false;
-    async function commit() {
-      if (settled) return;
-      settled = true;
-      const name = input.value.trim();
-      if (!name || name === deck.name) return renderHero();
-      input.disabled = true;
-      try {
-        await MM.api.post(`/api/deck-rename/${encodeURIComponent(deckId)}`, { name });
-        deck.name = name;
-        document.title = `ManaMind — ${name}`;
-        const field = MM.el('#deckName');
-        if (field) field.value = name;
-        MM.toast.ok(`Deck renommé « ${name} ».`);
-      } catch (err) {
-        MM.toast.error(err.message);
-      }
-      renderHero();
+  document.addEventListener('mm:card-change', ({ detail }) => {
+    if (detail.scope === 'deck') {
+      ticket += 1;           // une lecture deja partie rendrait l'ancien compte
+      counts.set(cardKey(detail.card_name), detail.count);
+      const line = cards.find((card) => cardKey(card.card_name) === cardKey(detail.card_name));
+      if (line) line.quantity = detail.count;
+      if (!detail.count) MM.toast.ok(`${detail.card_name} retirée de ${deck.name}.`);
     }
-    input.addEventListener('keydown', (key) => {
-      if (key.key === 'Enter') { key.preventDefault(); commit(); }
-      else if (key.key === 'Escape') { settled = true; renderHero(); }
-    });
-    input.addEventListener('blur', commit);
-    title.replaceWith(input);
-    input.focus();
-    input.select();
+    settle();
   });
 
-  MM.el('#hero').addEventListener('click', (event) => {
-    if (event.target.closest('#bracketStat')) openBracketDialog();
-    if (event.target.closest('#gameChangerStat')) openGameChangers();
-  });
+  let shownBracket = null;   // celui que la page montre
 
-  // Les reglages « dans le deck » des vignettes visent ce deck.
-  MM.deckContext = { deck_id: deckId, commander: deck.commander };
-  document.addEventListener('mm:card-change', (event) => {
-    if (event.detail.scope !== 'deck') return;
-    MM.toast.ok(`${event.detail.card_name} ${event.detail.delta > 0
-      ? `ajoutée à ${deck.name}` : `retirée de ${deck.name}`}.`);
-    reload();
-  });
-
-  function bind() {
-    MM.el('#viewTabs').addEventListener('click', (event) => {
-      const tab = event.target.closest('[data-view]');
-      if (!tab || tab.dataset.view === view) return;
-      view = tab.dataset.view;
-      // Redessiner tout le panneau, et pas seulement son corps : l'en-tete
-      // change avec l'onglet — les boutons d'export ne visent que les cartes.
-      render();
-    });
-
-    MM.el('#cardList').addEventListener('click', (event) => {
-      if (event.target.closest('[data-game-changers]')) openGameChangers();
-    });
-
-    MM.el('#cardList').addEventListener('click', (event) => {
-      const button = event.target.closest('[data-act="token-add"], [data-act="token-drop"]');
-      if (!button) return;
-      setToken(button.dataset.token, button.dataset.act === 'token-add', button);
-    });
-
-    // Le filtre ne touche pas au deck : il ne fait que choisir ce qui
-    // s'affiche, et se redessine avec la liste.
-    MM.el('#manaFilterHost').addEventListener('click', (event) => {
-      const step = event.target.closest('.chip');
-      if (!step || step.disabled) return;
-      manaFilter = step.dataset.mana === '' ? null : Number(step.dataset.mana);
-      renderCards();
-    });
-
-    MM.el('#groupModeHost').addEventListener('click', (event) => {
-      const modeChip = event.target.closest('[data-group]');
-      if (!modeChip || modeChip.dataset.group === groupMode) return;
-      groupMode = modeChip.dataset.group;
-      try { localStorage.setItem(GROUP_KEY, groupMode); } catch {}
-      renderCards();
-    });
-
-    MM.el('#cardList').addEventListener('click', async (event) => {
-      const crown = event.target.closest('[data-act="setcmd"]');
-      if (crown) return setCommander(crown.dataset.card, crown);
-
-      const uncrown = event.target.closest('[data-act="uncmd"]');
-      if (uncrown) return dropCommander(uncrown.dataset.card, uncrown);
-
-      const lead = event.target.closest('[data-act="lead"]');
-      if (lead) return setLead(lead.dataset.card, lead);
-
-      const button = event.target.closest('[data-act="drop"]');
-      if (!button) return;
-      const name = button.dataset.card;
-      const line = cards.find((card) => card.card_name === name);
-      const copies = line ? line.quantity : 1;
-      const ok = await MM.confirm({
-        title: 'Retirer cette carte ?',
-        text: `${copies > 1 ? `Les ${copies} exemplaires de « ${name} » seront retirés` : `« ${name} » sera retirée`}`
-          + ` de ${deck.name}. Votre collection n'est pas modifiée.`,
-        confirmLabel: 'Retirer', danger: true,
-      });
-      if (!ok) return;
-      try {
-        await MM.api.post('/api/deck-card/remove',
-          { deck_id: deckId, commander: deck.commander, card_name: name, all: true });
-        MM.toast('Carte retirée du deck.');
-        await reload();
-      } catch (err) { MM.toast.error(err.message); }
-    });
-
-    if (MM.el('#addCard')) MM.el('#addCard').addEventListener('click', () => {
-      // Fenetre commune a tous les ecrans qui ajoutent des cartes : elle reste
-      // ouverte pour en enchainer plusieurs.
-      MM.addCardDialog({
-        deckQty: (name) => {
-          const line = cards.find((entry) =>
-            entry.card_name.toLowerCase() === name.toLowerCase());
-          return line ? line.quantity : 0;
-        },
-      });
-    });
-
-    MM.el('#renameDeck').addEventListener('click', async (event) => {
-      const name = MM.el('#deckName').value.trim();
-      if (!name) return MM.toast.error('Le nom ne peut pas être vide.');
-      event.target.disabled = true;
-      try {
-        await MM.api.post(`/api/deck-rename/${encodeURIComponent(deckId)}`, { name });
-        deck.name = name;
-        document.title = `ManaMind — ${name}`;
-        renderHero();
-        MM.toast.ok('Deck renommé.');
-      } catch (err) { MM.toast.error(err.message); }
-      finally { event.target.disabled = false; }
-    });
-
-    MM.el('#deleteDeck').addEventListener('click', async () => {
-      const ok = await MM.confirm({
-        title: 'Supprimer ce deck ?',
-        text: `${deck.name} et sa liste seront supprimés. Votre collection est conservée.`,
-        confirmLabel: 'Supprimer', danger: true,
-      });
-      if (!ok) return;
-      try {
-        await MM.api.del(`/api/moxfield-decks/${encodeURIComponent(deckId)}`);
-        MM.toast.ok('Deck supprimé.');
-        setTimeout(() => { location.href = '/decks'; }, 700);
-      } catch (err) { MM.toast.error(err.message); }
-    });
-
-    if (MM.el('#exportDeck')) MM.el('#exportDeck').addEventListener('click', async () => {
-      try {
-        const result = await MM.api.get(`/api/deck-txt/${encodeURIComponent(deckId)}`);
-        const content = result.content
-          || cards.map((card) => `${card.quantity} ${card.card_name}`).join('\n');
-        const modal = MM.modal({
-          title: 'Exporter la liste',
-          body: `<textarea class="textarea" readonly style="min-height:320px"
-                   id="exportArea">${MM.esc(content)}</textarea>`,
-          footer: '<button class="btn btn--primary" data-copy>Copier</button>',
-        });
-        MM.el('[data-copy]', modal.root).addEventListener('click', async () => {
-          try {
-            await navigator.clipboard.writeText(content);
-            MM.toast.ok('Liste copiée.');
-          } catch {
-            MM.el('#exportArea', modal.root).select();
-            MM.toast('Sélectionnez puis copiez le texte.');
-          }
-        });
-      } catch (err) { MM.toast.error(err.message); }
-    });
+  /** Un combo complete ou defait, un Game Changer de plus changent l'estimation.
+   *  Le volet qui l'explique est en haut de page, loin de la vignette reglee. */
+  function tellBracket() {
+    const { combos: { detected: before }, computed } = shownBracket;
+    const { combos: { detected: now }, computed: next } = deck.bracket;
+    const besides = (list, others) => {
+      const known = new Set(others.map(({ id }) => id));
+      return list.filter(({ id }) => !known.has(id));
+    };
+    const tell = (list, one, many) => (list.length > 1 ? `${fmt.int(list.length)} ${many}.`
+      : list.map(({ cards: pair }) => `${one} : ${pair.join(' et ')}.`).join(''));
+    const news = [
+      tell(besides(now, before), 'Combo détecté', 'combos détectés de plus'),
+      tell(besides(before, now), 'Combo défait', 'combos défaits'),
+      next === computed ? '' : `Le bracket estimé passe de ${computed} à ${next}.`,
+    ].filter(Boolean);
+    if (news.length) MM.toast(news.join(' '));
   }
 
-  render();
-
-  MM.mana.reference(deck.commander).then((reference) => {
-    if (!reference) return;
-    manaReference = reference;
+  function render() {
     renderHero();
+    renderBracket();
+    renderCombos();
+    if (state.vue === 'jetons') renderTokens();
+    else renderCards();
+    shownBracket = deck.bracket;
+  }
+
+  async function reload() {
+    clearTimeout(settling);
+    // Redessiner la liste emporterait le menu ouvert sur une vignette.
+    if (menuOpen()) { settle(); return; }
+    try {
+      if (!(await read())) return;
+    } catch (error) {
+      MM.toast.error(`Les chiffres du deck datent d’avant ce changement. ${error.message}`);
+      return;
+    }
+    if (menuOpen()) { settle(); return; }
+    if (tokens) loadTokens();
+    compare();
+
+    // Une carte retiree emportait le focus avec elle : il passe a celle qui
+    // prend sa place.
+    const tile = document.activeElement.closest('#cardList .mtg-card');
+    const at = els('#cardList .mtg-card').indexOf(tile);
+    tellBracket();
+    MM.keepFocus(render);
+    if (at >= 0 && document.activeElement === document.body) {
+      const names = els('#cardList .mtg-card__name');
+      (names[Math.min(at, names.length - 1)] || el('#addCard')).focus({ preventScroll: true });
+    }
+  }
+
+  /* ── Ouverture ────────────────────────────────────────────────────────── */
+
+  const views = MM.tabs(el('#views'), {
+    panel: el('#view'),
+    onSelect(key) {
+      state.vue = key;
+      MM.urlState.write(state, DEFAULTS);
+      const tokenView = key === 'jetons';
+      el('#cardTools').hidden = tokenView;
+      el('#cardFilters').hidden = tokenView;
+      if (!tokenView) { renderCards(); return; }
+      renderTokens();
+      if (!tokens) loadTokens();
+    },
   });
+
+  try {
+    await read();
+  } catch (error) {
+    el('#loading').remove();
+    el('#hero').innerHTML = `<h1 class="sr-only">Deck</h1>${
+      error.message === 'Deck introuvable'
+        ? MM.empty({ icon: 'decks', title: 'Deck introuvable',
+          text: 'Il a peut-être été supprimé, ou son adresse est incomplète.',
+          action: { href: '/decks', label: 'Voir mes decks' } })
+        : MM.failure(error.message)}`;
+    return;
+  }
+
+  MM.setTitle(deck.name);
+  el('#loading').remove();
+  el('#content').hidden = false;
+  renderActions();
+  compare();
+  renderHero();
+  renderBracket();
+  renderCombos();
+  shownBracket = deck.bracket;
+  views.select(state.vue);
 })();
 </script>
 </body>
