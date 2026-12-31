@@ -15,7 +15,7 @@ carte recto-verso, qui ne compte que pour un.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 
 SEPARATOR = " & "
 
@@ -33,6 +33,22 @@ def split_commanders(raw: str | None) -> list[str]:
     if not raw:
         return []
     return [part.strip() for part in _SPLIT.split(raw) if part.strip()]
+
+
+def commander_names(raw: str | None, known: Container[str]) -> list[str]:
+    """Les commandants d'une chaîne, une fois recollés les noms qui portent un « & ».
+
+    `known` contient les noms que le catalogue connaît. « Minsc & Boo, Timeless
+    Heroes » n'est qu'une carte ; « Bebop, Skull & Crossbones & Rocksteady, Mutant
+    Marauder » en est deux.
+    """
+    parts, names = split_commanders(raw), []
+    while parts:
+        size = next(n for n in range(len(parts), 0, -1)
+                    if n == 1 or SEPARATOR.join(parts[:n]) in known)
+        names.append(SEPARATOR.join(parts[:size]))
+        del parts[:size]
+    return names
 
 
 def join_commanders(names: Iterable[str]) -> str:

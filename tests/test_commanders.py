@@ -10,6 +10,7 @@ import pytest
 
 from manamind.commanders import (
     can_lead,
+    commander_names,
     commander_spellings,
     is_commander,
     join_commanders,
@@ -21,6 +22,8 @@ SAKASHIMA = "Sakashima of a Thousand Faces"
 PAIR = f"{KRARK} & {SAKASHIMA}"
 # Une seule carte, que les statistiques prennent pour une paire.
 DUO = "Minsc & Boo, Timeless Heroes"
+# Une carte au nom composé elle aussi, mais qui a une partenaire.
+BEBOP, ROCKSTEADY = "Bebop, Skull & Crossbones", "Rocksteady, Mutant Marauder"
 
 
 class TestSplit:
@@ -41,6 +44,19 @@ class TestSplit:
     def test_une_carte_recto_verso_reste_un_commandant(self):
         dfc = "Cosima, God of the Voyage // The Omenkeel"
         assert split_commanders(dfc) == [dfc]
+
+
+class TestNames:
+    @pytest.mark.parametrize("cartes", [
+        [KRARK], [KRARK, SAKASHIMA], [DUO], [BEBOP], [BEBOP, ROCKSTEADY], [ROCKSTEADY, BEBOP],
+    ])
+    def test_des_cartes_et_non_des_morceaux_de_nom(self, cartes):
+        """« Bebop, Skull » passait pour un commandant absent de sa propre liste."""
+        assert commander_names(" & ".join(cartes), set(cartes)) == cartes
+
+    def test_un_nom_inconnu_du_catalogue_se_coupe_a_chaque_esperluette(self):
+        assert commander_names(PAIR, ()) == [KRARK, SAKASHIMA]
+        assert commander_names(None, ()) == []
 
 
 class TestJoin:

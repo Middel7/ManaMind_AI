@@ -3896,8 +3896,9 @@
    *
    * « // » ne separe pas deux commandants mais les deux faces d'une meme
    * carte, qui n'en fait qu'un. « Minsc & Boo, Timeless Heroes » n'est qu'une
-   * carte aussi : le serveur, qui a le catalogue, la donne alors tout entiere
-   * pour commandant principal.
+   * carte aussi, et « Bebop, Skull & Crossbones » a une partenaire : le serveur,
+   * qui a le catalogue, donne le commandant principal tout entier, et ce qui
+   * reste est le second.
    *
    * @param {string|object} source  le champ commander du deck, ou le deck : lui
    *   seul permet de reconnaitre un nom qui porte un « & »
@@ -3907,7 +3908,11 @@
     const { commander, lead_commander: lead } = source && typeof source === 'object'
       ? source : { commander: source };
     const raw = String(commander || '').trim();
-    return (lead === raw ? [raw] : raw.split(/\s*[&+]\s*/).map((name) => name.trim()))
+    let names = raw.split(/\s*[&+]\s*/);
+    if (lead && raw === lead) names = [raw];
+    else if (lead && raw.startsWith(`${lead} & `)) names = [lead, raw.slice(lead.length + 3)];
+    else if (lead && raw.endsWith(` & ${lead}`)) names = [raw.slice(0, -lead.length - 3), lead];
+    return names.map((name) => name.trim())
       .filter((name) => name && name.toLowerCase() !== 'unknown');
   };
 

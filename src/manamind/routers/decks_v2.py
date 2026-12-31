@@ -20,7 +20,7 @@ from manamind.auth import COOKIE_NAME, get_current_user
 from manamind import collection_store, deck_categories, user_decks
 from manamind.commander_curve import reference_for
 from manamind.commanders import (
-    MAX_COMMANDERS, is_commander, join_commanders, split_commanders,
+    MAX_COMMANDERS, SEPARATOR, commander_names, is_commander, join_commanders, split_commanders,
 )
 from manamind.db.engine import SessionLocal
 from manamind.deck_bracket import (
@@ -70,19 +70,19 @@ _ART_SQL = """
 # Commandant principal d'un deck : celui que l'utilisateur a designe, sinon
 # le premier qui n'est pas un Background — la paire s'ecrit par ordre
 # alphabetique, et « Acolyte of Bahamut » passerait devant la creature qu'il
-# accompagne. « Minsc & Boo, Timeless Heroes » est une seule carte : son nom
-# entier l'emporte des que le catalogue le connait.
+# accompagne. Un nom peut porter un « & » : « Minsc & Boo, Timeless Heroes »
+# n'est qu'une carte, « Bebop, Skull & Crossbones » a une partenaire. Des
+# morceaux voisins, quatre au plus, ne font un nom que si le catalogue le connait.
 # Attend l'alias `d` sur user_moxfield_decks.
 _LEAD_SQL = """
     LEFT JOIN LATERAL (
         SELECT cmd.name
-        FROM (
-            SELECT part.name, part.pos
-            FROM unnest(string_to_array(d.commander, ' & '))
-                 WITH ORDINALITY AS part(name, pos)
-            UNION ALL
-            SELECT d.commander, 0 WHERE d.commander LIKE '% & %'
-        ) cmd
+        FROM (SELECT (regexp_split_to_array(NULLIF(TRIM(d.commander), ''), ' *[&+] *'))[1 : 4]
+                     AS names) part
+        CROSS JOIN LATERAL generate_series(1, cardinality(part.names)) AS f(pos)
+        CROSS JOIN LATERAL generate_series(f.pos, cardinality(part.names)) AS l(pos)
+        CROSS JOIN LATERAL (
+            SELECT array_to_string(part.names[f.pos : l.pos], ' & ') AS name) cmd
         LEFT JOIN user_deck_lead pick
           ON pick.user_id = d.user_id AND pick.deck_id = d.deck_id
         LEFT JOIN LATERAL (
@@ -90,11 +90,11 @@ _LEAD_SQL = """
             WHERE c.normalized_name = mm_normalize_name(cmd.name)
             LIMIT 1
         ) t ON TRUE
-        WHERE cmd.pos > 0 OR t.type_line IS NOT NULL
-        ORDER BY (cmd.pos = 0) DESC,
+        WHERE f.pos = l.pos OR t.type_line IS NOT NULL
+        ORDER BY (f.pos = 1 AND l.pos = cardinality(part.names)) DESC,
                  (LOWER(cmd.name) = LOWER(pick.card_name)) DESC NULLS LAST,
                  (COALESCE(t.type_line, '') ILIKE '%Background%'),
-                 cmd.pos
+                 f.pos, l.pos DESC
         LIMIT 1
     ) lead ON TRUE
 """
@@ -303,38 +303,31 @@ def api_set_last_deck(request: Request, deck_id: str = Body("", embed=True)) -> 
     return _json_response({"ok": True, "last_deck_id": deck_id})
 
 
-def _commander_cards(session: Session, commander: str) -> dict[str, list[str]]:
-    """{nom du catalogue: couleurs} des commandants que nomme cette chaîne.
+def _commander_cards(session: Session, commander: str | None) -> dict[str, Row | None]:
+    """{nom écrit dans la chaîne: sa carte au catalogue, ou None} de chaque commandant.
 
-    Un nom que le catalogue ignore est gardé tel quel, sans couleur.
+    Des cartes, et non des morceaux de nom : « Minsc & Boo, Timeless Heroes »
+    comptait pour deux.
     """
-    def card(name: str) -> dict[str, list[str]]:
-        row = session.execute(text("""
+    def card(name: str) -> Row | None:
+        return session.execute(text("""
             SELECT name, color_identity FROM scryfall_cards
             WHERE normalized_name = mm_normalize_name(:name) AND type_line NOT LIKE 'Card%'
             ORDER BY id
             LIMIT 1
         """), {"name": name}).one_or_none()
-        return {row.name: list(row.color_identity or [])} if row else {}
 
-    # Le nom entier d'abord : « Minsc & Boo, Timeless Heroes » n'est qu'une carte.
-    found = card(commander)
-    if not found:
-        for name in split_commanders(commander)[:MAX_COMMANDERS]:
-            found |= card(name) or {name: []}
-    return found
+    # Un nom porte un « & » au plus : quatre morceaux couvrent deux commandants.
+    parts = split_commanders(commander)[:2 * MAX_COMMANDERS]
+    spans = {SEPARATOR.join(parts[first:last]) for first in range(len(parts))
+             for last in range(first + 1, len(parts) + 1)}
+    known = {name: found for name in spans if (found := card(name))}
+    return {name: known.get(name) for name in commander_names(SEPARATOR.join(parts), known)}
 
 
 def _leaders(session: Session, commander: str | None) -> list[str]:
-    """Les commandants d'un deck, écrits comme le deck les écrit.
-
-    Des cartes, et non des morceaux de nom : « Minsc & Boo, Timeless Heroes »
-    comptait pour deux.
-    """
-    names = split_commanders(commander)
-    if len(names) > 1 and len(_commander_cards(session, commander)) == 1:
-        return [commander.strip()]
-    return [name for name in names if name.lower() != "unknown"]
+    """Les commandants d'un deck, écrits comme le deck les écrit."""
+    return [name for name in _commander_cards(session, commander) if name.lower() != "unknown"]
 
 
 @router.post("/api/v2/decks")
@@ -352,16 +345,18 @@ def api_create_deck(request: Request, commander: str = Body("", embed=True),
 
     deck_id = f"new-{uuid.uuid4().hex[:12]}"
     with SessionLocal() as session, session.begin():
-        cards = _commander_cards(session, commander)
-        commander = join_commanders(cards)
+        # Un nom que le catalogue ignore est gardé tel quel.
+        asked = list(_commander_cards(session, commander).items())[:MAX_COMMANDERS]
+        leaders = {card.name if card else written: card for written, card in asked}
+        commander = join_commanders(leaders)
         name = name.strip()[:MAX_DECK_NAME] or commander
         user_decks.create_deck_with_cards(
             session, user["id"], deck_id=deck_id, commander=commander, name=name,
-            cards=[(card, 1) for card in cards])
+            cards=[(leader, 1) for leader in leaders])
     collection_store.invalidate_stats(user["id"])
 
     # L'identité de couleur des commandants borne ce que le deck peut jouer.
-    identity = {color for colors in cards.values() for color in colors}
+    identity = {color for card in leaders.values() if card for color in card.color_identity or []}
     return _json_response({
         "deck_id": deck_id,
         "commander": commander,
