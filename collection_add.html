@@ -368,7 +368,7 @@
   function nextCard() {
     field.focus({ preventScroll: true });
     // Les recherches recentes s'ouvriraient sur la carte qui vient d'entrer.
-    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    MM.recall.hide();
   }
 
   async function add(card, { keyboard }) {

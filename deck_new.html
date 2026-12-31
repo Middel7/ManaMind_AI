@@ -23,7 +23,6 @@
     .compo .card-grid { --card-min: 168px; }
   }
   /* Dans une colonne, le nom du repere se coupait en deux. */
-  .compo .legend .avail { flex: none; }
 
   /* Le deck, puis son mana : cote a cote, ou l'un sous l'autre faute de largeur.
      Sans ces bases, la courbe ecrasait le nom du commandant. */
@@ -37,8 +36,6 @@
   .compo-head .compo-mana { flex: 2 1 560px; min-width: 0; }
   .compo-mana .mana-rows { flex: 1 1 260px; margin-left: 0; }
   /* Une part passe entiere sous son compte, plutot que son signe seul. */
-  .compo-mana .mana-count { flex-wrap: wrap; row-gap: 0; }
-  .compo-mana .mana-count .dim { white-space: nowrap; }
 
   .compo-split {
     display: grid; align-items: start; gap: var(--sp-6);

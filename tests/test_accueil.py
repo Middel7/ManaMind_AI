@@ -417,4 +417,4 @@ def test_enregistrer_le_profil_ne_rouvre_pas_l_aide(profil: TestClient):
 def test_un_profil_illisible_est_refuse(profil: TestClient, corps):
     reponse = profil.put("/api/profile", content=corps)
     assert reponse.status_code == 400
-    assert reponse.json()["error"] == "Corps JSON invalide"
+    assert reponse.json()["error"] == "Corps de requête illisible."

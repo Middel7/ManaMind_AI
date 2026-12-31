@@ -21,7 +21,6 @@ from sqlalchemy import text
 from .buylist import SEUIL_NOUVEAUTES, _excluded, compute_buylist
 from .commanders import is_commander
 from .db.engine import SessionLocal
-from .deck_categories import is_basic_land
 from .disponibilite import LIBRE, Inventaire
 from .nouveautes import (
     FENETRE_MOIS,
@@ -31,7 +30,7 @@ from .nouveautes import (
     taux_par_commandant,
 )
 from .recommandations import Referentiel, choisir_reference, meneurs, referentiel
-from .roles_deck import Carte
+from .roles_deck import Carte, is_basic_land
 
 # Part minimale des decks d'un commandant, en %, pour annoncer une carte libre
 # comme une amélioration. À 10 %, presque tous les decks d'une grosse collection

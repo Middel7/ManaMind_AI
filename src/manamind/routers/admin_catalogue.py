@@ -95,9 +95,9 @@ def _actions() -> dict[str, dict]:
     # ── Tirer le catalogue depuis la base partagee ───────────────────────────
     manques: list[str] = []
     if not url_catalogue:
-        manques.append("CATALOGUE_DATABASE_URL n'est pas défini")
+        manques.append("CATALOGUE_DATABASE_URL n’est pas défini")
     if not url_cible:
-        manques.append("DATABASE_URL n'est pas défini")
+        manques.append("DATABASE_URL n’est pas défini")
     if not script_tirage.is_file():
         manques.append("deploy/pull_catalogue.sh est absent")
     if shutil.which("pg_dump") is None or shutil.which("psql") is None:
@@ -109,7 +109,7 @@ def _actions() -> dict[str, dict]:
         "description": "Copie cartes, éditions, jetons et cotes depuis la base "
                        "partagée. Quelques minutes, pendant lesquelles les tables "
                        "du catalogue sont recréées : les écrans qui les lisent "
-                       "restent vides le temps de l'opération.",
+                       "restent vides le temps de l’opération.",
         "available": not manques,
         "reason": " ; ".join(manques),
         "command": ["bash", str(script_tirage), "--yes"],
@@ -129,8 +129,8 @@ def _actions() -> dict[str, dict]:
         manques.append(f"aucun environnement Python dans {depot}")
     actions["tokens"] = {
         "label": "Compléter les jetons",
-        "description": "Relit le dernier fichier Scryfall téléchargé et n'écrit "
-                       "que les liaisons carte → jeton manquantes. Moins d'une minute.",
+        "description": "Relit le dernier fichier Scryfall téléchargé et n’écrit "
+                       "que les liaisons carte → jeton manquantes. Moins d’une minute.",
         "available": not manques,
         "reason": " ; ".join(manques),
         "command": ([str(interpreteur), "scripts/backfill_card_parts.py"]
@@ -179,10 +179,10 @@ def _actions() -> dict[str, dict]:
     # la fiche d'un deck dit l'analyse des combos indisponible.
     actions["combos"] = {
         "label": "Mettre à jour les combos à deux cartes",
-        "description": "Relit l'export public de Commander Spellbook, d'où viennent les "
+        "description": "Relit l’export public de Commander Spellbook, d’où viennent les "
                        "combos signalés dans les decks et comptés dans leur bracket. "
-                       "Quelques secondes ; la base en place n'est remplacée qu'une "
-                       "fois l'export lu en entier.",
+                       "Quelques secondes ; la base en place n’est remplacée qu’une "
+                       "fois l’export lu en entier.",
         "available": True,
         "reason": "",
         "command": [sys.executable, "-m", "manamind.combos"],
@@ -389,7 +389,7 @@ async def api_catalogue_run(request: Request, _admin: dict = Depends(require_adm
     cle = (body.get("action") or "").strip()
     actions = _actions()
     if cle not in actions:
-        raise HTTPException(status_code=400, detail="Action inconnue")
+        raise HTTPException(status_code=400, detail="Action inconnue.")
 
     action = actions[cle]
     if not action["available"]:

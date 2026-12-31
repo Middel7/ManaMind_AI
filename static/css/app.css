@@ -68,8 +68,10 @@ table { border-collapse: collapse; width: 100%; }
   line-height: var(--leading-tight);
 }
 
-.h1 { font-family: var(--font-display); font-size: var(--text-3xl); line-height: 1.15; }
-.h2 { font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1.2; }
+/* Marcellus n'a qu'une graisse : sur un <h1> ou un <h2>, le navigateur
+   simulait la sienne en epaississant les lettres. */
+.h1 { font-family: var(--font-display); font-size: var(--text-3xl); font-weight: 400; line-height: 1.15; }
+.h2 { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 400; line-height: 1.2; }
 .h3 { font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.01em; }
 .h4 { font-size: var(--text-base); font-weight: 600; }
 
@@ -1354,6 +1356,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   font-size: var(--text-xs);
   font-weight: 500;
   line-height: 1.35;
+  min-width: 0;
   color: var(--text-2);
 }
 .avail svg { width: 13px; height: 13px; flex: none; }
@@ -1837,11 +1840,11 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   color: var(--text-3); min-width: 82px;
 }
 .mana-count {
-  display: inline-flex; align-items: center; gap: 5px;
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px;
   font-size: var(--text-base); font-weight: 600;
 }
 .mana-count .pip { width: 14px; height: 14px; }
-.mana-count .dim { font-weight: 400; }
+.mana-count .dim { font-weight: 400; white-space: nowrap; }
 .mana-count__n { display: inline-flex; align-items: center; gap: 5px; }
 
 /* ── Symboles et sources, colonne par colonne ───────────────────────────── */
@@ -2026,6 +2029,16 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 /* Un groupe de filtres : son intitule au-dessus de ses choix. */
 .filter-group { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 
+/* Les filtres d'une liste, poses au-dessus d'elle. */
+.filters-box {
+  display: flex; flex-wrap: wrap;
+  gap: var(--sp-4) var(--sp-6);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+}
+
 @media (max-width: 860px) {
   .filters-open--small { display: inline-flex; }
   /* Dans la page, les filtres repoussaient la liste sous le premier ecran. */
@@ -2173,6 +2186,8 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   background: var(--surface);
   color: var(--text-3);
 }
+
+.empty__mark svg { width: 24px; height: 24px; }
 
 /* Le titre est tantot un paragraphe, tantot un <h1> : sans graisse imposee, le
    second sortait en gras, que Marcellus n'a pas et que le navigateur simulait. */
@@ -2362,6 +2377,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 
 .legend__item { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-xs); color: var(--text-2); }
 .legend__item b { color: var(--text); font-weight: 600; }
+.legend .avail { flex: none; }
 .legend__item svg { width: 14px; height: 14px; color: var(--accent); flex-shrink: 0; }
 
 @media (max-width: 1080px) {

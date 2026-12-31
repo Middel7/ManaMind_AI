@@ -299,7 +299,7 @@ async def api_update_profile(request: Request) -> Response:
     except ValueError:
         body = None
     if not isinstance(body, dict):
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     display_name = body.get("display_name")
     fields = {
@@ -444,7 +444,7 @@ async def api_add_recent_search(request: Request) -> Response:
     try:
         term = str((await request.json()).get("term") or "").strip()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
     term = " ".join(term.split())[:RECENT_SEARCH_LEN]
     if len(term) < 2:
         return _json_response({"error": "Recherche trop courte"}, status_code=400)

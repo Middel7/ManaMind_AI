@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from ..commanders import can_lead
 from .catalogue import Card, Catalogue, Printing, Reading, fold, merged
 from .models import CanonicalDeckImport, CanonicalEntry, ResolutionStatus, Zone
 from .review import DEDUCED_TAG, build_review
@@ -542,16 +543,6 @@ def _commander_candidates(entries: list[CanonicalEntry]) -> list[CanonicalEntry]
     return []
 
 
-def _can_lead(type_line: str, oracle_text: str) -> bool:
-    """Une carte peut-elle occuper la zone de commandement ?"""
-    t = type_line.split("//")[0]
-    return (
-        ("Legendary" in t and "Creature" in t)
-        or "Background" in t
-        or "can be your commander" in oracle_text
-    )
-
-
 def _infer_commanders(deck: CanonicalDeckImport, catalogue: Catalogue) -> None:
     """Range en zone commandant les cartes que la liste isole sans le dire.
 
@@ -572,7 +563,7 @@ def _infer_commanders(deck: CanonicalDeckImport, catalogue: Catalogue) -> None:
         return
 
     cards = catalogue.leaders(str(e.oracle_id) for e in candidates)
-    if not all(_can_lead(*cards.get(str(e.oracle_id), ("", ""))) for e in candidates):
+    if not all(can_lead(*cards.get(str(e.oracle_id), ("", ""))) for e in candidates):
         return
 
     for e in candidates:

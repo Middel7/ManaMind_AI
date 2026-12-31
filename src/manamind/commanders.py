@@ -57,6 +57,19 @@ def join_commanders(names: Iterable[str]) -> str:
     return SEPARATOR.join(sorted(unique, key=str.lower))
 
 
+def can_lead(type_line: str | None, oracle_text: str | None = "") -> bool:
+    """Une carte peut-elle occuper la zone de commandement ?
+
+    Une créature, un véhicule ou un vaisseau légendaire ; un arrière-plan, au
+    côté de son commandant ; et toute carte dont le texte le dit.
+    """
+    face = (type_line or "").split("//")[0]
+    return (("Legendary" in face
+             and any(kind in face for kind in ("Creature", "Vehicle", "Spacecraft")))
+            or "Background" in face
+            or "can be your commander" in (oracle_text or ""))
+
+
 def _front_face(name: str) -> str:
     """La face avant d'un nom, ou le nom lui-meme s'il n'en a qu'une."""
     return name.split(" // ")[0].strip()

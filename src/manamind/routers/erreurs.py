@@ -27,9 +27,8 @@ _HORS_PAGES = ("/api/", "/auth/", "/admin/", "/static/", "/uploads/", "/outputs/
 
 
 def _reponse(message: str, status_code: int, headers: dict | None = None) -> Response:
-    # `detail` double `error` : la console d'administration lit encore ce nom.
     return Response(
-        json.dumps({"error": message, "detail": message}, ensure_ascii=False),
+        json.dumps({"error": message}, ensure_ascii=False),
         status_code=status_code, headers=headers,
         media_type="application/json; charset=utf-8")
 
@@ -58,6 +57,10 @@ def installer(app: FastAPI, page_introuvable) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> Response:
+        # Une adresse de page mal formée (« /collection/themes/abc ») est une page perdue.
+        if _veut_une_page(request):
+            return FileResponse(page_introuvable, status_code=404, media_type="text/html",
+                                headers={"Cache-Control": "no-store"})
         champs = dict.fromkeys(str(e["loc"][-1]) for e in exc.errors() if e.get("loc"))
         return _reponse(f"Demande refusée, valeur à revoir : {', '.join(champs)}."
                         if champs else "Demande refusée.", 422)

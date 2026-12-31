@@ -57,7 +57,11 @@ def cle(nom: str | None) -> str:
     exports. Aucun nom du catalogue ne contient de barre simple entourée
     d'espaces : couper dessus aussi est sans risque.
     """
-    return normalize_card_name(nom or "").split(" // ")[0].split(" / ")[0].strip()
+    nom = nom or ""
+    # Seul un nom accentué a besoin de la normalisation Unicode : la réserver à
+    # ceux-là retire un tiers du temps de « Mes achats ».
+    simple = nom.strip().lower() if nom.isascii() else normalize_card_name(nom)
+    return simple.split(" // ")[0].split(" / ")[0].strip()
 
 
 def cle_sql(expression: str) -> str:

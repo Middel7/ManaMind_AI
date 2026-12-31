@@ -67,7 +67,7 @@ def test_contour_des_champs(fond: str):
 def test_page_publique_structuree(page: Path):
     """MM.boot pose le contenu principal et le titre ; les autres pages le font."""
     texte = page.read_text(encoding="utf-8")
-    if "MM.boot(" in texte or page.name == "admin.html":
+    if "MM.boot(" in texte:
         return
     assert "<main" in texte, "pas de <main>"
     assert "<h1" in texte, "pas de <h1>"

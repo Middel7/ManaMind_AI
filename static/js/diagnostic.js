@@ -537,9 +537,11 @@
         await reading;
         return {
           cards: fromDeck(isLand),
-          missing: analysis.additions.filter((card) => card.land)
-            .sort((a, b) => b.inclusion_rate - a.inclusion_rate).slice(0, 30)
-            .map((card) => ({ card_name: card.card_name, rate: card.inclusion_rate })),
+          // Sans decks a comparer, une liste vide dirait que rien ne manque.
+          missing: !analysis.reference.commander ? null
+            : analysis.additions.filter((card) => card.land)
+              .sort((a, b) => b.inclusion_rate - a.inclusion_rate).slice(0, 30)
+              .map((card) => ({ card_name: card.card_name, rate: card.inclusion_rate })),
         };
       }),
       sources: () => openCards(diagnosis, 'Cartes qui produisent du mana', async () => {
@@ -591,7 +593,9 @@
       const asked = deck.deck_id;
       return Promise.all([
         MM.api.get(url()),
-        MM.commanderMissing(deck) ? null : MM.mana.reference(deck.commander),
+        // Une paire d'associes peut n'avoir de reference que par l'un des deux.
+        MM.commanderMissing(deck) ? null
+          : MM.mana.reference(analysis.reference.commander || deck.commander),
       ]).then(([detail, found]) => {
         // Un autre deck a ete choisi entre-temps.
         if (deck.deck_id !== asked) return;

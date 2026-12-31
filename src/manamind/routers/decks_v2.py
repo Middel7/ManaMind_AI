@@ -833,14 +833,14 @@ async def api_hide_move(request: Request) -> Response:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
 
     card = (body.get("card_name") or "").strip()
     origin = (body.get("from_commander") or "").strip()
     target = (body.get("to_commander") or "").strip()
     if not (card and origin and target):
         return _json_response(
-            {"error": "card_name, from_commander et to_commander sont requis"},
+            {"error": "Carte, deck de départ ou deck d’arrivée non précisé."},
             status_code=400)
 
     with SessionLocal() as session:

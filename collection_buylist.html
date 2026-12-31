@@ -23,14 +23,6 @@
   .buy-head, .buy-bar { flex-wrap: wrap; align-items: flex-end; }
   .buy-head > .grow, .buy-bar > .grow { min-width: min(100%, 320px); }
 
-  .buy-filters {
-    display: flex; flex-wrap: wrap;
-    gap: var(--sp-4) var(--sp-6);
-    padding: var(--sp-4) var(--sp-5);
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-  }
   /* Un nom de deck peut etre long : son menu ne repousse pas les autres
      filtres a la ligne. */
   .buy-filters .select { max-width: 300px; }
@@ -123,7 +115,7 @@
 
     <div id="recap" hidden></div>
 
-    <div class="buy-filters" id="filters">
+    <div class="filters-box buy-filters" id="filters">
       <!-- Des tranches de prix plutot qu'un plafond : on cherche ce qui se
            paie dans un budget donne, sans revoir les cartes moins cheres deja
            parcourues dans la tranche du dessous. -->

@@ -99,11 +99,14 @@ def test_une_valeur_invalide_nomme_les_champs(essai):
     assert reponse.json()["error"] == "Demande refusée, valeur à revoir : quantite, page."
 
 
+def test_une_adresse_de_page_mal_formee_est_une_page_perdue(client):
+    reponse = client.get("/collection/themes/abc", headers={"accept": "text/html"})
+    assert reponse.status_code == 404
+    assert "text/html" in reponse.headers["content-type"]
+
+
 def test_le_message_de_l_application_est_conserve(essai):
-    corps = essai.get("/api/refus").json()
-    # La console d'administration lit `detail`, le socle lit `error`.
-    assert corps == {"error": "Cette extension est déjà ouverte.",
-                     "detail": "Cette extension est déjà ouverte."}
+    assert essai.get("/api/refus").json() == {"error": "Cette extension est déjà ouverte."}
 
 
 def test_un_code_sans_texte_recoit_un_texte_francais(essai):

@@ -38,15 +38,6 @@
   }
   .improve-head__link:hover { color: var(--accent); }
 
-  .improve-filters {
-    display: flex; flex-wrap: wrap;
-    gap: var(--sp-4) var(--sp-6);
-    padding: var(--sp-4) var(--sp-5);
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-  }
-
   .improve-list__head {
     display: flex; align-items: flex-end; justify-content: space-between;
     flex-wrap: wrap;
@@ -155,7 +146,7 @@
 
     <div id="recap" hidden></div>
 
-    <div class="improve-filters" id="filters">
+    <div class="filters-box improve-filters" id="filters">
       <div class="filter-group" role="group" aria-label="Disponibilité" data-filter="own">
         <span class="label">Disponibilité</span>
         <div class="chips" id="ownChips"></div>
@@ -298,7 +289,8 @@
       hint: `Cartes jouées dans plus de ${STAPLE_RATE} % des decks de leurs couleurs` },
     lands: { label: 'Terrains', active: 'Sans terrains', hint: '' },
   };
-  const RATES = ['5', '10', '20', '40'];
+  // Le serveur ne rend toutes les cartes qu'a partir de 10 % des decks.
+  const RATES = ['10', '20', '40'];
   const CAPS = ['1', '5', '10', '20'];
 
   const TESTS = {
@@ -449,6 +441,10 @@
     } catch { /* les vignettes s'affichent sans image plutot que pas du tout */ }
   }
 
+  /** Zero veut dire qu'aucun deck ne la joue ; null, que son nom est inconnu. */
+  const rateOf = (card) => (card.inclusion_rate == null
+    ? 'sans statistique' : fmt.rate(card.inclusion_rate));
+
   const tile = (card, index) => {
     const cut = view === 'retirer';
     const fresh = view === 'nouveautes';
@@ -456,7 +452,7 @@
       variant: 'analysis',
       move: cut ? 'cut' : 'add',
       deckQty: card.deck_quantity ?? (cut ? card.quantity : 0),
-      note: cut && !card.in_stats ? 'sans statistique' : fmt.rate(card.inclusion_rate),
+      note: rateOf(card),
       reason: card.reason,
       why: !fresh,
       flag: !fresh && card.recent ? 'Nouveauté' : '',
@@ -787,10 +783,16 @@
 
   /* ── « Pourquoi cette carte ? » ───────────────────────────────────────── */
 
+  // Commander Spellbook demande que ses donnees renvoient a leur source.
+  const COMBO_SOURCE = `<a class="small muted" href="https://commanderspellbook.com/"
+    target="_blank" rel="noopener">Source : Commander Spellbook<span class="sr-only">
+    (nouvel onglet)</span></a>`;
+
   const reasonLine = (reason) => `
     <li>${MM.icons.chevron}<div class="stack-2"><span>${esc(reason.text)}</span>
       ${reason.cards && reason.cards.length ? `<span class="chips">${reason.cards.map((name) => `
         <button class="chip" type="button" data-card-detail="${esc(name)}">${esc(name)}</button>`).join('')}</span>` : ''}
+      ${reason.code === 'combo' ? COMBO_SOURCE : ''}
     </div></li>`;
   const reasonList = (title, reasons) => (reasons && reasons.length ? `
     <section class="stack-2"><h3 class="h4">${title}</h3>
@@ -801,9 +803,9 @@
     const { reference } = analysis;
     const inside = card.deck_quantity ?? (cut ? card.quantity : 0);
     const facts = [
-      ['Decks de ce commandant', !cut || card.in_stats
-        ? `${fmt.rate(card.inclusion_rate)}${card.decks ? ` (${fmt.int(card.decks)} sur ${fmt.int(reference.decks)})` : ''}`
-        : 'absente des statistiques'],
+      // Le taux est pondere : le compte brut des decks le contredisait.
+      ['Decks de ce commandant', card.inclusion_rate == null
+        ? 'absente des statistiques' : fmt.rate(card.inclusion_rate)],
       ['Decks de ces couleurs', card.overall_rate == null ? null : fmt.rate(card.overall_rate)],
       ['Rôles', card.roles.map((key) => analysis.roles[key] || key).join(', ')],
       ['Votre collection', MM.availability.sentence(card)],

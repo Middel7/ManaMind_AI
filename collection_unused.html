@@ -20,14 +20,6 @@
   /* Au-dela, une ligne d'explication traverse l'ecran et se perd. */
   .unused-page .unused-intro { max-width: 72ch; }
 
-  .unused-filters {
-    display: flex; flex-wrap: wrap;
-    gap: var(--sp-4) var(--sp-6);
-    padding: var(--sp-4) var(--sp-5);
-    border-radius: var(--r-lg);
-    border: 1px solid var(--line);
-    background: var(--bg-raised);
-  }
   .unused-count { flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
   /* La suite se charge avant que la fin de la liste n'arrive a l'ecran. */
   .unused-more { min-height: var(--sp-10); }
@@ -80,7 +72,7 @@
     </div>
 
     <div id="activeFilters" hidden></div>
-    <div class="unused-filters" id="filters" hidden></div>
+    <div class="filters-box" id="filters" hidden></div>
   </div>
 
   <div class="between unused-count" id="count"></div>
@@ -180,13 +172,12 @@
 
   const shortName = (commander) => MM.commanders(commander)
     .map((name) => name.split(' // ')[0].split(',')[0]).join(' & ');
-  const of = (name) => (/^[aeiouàâéèêîôû]/i.test(name) ? `d’${name}` : `de ${name}`);
 
   /** Ou la carte se joue : chez l'un de ses commandants quand on en connait un,
    *  sinon parmi tous les decks de ses couleurs. C'est aussi ce qui classe la
    *  liste. */
   function reason(card) {
-    if (card.best) return `Jouée dans ${MM.fmt.rate(card.best.rate)} ${of(shortName(card.best.commander))}`;
+    if (card.best) return `Jouée dans ${MM.fmt.rate(card.best.rate)} ${MM.fmt.of(shortName(card.best.commander))}`;
     if (card.popularity === null) return '';
     return `Jouée dans ${MM.fmt.rate(card.popularity)}${card.color_identity.length ? ' de ses couleurs' : ''}`;
   }

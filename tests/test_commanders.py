@@ -6,7 +6,10 @@ de ses deux noms, ne trouve aucune statistique et laisse l'analyse muette.
 """
 from __future__ import annotations
 
+import pytest
+
 from manamind.commanders import (
+    can_lead,
     is_commander,
     join_commanders,
     split_commanders,
@@ -90,3 +93,17 @@ class TestIsCommander:
         assert is_commander(dfc, dfc)
         assert is_commander(front, dfc)
         assert not is_commander(dfc, "The Omenkeel")
+
+
+@pytest.mark.parametrize(("type_line", "texte", "attendu"), [
+    ("Legendary Creature — Elf Druid", "", True),
+    ("Legendary Artifact — Vehicle", "", True),
+    ("Legendary Enchantment — Background", "", True),
+    ("Legendary Planeswalker — Teferi", "Teferi can be your commander.", True),
+    ("Legendary Planeswalker — Jace", "", False),
+    ("Artifact", "", False),
+    ("Creature — Human // Legendary Creature — Angel", "", False),
+    (None, None, False),
+])
+def test_qui_peut_mener_un_deck(type_line, texte, attendu):
+    assert can_lead(type_line, texte) is attendu

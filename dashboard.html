@@ -477,7 +477,7 @@
     if (!known) return MM.cardSkeletons(cards.length);
     return cards.map((card) => MM.cardTile({ ...known[card.card_name], card_name: card.card_name }, {
       variant: 'discover',
-      reason: `Jouée dans ${rate(card.inclusion_rate)} de ${shortName(card.commander)}`,
+      reason: `Jouée dans ${rate(card.inclusion_rate)} ${MM.fmt.of(shortName(card.commander))}`,
       primary: { label: 'Voir le deck', href: deckLink(card) },
       menu: ['commander'],
     })).join('');

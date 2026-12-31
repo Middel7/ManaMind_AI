@@ -30,7 +30,6 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from manamind.recommandations import arrondi, cle_de_liste, situer
-from manamind.roles_deck import is_basic_land  # noqa: F401 — l'accueil l'importe d'ici
 
 # Nombre de catégories montrées par l'analyse poussée.
 TOP = 15

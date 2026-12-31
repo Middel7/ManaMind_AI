@@ -76,12 +76,17 @@
   /* Ce qui change la collection, un deck ou les achats. Une page rendue telle
      quelle par « Precedent » montre des quantites d'avant ces changements : la
      marque, commune aux onglets du navigateur, lui dit de se relire. */
-  const CHANGES = /^\/api\/(v2\/(collection|decks|buylist|precons|themes)|deck-card|opened-sets|import\/confirm)/;
+  const CHANGES = new RegExp('^/api/(v2/(collection|decks|buylist|themes|cards/.+/printing)|precons'
+    + '|moxfield-decks|deck-rename|deck-card|opened-sets|import/confirm)');
   const NEUTRAL = /^\/api\/v2\/decks\/last$/;
   const STAMP_KEY = 'mm_changed';
   const stamp = () => {
     try { return localStorage.getItem(STAMP_KEY); } catch { return null; }
   };
+
+  /** Une erreur que l'ecran peut distinguer : `status` est le code du serveur,
+   *  absent quand il n'a pas repondu. */
+  const refusal = (message, status) => Object.assign(new Error(message), { status });
 
   async function request(method, url, body) {
     const options = { method, headers: {}, credentials: 'same-origin' };
@@ -99,7 +104,7 @@
 
     if (response.status === 401) {
       askLogin();
-      throw new Error('Session expirée');
+      throw refusal('Session expirée', 401);
     }
 
     let data = null;
@@ -110,13 +115,13 @@
 
     // 405 : la page date d'avant la version du serveur, ou l'inverse.
     if (response.status === 405) {
-      throw new Error('Cette action n’est plus disponible telle quelle. Rechargez la page.');
+      throw refusal('Cette action n’est plus disponible telle quelle. Rechargez la page.', 405);
     }
 
     if (!response.ok) {
-      throw new Error(errorText(data) || (response.status >= 500
+      throw refusal(errorText(data) || (response.status >= 500
         ? `Le serveur n’a pas pu répondre (erreur ${response.status}). Réessayez dans un instant.`
-        : `Demande refusée par le serveur (erreur ${response.status}).`));
+        : `Demande refusée par le serveur (erreur ${response.status}).`), response.status);
     }
     if (method !== 'GET' && CHANGES.test(url) && !NEUTRAL.test(url)) {
       try { localStorage.setItem(STAMP_KEY, String(Date.now())); } catch { /* sans stockage */ }
@@ -225,7 +230,7 @@
       const then = new Date(iso);
       if (isNaN(then)) return null;
       const days = Math.floor((Date.now() - then.getTime()) / 86400000);
-      if (days <= 0) return "aujourd'hui";
+      if (days <= 0) return 'aujourd’hui';
       if (days === 1) return 'hier';
       if (days < 30) return `il y a ${days} jours`;
       const months = Math.floor(days / 30);
@@ -240,6 +245,9 @@
       if (isNaN(value)) return '—';
       return value.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
     },
+
+    /** « de » devant un nom propre, elide devant une voyelle : « d’Atraxa ». */
+    of: (name) => (/^[aeiouàâäéèêëîïôöûüœæ]/i.test(name) ? `d’${name}` : `de ${name}`),
 
     /** Accorde un nom commun sur son nombre. */
     plural: (count, one, many) => `${nfInt.format(count)} ${count > 1 ? (many || one + 's') : one}`,
@@ -445,7 +453,8 @@
   function twin(old) {
     const card = old.closest('.mtg-card');
     const name = card && card.dataset.name;
-    const same = Object.entries(old.dataset).map(([key, value]) =>
+    // Le bouton actionne porte encore sa marque d'attente ; son remplacant, non.
+    const same = Object.entries(old.dataset).filter(([key]) => key !== 'busy').map(([key, value]) =>
       `[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${
         CSS.escape(value)}"]`).join('');
     const root = name ? els('.mtg-card').find((item) => item.dataset.name === name) : document;
@@ -834,7 +843,8 @@
           </span>
         </a>
         ${isAdmin(user)
-          ? `<a class="nav__item" href="/admin">${MM.icons.shield}<span>Administration</span></a>`
+          ? `<a class="nav__item" href="/admin" ${current('/admin', active === 'admin')}
+               >${MM.icons.shield}<span>Administration</span></a>`
           : ''}
         <button class="nav__item" id="mmLogout" type="button">
           ${MM.icons.logout}<span>Déconnexion</span>
@@ -885,6 +895,11 @@
     if (left < row.scrollLeft || left + item.offsetWidth > row.scrollLeft + row.clientWidth) {
       row.scrollLeft = left - (row.clientWidth - item.offsetWidth) / 2;
     }
+  }
+
+  function showCurrentView() {
+    const item = el('#mmSubnav [aria-current]');
+    if (item) showInRow(item);
   }
 
   /**
@@ -1016,8 +1031,10 @@
     }
     if (SECTIONS[section]) {
       page.insertAdjacentHTML('afterbegin', renderSubnav(section, sub, user));
-      const here = el('#mmSubnav [aria-current]');
-      if (here) showInRow(here);
+      showCurrentView();
+      // La police du site, plus large que celle d'attente, pousse la vue
+      // designee hors de la rangee.
+      document.fonts.ready.then(showCurrentView);
     }
     // Un titre de niveau 1 par page : c'est par lui qu'un lecteur d'ecran sait
     // ou il est. Les ecrans qui n'en montrent pas en gardent un invisible.
@@ -1129,6 +1146,7 @@
       if (SECTIONS[section]) {
         const active = el('#mmSubnav [aria-current]');
         el('#mmSubnav').outerHTML = renderSubnav(section, active ? active.dataset.sub : sub, fresh);
+        showCurrentView();
       }
       bindLogout();
       MM.cardZoom.mount(sidebar);
@@ -1632,6 +1650,8 @@
         list.appendChild(button);
       });
       wrap.appendChild(list);
+      // Le rappel des recherches a pu designer sa propre liste entre-temps.
+      input.setAttribute('aria-controls', listId);
       input.setAttribute('aria-expanded', 'true');
     }
 
@@ -1737,6 +1757,8 @@
         .catch(() => { /* la copie locale reste */ });
     },
 
+    hide: () => hideRecall(),
+
     save(term) {
       const value = String(term || '').replace(/\s+/g, ' ').trim();
       if (value.length < 2) return;
@@ -1817,7 +1839,7 @@
     // Un champ de recherche simple n'annonce pas de liste : il lui faut ce role.
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-autocomplete', 'list');
-    if (!input.getAttribute('aria-controls')) input.setAttribute('aria-controls', 'mmRecall');
+    input.setAttribute('aria-controls', 'mmRecall');
     input.setAttribute('aria-expanded', 'true');
   }
 
@@ -2217,11 +2239,14 @@
   /**
    * Reglage « − n + », etiquete de ce qu'il modifie.
    * @param {'coll'|'deck'} target
-   * @param {object} options { name, value, itemId, label }
+   * @param {object} options { name, value, itemId, label } — `label` nomme la
+   *   cible quand l'ecran en regle plusieurs : le nom d'un deck, par exemple
    */
   MM.quantity = function (target, { name, value = 0, itemId = null, label = '' }) {
     const aim = TARGETS[target];
     const shown = label || aim.label;
+    const from = label ? `de « ${label} »` : aim.from;
+    const to = label ? `à « ${label} »` : aim.to;
     const button = (way, icon, text) => `
       <button type="button" data-mm="${target}-${way}" data-card="${esc(name)}"
               ${itemId ? `data-item="${esc(itemId)}"` : ''}
@@ -2229,9 +2254,9 @@
               aria-label="${esc(text)}">${MM.icons[icon]}</button>`;
     return `<div class="qty qty--${target}" role="group" aria-label="${esc(shown)} : ${esc(name)}"
       ><span class="qty__label">${MM.icons[aim.icon]}<span>${esc(shown)}</span></span
-      ><span class="stepper">${button('dec', 'minus', `Retirer un exemplaire de ${name} ${aim.from}`)
+      ><span class="stepper">${button('dec', 'minus', `Retirer un exemplaire de ${name} ${from}`)
       }<span class="stepper__value">${MM.fmt.int(value)}</span>${
-        button('inc', 'plus', `Ajouter un exemplaire de ${name} ${aim.to}`)}</span></div>`;
+        button('inc', 'plus', `Ajouter un exemplaire de ${name} ${to}`)}</span></div>`;
   };
 
   /* ══ Vignette de carte ═════════════════════════════════════════════════
@@ -2768,7 +2793,7 @@
       if (card.defense != null) stats.push(`Défense ${esc(card.defense)}`);
 
       const tags = [];
-      if (card.legal_commander) tags.push('<span class="badge">Peut être commandant</span>');
+      if (card.can_lead) tags.push('<span class="badge">Peut être commandant</span>');
       if (card.game_changer) tags.push('<span class="badge badge--warn">Game Changer</span>');
       if (card.popularity_rank) {
         tags.push(`<span class="badge badge--info"
@@ -3797,8 +3822,8 @@
       title: 'Ce deck n’a pas de commandant',
       text: `L’import n’a pas su identifier le commandant de ${
         deck.name ? `« ${deck.name} »` : 'ce deck'}. `
-        + 'Désignez-le depuis la fiche du deck : la couronne, à côté du nom de chaque '
-        + 'carte légendaire, en fait le commandant.',
+        + 'Désignez-le depuis la fiche du deck : dans le menu « … » d’une carte '
+        + 'légendaire, choisissez « En faire le commandant ».',
       action: { href: `/decks/${encodeURIComponent(deck.deck_id)}`,
                 label: 'Ouvrir la fiche du deck' },
     });

@@ -251,6 +251,8 @@
     return [
       ...(withSheet ? [{ label: 'Voir ses cartes', icon: 'collection',
         href: sheet(entry.commander) }] : []),
+      { label: 'Créer un deck', hint: 'avec ce commandant', icon: 'plus',
+        href: `/decks/nouveau${MM.api.qs({ q: entry.commander })}` },
       ...entry.decks.flatMap((deck) => [
         { label: 'Ouvrir votre deck', hint: deck.name, icon: 'decks',
           href: `/decks/${encodeURIComponent(deck.deck_id)}` },
