@@ -147,8 +147,9 @@
     el('#closed').hidden = false;
     return;
   }
-  if (token) el('#lead').textContent = 'Votre invitation est prête à servir.';
+  if (token) el('#lead').textContent = 'Créez votre compte avec le lien reçu.';
   el('#signup').hidden = false;
+  el('#displayName').focus();
 
   const email = el('#email');
   const password = el('#password');

@@ -65,8 +65,8 @@ def api_admin_list_users(_admin: dict = Depends(require_admin)) -> Response:
                 FROM user_collection GROUP BY user_id
             ) c ON c.user_id = u.id
             LEFT JOIN (
-                SELECT user_id, COUNT(DISTINCT commander) AS decks
-                FROM user_deck_cards GROUP BY user_id
+                SELECT user_id, COUNT(*) AS decks
+                FROM user_moxfield_decks GROUP BY user_id
             ) d ON d.user_id = u.id
             ORDER BY u.id
         """)).fetchall()

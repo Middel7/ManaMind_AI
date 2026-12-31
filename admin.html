@@ -1243,6 +1243,9 @@
     try {
       await api.del(`/api/admin/invitations/${encodeURIComponent(button.dataset.key)}`);
       MM.toast.ok(over ? 'Invitation supprimée.' : 'Invitation révoquée.');
+      // Le lien que l'on vient de creer restait a copier, une fois revoque.
+      const handed = el('#handOver [data-act="copy"]');
+      if (handed && handed.dataset.value === inviteLink(button.dataset.key)) hideHandOver();
       await loadInvitations();
       el('#invitationsTitle').focus();
     } catch (error) { MM.toast.error(error.message); }
