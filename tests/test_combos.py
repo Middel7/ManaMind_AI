@@ -27,8 +27,8 @@ from manamind.combos import (
 def _carte(nom: str, type_line: str = "Creature", *, commandant: bool = False, **etats) -> dict:
     """Une carte d'une variante. Son nom tient lieu d'identifiant oracle."""
     return {"card": {"name": nom, "oracleId": nom, "typeLine": type_line}, "quantity": 1,
-            "mustBeCommander": commandant, "battlefieldCardState": "", "exileCardState": "",
-            "graveyardCardState": "", "libraryCardState": "", **etats}
+            "mustBeCommander": commandant, "zoneLocations": ["B"], "battlefieldCardState": "",
+            "exileCardState": "", "graveyardCardState": "", "libraryCardState": "", **etats}
 
 
 def _variante(*cartes: str | dict, produit: list[str], notables: str = "", faciles: str = "",
@@ -131,6 +131,31 @@ def test_les_marqueurs_que_la_carte_apporte_ne_sont_pas_une_condition():
     assert combo_row(mikaeus, {"Walking Ballista"})["conditions"] == "self"
 
 
+def _demandes(variante: dict) -> list[str]:
+    return [condition["text"] for condition in combo_row(variante)["prerequisites"]]
+
+
+@pytest.mark.parametrize("zones, attendu", [
+    (["G"], ["Worldgorger Dragon in your graveyard"]), (["E"], ["Worldgorger Dragon in exile"]),
+    (["L"], ["Worldgorger Dragon in your library"]),
+    (["B"], []), (["H"], []), (["C", "H"], []), (["G", "H"], []),
+])
+def test_une_carte_qui_doit_deja_etre_ailleurs_le_dit(zones, attendu):
+    # La source le note hors de ses conditions : le combo paraissait n'en avoir aucune.
+    variante = _variante("Animate Dead", _carte("Worldgorger Dragon", zoneLocations=zones),
+                         produit=["S:Infinite colored mana"])
+    assert _demandes(variante) == attendu
+    # Ce que la carte demande n'y change rien : ces deux-là suffisent.
+    assert combo_row(variante)["conditions"] == "none"
+
+
+def test_un_exil_deja_raconte_ne_se_repete_pas():
+    mindslaver = _carte("Mindslaver", "Legendary Artifact", zoneLocations=["E"],
+                        exileCardState="exiled by Prototype Portal")
+    assert _demandes(_variante(mindslaver, "Prototype Portal", produit=["S:Lock"])) == [
+        "Mindslaver exiled by Prototype Portal"]
+
+
 def test_un_avantage_qui_ne_conclut_pas_ne_releve_pas_le_bracket():
     ligne = combo_row(_variante("Une carte", "Une autre", produit=["S:Draw your library"]))
     assert ligne["nature"] == "other"
@@ -213,6 +238,14 @@ def test_un_fichier_sans_liste_de_variantes_est_refuse():
     pytest.param(b"<html>maintenance</html>", id="pas une archive"),
     pytest.param(gzip.compress(_export(ORACLE).encode())[:-20], id="archive coupée"),
     pytest.param(gzip.compress(_export({"id": "1-2"}).encode()), id="forme inattendue"),
+    pytest.param(gzip.compress(_export(_variante(
+        "Demonic Consultation", {**_carte("A"), "card": {"name": None, "oracleId": "a",
+                                                         "typeLine": ""}},
+        produit=["S:Win the game"])).encode()), id="carte sans nom"),
+    pytest.param(gzip.compress(_export({**ORACLE, "manaNeeded": 3}).encode()),
+                 id="un nombre à la place d'un texte"),
+    pytest.param(gzip.compress(_export({**ORACLE, "id": None}).encode()),
+                 id="combo sans identifiant"),
 ])
 def test_un_export_abime_se_dit_en_clair(tmp_path, contenu):
     fichier = tmp_path / "variants.json.gz"
@@ -379,6 +412,8 @@ def test_un_resultat_se_traduit_ou_reste_en_anglais(anglais, francais):
 @pytest.mark.parametrize("anglais, cartes, francais", [
     ("Curiosity attached to Niv-Mizzet", ("Curiosity", "Niv-Mizzet, Parun"),
      "Curiosity s’attache à Niv-Mizzet, Parun"),
+    ("Refuse in your graveyard", ("Rootha, Mercurial Artist", "Refuse // Cooperate"),
+     "Refuse est dans votre cimetière"),
     # Un nom qui porte un point ne coupe pas la phrase.
     ("Mr. Orfeo does not have summoning sickness", ("Mr. Orfeo, the Boulder", "Une autre"),
      "Mr. Orfeo, the Boulder n’a pas le mal d’invocation"),

@@ -1177,45 +1177,69 @@
 
   /** Les Game Changers du deck en vignettes, puis ceux qu'il pourrait jouer. */
   function openGameChangers() {
-    const { bracket } = deck;
-    const fast = new Set(bracket.fast_mana.map(cardKey));
-    const names = new Set(bracket.game_changers.map(cardKey));
-    const list = cards.filter((card) => names.has(cardKey(card.card_name)));
     const dialog = MM.modal({
       title: 'Game Changers', wide: 'xl',
       body: `<div class="stack">
         <p class="small muted">Trois au plus, sans mana rapide permanent, pour le bracket 3 ; six au
           plus, dont trois de mana rapide, pour le 4.</p>
-        <h3 class="h4">Dans ce deck (${fmt.int(list.length)})</h3>
-        <div class="card-grid">${list.map((card) => MM.cardTile(card, {
-          variant: 'deck', deckQty: card.quantity, ...fastFlag(fast.has(cardKey(card.card_name))),
-        })).join('')}</div>
+        <h3 class="h4">Dans ce deck (${fmt.int(deck.bracket.game_changers.length)})</h3>
+        <div id="deckChangers"></div>
         <div class="stack" id="otherChangers"></div>
       </div>`,
     });
+    loadDeckChangers(el('#deckChangers', dialog.root));
     loadOtherChangers(el('#otherChangers', dialog.root));
   }
 
   const fastFlag = (fast) => (fast ? { flag: 'Mana rapide',
     flagTitle: 'Mana rapide permanent : écarté jusqu’au bracket 3' } : {});
 
+  /** Les cartes du deck qui portent ces noms. Un commandant compte dans le deck
+   *  sans figurer toujours dans sa liste : il se demande alors au serveur. */
+  async function cardsOf(names) {
+    const listed = new Map(cards.map((card) => [cardKey(card.card_name), card]));
+    const info = await MM.resolveCards(names.filter((name) => !listed.has(cardKey(name))),
+      { deckId });
+    return names.map((name) => listed.get(cardKey(name))
+      || { ...info[name], card_name: name, quantity: 0, unlisted: true });
+  }
+
+  /** Une partie de la fenetre n'est pas venue : de quoi la redemander, seule. */
+  function changersFailed(host, error, again) {
+    host.innerHTML = MM.failure(error.message);
+    el('[data-act="retry"]', host).addEventListener('click', () => again(host));
+  }
+
+  async function loadDeckChangers(host) {
+    const { game_changers: names, fast_mana: fast } = deck.bracket;
+    const quick = new Set(fast.map(cardKey));
+    try {
+      host.innerHTML = `<div class="card-grid">${(await cardsOf(names)).map((card) => MM.cardTile(card, {
+        variant: 'deck', deckQty: card.quantity, ...fastFlag(quick.has(cardKey(card.card_name))),
+        ...(card.unlisted ? { move: 'add', note: 'Commandant, absent de la liste' } : {}),
+      })).join('')}</div>`;
+    } catch (error) { changersFailed(host, error, loadDeckChangers); }
+  }
+
   /** Game Changers de l'identite du commandant que le deck ne joue pas :
    *  d'abord ceux des achats, puis les autres possibles, les plus joues avec ce
    *  commandant en tete. Mettre une carte aux achats la fait passer d'une
    *  section a l'autre. */
   async function loadOtherChangers(host) {
-    const commanders = cards.filter(isCommander);
+    const commanders = MM.commanders(deck.commander);
     if (!commanders.length) {
       host.innerHTML = `<p class="note">Désignez le commandant du deck pour voir ceux que ses
         couleurs permettent.</p>`;
       return;
     }
     host.innerHTML = `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(6)}</div>`;
-    const identity = [...new Set(commanders.flatMap((card) => card.color_identity || []))].join('');
+    const played = new Set(deck.bracket.game_changers.map(cardKey));
     const pinned = new Set();
     let others;
     let info;
     try {
+      const identity = [...new Set((await cardsOf(commanders))
+        .flatMap((card) => card.color_identity || []))].join('');
       const [possible, pins] = await Promise.all([
         MM.api.get('/api/v2/game-changers' + MM.api.qs({ identity, commander: deck.commander })),
         // Seules les cartes mises de cote pour ce deck : une carte voulue pour
@@ -1225,11 +1249,11 @@
           .catch(() => ({ cards: [] })),
       ]);
       pins.cards.forEach((name) => pinned.add(cardKey(name)));
-      others = possible.cards.filter((card) => !inDeck(card.card_name));
+      others = possible.cards.filter((card) => !inDeck(card.card_name)
+        && !played.has(cardKey(card.card_name)));
       info = await MM.resolveCards(others.map((card) => card.card_name), { deckId });
     } catch (error) {
-      host.innerHTML = MM.failure(error.message);
-      el('[data-act="retry"]', host).addEventListener('click', () => loadOtherChangers(host));
+      changersFailed(host, error, loadOtherChangers);
       return;
     }
 

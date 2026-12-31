@@ -158,6 +158,11 @@ _CROWD = _any(
 )
 
 _STATES = ("battlefieldCardState", "exileCardState", "graveyardCardState", "libraryCardState")
+# Là où une carte doit déjà se trouver : la source le note à part, sans l'écrire
+# parmi ses conditions. La main, le champ de bataille et la zone de commandement
+# n'en sont pas : une partie ordinaire y mène.
+_AWAY = {"G": "in your graveyard", "E": "in exile", "L": "in your library"}
+_ALREADY_EXILED = re.compile(r"\bexiled (?:by|with)\b|\bin exile\b")
 _COUNTERS = re.compile(
     r"(?:@ (?:has|with|on the battlefield with) )?(?:with )?(?:at least )?"
     r"(?:a|one|two|three) (\+1/\+1|loyalty)"
@@ -287,6 +292,18 @@ def _own_counters(masked: str, variant: dict, self_counters: Iterable[str]) -> b
     return any(use["card"]["oracleId"] in self_counters for use in variant["uses"])
 
 
+def _places(variant: dict, said: Iterable[str]) -> list[str]:
+    """Les cartes qui ne partent ni de la main, ni du jeu : « Worldgorger Dragon in your graveyard ».
+
+    Rien pour un exil que l'une des phrases `said` donne déjà, avec la carte qui le cause.
+    """
+    exiled = any(map(_ALREADY_EXILED.search, said))
+    places = [(use["card"]["name"].split(" // ")[0], use["zoneLocations"])
+              for use in variant["uses"]]
+    return [f"{name} {_AWAY[zones[0]]}" for name, zones in places
+            if len(zones) == 1 and zones[0] in _AWAY and not (zones[0] == "E" and exiled)]
+
+
 def combo_row(variant: dict, self_counters: Iterable[str] = frozenset()) -> dict | None:
     """La ligne de `two_card_combos` d'une variante, ou None si elle n'a pas à y être.
 
@@ -302,15 +319,15 @@ def combo_row(variant: dict, self_counters: Iterable[str] = frozenset()) -> dict
         return None
 
     names = _names(variant)
-    prerequisites = [{"text": phrase.text, "easy": False}
-                     for phrase in _phrases(variant["notablePrerequisites"] or "", names)]
+    needed = [phrase.text for phrase in _phrases(variant["notablePrerequisites"] or "", names)]
     # L'état d'une carte s'écrit sans la nommer : « without summoning sickness ».
-    prerequisites += [{"text": f"{use['card']['name'].split(' // ')[0]} {phrase.text}",
-                       "easy": False}
-                      for use in variant["uses"] for state in _STATES
-                      for phrase in _phrases(use[state] or "", names)]
-    prerequisites += [{"text": phrase.text, "easy": True}
-                      for phrase in _phrases(variant["easyPrerequisites"] or "", names)]
+    needed += [f"{use['card']['name'].split(' // ')[0]} {phrase.text}"
+               for use in variant["uses"] for state in _STATES
+               for phrase in _phrases(use[state] or "", names)]
+    easy = [phrase.text for phrase in _phrases(variant["easyPrerequisites"] or "", names)]
+    needed += _places(variant, [*needed, *easy])
+    prerequisites = [{"text": sentence, "easy": False} for sentence in needed]
+    prerequisites += [{"text": sentence, "easy": True} for sentence in easy]
 
     first, second = (use["card"]["oracleId"] for use in variant["uses"])
     return {
@@ -355,7 +372,10 @@ def _read_combos(path: Path, self_counters: set[str]) -> tuple[dict[str, str], l
         with gzip.open(path, "rt", encoding="utf-8") as stream:
             header, variants = read_export(stream)
             rows = [row for variant in variants if (row := combo_row(variant, self_counters))]
-    except (OSError, EOFError, zlib.error, ValueError, LookupError, TypeError) as exc:
+            if not all(row["id"] and row["oracle_a"] and row["oracle_b"] for row in rows):
+                raise ValueError("combo sans identifiant")
+    except (OSError, EOFError, zlib.error, ValueError, LookupError, TypeError,
+            AttributeError) as exc:
         raise SyncError("l'export reçu est incomplet, ou sa forme a changé "
                         f"({type(exc).__name__}).") from exc
     return header, rows
@@ -692,7 +712,10 @@ _CONDITIONS_FR = tuple((re.compile(pattern, re.I), french) for pattern, french i
     (r"@ on top of @", "{a} mute au-dessus de {b}"),
     (r"@ (?:is )?exiled (?:by|with) @", "{b} a exilé {a}"),
     (r"@ imprinted (?:on|by|with) @", "{b} porte l’empreinte de {a}"),
-    # L'état d'une carte.
+    # La place et l'état d'une carte.
+    (r"@ in your graveyard", "{a} est dans votre cimetière"),
+    (r"@ in exile", "{a} est en exil"),
+    (r"@ in your library", "{a} est dans votre bibliothèque"),
     (r"@ (?:does not have|doesn't have|without) summoning sickness",
      "{a} n’a pas le mal d’invocation"),
     (r"@ and @ (?:do not|don't) have summoning sickness",
