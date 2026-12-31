@@ -1,6 +1,7 @@
 """Router decks — routes /api/moxfield-decks, /api/deck/*, /upload-deck, /api/opened-sets/*."""
 from __future__ import annotations
 
+import logging
 import re
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ from fastapi.responses import JSONResponse
 from manamind.routers._shared import ROOT, UPLOADS_DIR, OUTPUTS_DIR, _json_response
 from manamind.routers.decks_v2 import MAX_DECK_NAME
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _ALLOWED_UPLOAD_EXT = {".txt"}
@@ -19,10 +21,13 @@ _MAX_UPLOAD_BYTES = 500 * 1024  # 500 Ko
 
 @router.post("/upload-deck")
 async def upload_deck(
+    request: Request,
     deckfile: UploadFile = File(...),
     algo: str = Form(default="v1"),
 ) -> JSONResponse:
     import uuid as _uuid
+    from manamind.auth import COOKIE_NAME, get_current_user
+    get_current_user(mm_token=request.cookies.get(COOKIE_NAME))
     # Validation de l'extension
     ext = Path(deckfile.filename or "").suffix.lower()
     if ext not in _ALLOWED_UPLOAD_EXT:
@@ -78,7 +83,9 @@ async def upload_deck(
     result_stderr = _completed.stderr.decode("utf-8", errors="replace")
 
     if result_returncode != 0:
-        return JSONResponse({"error": result_stderr or "Erreur lors de la génération."}, status_code=500)
+        logger.error("Analyse par popularité en échec : %s", result_stderr)
+        return _json_response({"error": "L’analyse n’a pas abouti. Réessayez dans un instant."},
+                              status_code=500)
 
     return JSONResponse({
         "deckFile": f"/uploads/{filename}",
@@ -197,13 +204,13 @@ async def api_deck_card_add(request: Request) -> JSONResponse:
     deck_id   = (body.get("deck_id") or "").strip() or None
     card      = (body.get("card_name") or "").strip()
     if not (commander or deck_id) or not card:
-        return _json_response({"error": "Paramètres manquants"}, status_code=400)
+        return _json_response({"error": "Carte ou deck non précisé."}, status_code=400)
+    from manamind.user_decks import add_card_to_deck_db
     try:
-        from manamind.user_decks import add_card_to_deck_db
         add_card_to_deck_db(user["id"], commander, card, deck_id)
-        return _json_response(_apres_reglage(user["id"], commander, card, deck_id))
-    except Exception as e:
-        return _json_response({"error": str(e)}, status_code=500)
+    except ValueError as exc:
+        return _json_response({"error": str(exc)}, status_code=404)
+    return _json_response(_apres_reglage(user["id"], commander, card, deck_id))
 
 
 @router.post("/api/deck-card/remove")
@@ -215,17 +222,13 @@ async def api_deck_card_remove(request: Request) -> JSONResponse:
     deck_id   = (body.get("deck_id") or "").strip() or None
     card      = (body.get("card_name") or "").strip()
     if not (commander or deck_id) or not card:
-        return _json_response({"error": "Paramètres manquants"}, status_code=400)
-    try:
-        from manamind.user_decks import remove_card_from_deck_db
-        found = remove_card_from_deck_db(user["id"], commander, card, deck_id,
-                                         all_copies=bool(body.get("all")))
-        if not found:
-            return _json_response({"ok": False, "error": f"« {card} » n'est pas dans ce deck"},
-                                  status_code=404)
-        return _json_response(_apres_reglage(user["id"], commander, card, deck_id))
-    except Exception as e:
-        return _json_response({"error": str(e)}, status_code=500)
+        return _json_response({"error": "Carte ou deck non précisé."}, status_code=400)
+    from manamind.user_decks import remove_card_from_deck_db
+    if not remove_card_from_deck_db(user["id"], commander, card, deck_id,
+                                    all_copies=bool(body.get("all"))):
+        return _json_response({"ok": False, "error": f"« {card} » n’est pas dans ce deck"},
+                              status_code=404)
+    return _json_response(_apres_reglage(user["id"], commander, card, deck_id))
 
 
 
@@ -257,11 +260,11 @@ async def api_opened_sets_post(request: Request) -> JSONResponse:
     try:
         body = await request.json()
     except Exception:
-        return _json_response({"error": "Corps JSON invalide"}, status_code=400)
+        return _json_response({"error": "Corps de requête illisible."}, status_code=400)
     action = body.get("action", "").strip().lower()
     set_code = (body.get("set_code") or "").strip().upper()
     if not set_code:
-        return _json_response({"error": "set_code manquant"}, status_code=400)
+        return _json_response({"error": "Aucune extension indiquée."}, status_code=400)
     with SessionLocal() as sess:
         if action == "add":
             sess.execute(_t("""
@@ -278,7 +281,7 @@ async def api_opened_sets_post(request: Request) -> JSONResponse:
             sess.commit()
             return _json_response({"ok": True, "action": "remove", "set_code": set_code})
         else:
-            return _json_response({"error": "action doit être 'add' ou 'remove'"}, status_code=400)
+            return _json_response({"error": "Action inconnue."}, status_code=400)
 
 
 @router.post("/api/deck-freq")

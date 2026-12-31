@@ -31,33 +31,7 @@ def load_config_for_user(user_id: int) -> list[dict]:
             WHERE user_id = :uid
             ORDER BY commander
         """), {"uid": user_id}).fetchall()
-        decks = [dict(r._mapping) for r in rows]
-
-        # Commandants dans user_deck_cards sans entrée dans user_moxfield_decks
-        known_commanders = {d["commander"] for d in decks}
-        orphan_rows = sess.execute(text("""
-            SELECT DISTINCT commander FROM user_deck_cards
-            WHERE user_id = :uid AND commander IS NOT NULL
-            ORDER BY commander
-        """), {"uid": user_id}).fetchall()
-
-        for r in orphan_rows:
-            cmd = r[0]
-            if cmd not in known_commanders:
-                import uuid as _uuid
-                deck_id = f"legacy-{_uuid.uuid5(_uuid.NAMESPACE_DNS, f'{user_id}-{cmd}').hex[:12]}"
-                # Insérer dans user_moxfield_decks pour le rendre persistant
-                sess.execute(text("""
-                    INSERT INTO user_moxfield_decks (user_id, deck_id, moxfield_url, commander, name)
-                    VALUES (:uid, :did, '', :cmd, :name)
-                    ON CONFLICT (user_id, deck_id) DO NOTHING
-                """), {"uid": user_id, "did": deck_id, "cmd": cmd, "name": cmd})
-                decks.append({
-                    "deck_id": deck_id, "url": "", "commander": cmd,
-                    "name": cmd, "locally_modified": False, "fetched_at": None,
-                })
-        sess.commit()
-
+    decks = [dict(r._mapping) for r in rows]
     return sorted(decks, key=lambda d: d.get("commander") or "")
 
 
@@ -158,7 +132,7 @@ def set_deck_cards(user_id: int, commander: str, cards: list[tuple[str, int]],
         if target is None:
             raise ValueError("Deck introuvable")
         with SessionLocal() as sess, sess.begin():
-            return set_deck_cards(user_id, target[1], cards, target[0], session=sess)
+            return set_deck_cards(user_id, target[1] or "", cards, target[0], session=sess)
     session.execute(text("""
         DELETE FROM user_deck_cards WHERE user_id = :uid AND deck_id = :did
     """), {"uid": user_id, "did": deck_id})
@@ -212,7 +186,7 @@ def add_card_to_deck_db(user_id: int, commander: str, card_name: str,
     target = resolve_deck(user_id, deck_id, commander)
     if target is None:
         raise ValueError("Deck introuvable")
-    did, cmd = target
+    did, cmd = target[0], target[1] or ""   # un deck peut attendre son commandant
     with SessionLocal() as sess:
         # La ligne du deck peut nommer une carte recto verso par son seul recto,
         # et la vignette par son nom complet : l'ajout créait alors une seconde

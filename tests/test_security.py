@@ -61,6 +61,12 @@ def test_upload_rejects_non_txt(client: TestClient):
     )
 
 
+def test_upload_exige_une_session(client: TestClient):
+    """L'analyse lance un processus et écrit deux fichiers : pas pour un inconnu."""
+    r = client.post("/upload-deck", files={"deckfile": ("deck.txt", b"1 Sol Ring", "text/plain")})
+    assert r.status_code == 401
+
+
 def test_upload_rejects_exe(client: TestClient):
     """Upload d'un .exe → 400."""
     r = client.post(
