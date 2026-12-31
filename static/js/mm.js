@@ -479,6 +479,10 @@
     press = { item, what: pressed(item), at: event.timeStamp, x: event.clientX, y: event.clientY };
   }, true);
 
+  /** La page vient de changer sous le doigt, parfois bien apres l'appui : le meme
+   *  delai repart. */
+  function settle() { if (press) press.at = performance.now(); }
+
   // Un doigt qui fait defiler la page n'a rien vise.
   window.addEventListener('pointercancel', () => { press = null; }, true);
 
@@ -2717,12 +2721,16 @@
 
     try {
       // Le dernier exemplaire emporte sa ligne : edition, etat, note, rangement.
-      if (itemId && delta < 0
+      // Ajoute par son nom seul, il n'a pas encore d'edition : rien a perdre.
+      const entry = article && tiles.get(Number(article.dataset.tile));
+      if (target === 'coll' && delta < 0
+          && (itemId || !(entry && entry.item.unknown_printing))
           && el('.stepper__value', button.closest('.stepper')).textContent.trim() === '1'
           && !await MM.confirm({
             title: 'Retirer cette carte ?', confirmLabel: 'Retirer', danger: true,
-            text: `C’est votre dernier exemplaire de ${name} dans cette édition. Il sera supprimé `
-              + 'de votre collection, avec son état, sa note et son rangement.' })) return;
+            text: `C’est votre dernier exemplaire de ${name}${itemId ? ' dans cette édition' : ''}. `
+              + 'Il sera supprimé de votre collection, avec son état, sa note et son rangement.',
+          })) return;
       let result;
       if (target === 'coll') {
         result = await MM.api.post('/api/v2/collection/adjust', {
@@ -3152,6 +3160,7 @@
       const fresh = el('.editions', dialog.body);
       if (fresh) fresh.scrollTop = gridTop;
       dialog.body.scrollTop = bodyTop;
+      settle();
     }
 
     /** Relit la fiche apres un changement, et previent l'ecran en dessous. */
@@ -3198,19 +3207,20 @@
     });
 
     // Chaque edition porte deux gestes : l'ajouter, ou la choisir. Le second temps
-    // d'un double appui sur le premier ajoutait un exemplaire de plus.
+    // d'un double appui sur le premier ajoutait un exemplaire de plus. Le delai part
+    // de l'appui, et non de la reponse : quatre ajouts voulus en comptent quatre.
     let writing = false;
     let ready = 0;
     async function write(gesture) {
       if (writing || performance.now() < ready) return;
       writing = true;
+      ready = performance.now() + DOUBLE_MS;
       try {
         await gesture();
       } catch (error) {
         MM.toast.error(error.message);
       } finally {
         writing = false;
-        ready = performance.now() + DOUBLE_MS;
       }
     }
 

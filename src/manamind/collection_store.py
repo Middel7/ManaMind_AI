@@ -819,12 +819,13 @@ def _localized_printing(session: Any, printing_id: int, language: str) -> Any:
     """), {"pid": printing_id, "lang": language}).fetchone()
 
 
-def _notes(*notes: str | None) -> str | None:
-    """Les notes de deux lignes que l'on réunit : aucune ne se perd ni ne se répète."""
+def _together(*texts: str | None) -> str | None:
+    """Les notes, ou les rangements, de deux lignes que l'on réunit : rien ne se
+    perd ni ne se répète."""
     kept = ""
-    for note in filter(None, notes):
-        if note not in kept:
-            kept = f"{kept} ; {note}" if kept else note
+    for written in filter(None, texts):
+        if written not in kept:
+            kept = f"{kept} ; {written}" if kept else written
     return kept or None
 
 
@@ -836,6 +837,8 @@ def reassign_item(
     finish: str | None = None,
     language: str | None = None,
     condition: str | None = None,
+    location: str | None = None,
+    note: str | None = None,
     quantity: int | None = None,
 ) -> dict | None:
     """Change l'édition, la finition, la langue ou l'état d'exemplaires.
@@ -846,8 +849,10 @@ def reassign_item(
     la même description, s'il en existe une — la contrainte d'unicité de la
     collection faisait autrefois échouer le changement au lieu de fusionner.
 
-    `condition` vide efface l'état. Renvoie la ligne qui porte désormais les
-    exemplaires déplacés, ou None si l'exemplaire ou l'édition est inconnu.
+    `condition`, `location` et `note` vides s'effacent ; ils sont ceux des
+    exemplaires déplacés, jamais ceux de la ligne rejointe. Renvoie la ligne qui
+    porte désormais ces exemplaires, ou None si l'exemplaire ou l'édition est
+    inconnu.
     """
     with SessionLocal() as session:
         row = session.execute(text("""
@@ -909,7 +914,9 @@ def reassign_item(
         moved = row.quantity if quantity is None else max(1, min(int(quantity), row.quantity))
         whole = moved == row.quantity
         params = {**target, "uid": user_id, "id": row.id, "name": row.card_name,
-                  "moved": moved}
+                  "moved": moved,
+                  "loc": row.location if location is None else location.strip() or None,
+                  "note": row.note if note is None else note.strip() or None}
 
         other = session.execute(text("""
             SELECT id, location, note FROM user_collection
@@ -930,8 +937,9 @@ def reassign_item(
                        card_id = COALESCE(card_id, :cid),
                        location = :loc, note = :note
                  WHERE id = :other
-            """), {**params, "other": other.id, "loc": other.location or row.location,
-                   "note": _notes(other.note, row.note)})
+            """), {**params, "other": other.id,
+                   "loc": _together(other.location, params["loc"]),
+                   "note": _together(other.note, params["note"])})
             result_id = other.id
         elif whole:
             session.execute(text("""
@@ -939,7 +947,7 @@ def reassign_item(
                    SET set_code = :set, collector_number = :num,
                        printing_id = :pid, scryfall_id = :sid, card_id = :cid,
                        finish = :finish, language = :lang, condition = :cond,
-                       updated_at = NOW()
+                       location = :loc, note = :note, updated_at = NOW()
                  WHERE id = :id
             """), params)
             result_id = row.id
@@ -954,8 +962,7 @@ def reassign_item(
                     :loc, :note, :sid, :cid, :pid, :raw, NOW(), NOW()
                 )
                 RETURNING id
-            """), {**params, "loc": row.location, "note": row.note,
-                   "raw": f"{moved} {row.card_name}"}).scalar()
+            """), {**params, "raw": f"{moved} {row.card_name}"}).scalar()
 
         # Ce qui reste de la ligne d'origine, quand elle n'a pas été reprise
         # telle quelle.
@@ -1047,15 +1054,17 @@ def update_item(user_id: int, item_id: int, **fields: Any) -> dict | None:
     note vides s'effacent, et un champ absent ou nul ne change rien.
 
     Finition, langue et état changent la description de l'exemplaire : ils
-    passent par reassign_item, qui fusionne avec une ligne déjà identique. La
-    quantité s'applique alors en écart, pour ne pas écraser celle de la ligne
-    rejointe.
+    passent par reassign_item, avec le rangement et la note, et fusionnent avec
+    une ligne déjà identique. La quantité s'applique alors en écart, pour ne pas
+    écraser celle de la ligne rejointe.
     """
-    identity = {k: fields[k] for k in ("finish", "language", "condition")
+    identity = {k: str(fields[k]) for k in ("finish", "language", "condition")
                 if fields.get(k) is not None}
-    updates = {k: v if k == "quantity" else str(v).strip() or None
-               for k, v in fields.items()
-               if k in ("quantity", "location", "note") and v is not None}
+    texts = {k: str(fields[k]).strip() for k in ("location", "note")
+             if fields.get(k) is not None}
+    updates: dict[str, Any] = {} if identity else {k: v or None for k, v in texts.items()}
+    if fields.get("quantity") is not None:
+        updates["quantity"] = int(fields["quantity"])
     if not identity and not updates:
         return None
 
@@ -1065,22 +1074,20 @@ def update_item(user_id: int, item_id: int, **fields: Any) -> dict | None:
             before = session.execute(text("""
                 SELECT quantity FROM user_collection WHERE id = :id AND user_id = :uid
             """), {"id": item_id, "uid": user_id}).scalar()
-        moved = reassign_item(user_id, item_id, **identity)
+        moved = reassign_item(user_id, item_id, **identity, **texts)
         if moved is None:
             return None
         merged = moved["merged"]
         if moved["id"] != item_id and "quantity" in updates:
-            updates["quantity"] = moved["quantity"] + int(updates["quantity"]) - int(before)
+            updates["quantity"] += moved["quantity"] - int(before)
         item_id = moved["id"]
         if not updates:
             return {"id": item_id, "card_name": moved["card_name"],
                     "quantity": moved["quantity"], "merged": merged}
 
-    if "quantity" in updates:
-        updates["quantity"] = int(updates["quantity"])
-        if updates["quantity"] <= 0:
-            delete_item(user_id, item_id)
-            return {"deleted": True, "id": item_id}
+    if updates.get("quantity", 1) <= 0:
+        delete_item(user_id, item_id)
+        return {"deleted": True, "id": item_id}
 
     assignments = ", ".join(f"{k} = :{k}" for k in updates)
     params = {**updates, "uid": user_id, "id": item_id}

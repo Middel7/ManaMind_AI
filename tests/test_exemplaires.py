@@ -1,4 +1,4 @@
-"""Modifier un exemplaire de sa collection : quantité, rangement, note."""
+"""Modifier un exemplaire de sa collection : quantité, état, rangement, note."""
 from __future__ import annotations
 
 import pytest
@@ -13,8 +13,11 @@ MOI = 1
 
 
 @pytest.fixture
-def exemplaire(monkeypatch):
-    """Une ligne de collection annotée ; rend ce qu'elle contient après une modification."""
+def exemplaires(monkeypatch):
+    """Trois Counterspell annotés, et un quatrième en bon état (ligne 2), sans rien.
+
+    Rend la fonction qui modifie une ligne et relit toute la collection.
+    """
     engine = create_engine("sqlite://", poolclass=StaticPool,
                            connect_args={"check_same_thread": False})
 
@@ -22,18 +25,36 @@ def exemplaire(monkeypatch):
     def _fonctions(connexion, _):
         connexion.create_function("now", 0, lambda: "maintenant")
 
+    @event.listens_for(engine, "before_cursor_execute", retval=True)
+    def _sans_verrou(_conn, _cursor, statement, parameters, _context, _many):
+        return statement.replace("FOR UPDATE", ""), parameters
+
     with engine.begin() as conn:
-        conn.execute(text("CREATE TABLE user_collection (id INT, user_id INT, card_name TEXT,"
-                          " quantity INT, location TEXT, note TEXT, updated_at TEXT)"))
-        conn.execute(text("INSERT INTO user_collection VALUES"
-                          " (1, 1, 'Counterspell', 3, 'Classeur rouge', 'Signée', '')"))
+        conn.execute(text(
+            "CREATE TABLE user_collection (id INTEGER PRIMARY KEY, user_id INT, card_name TEXT,"
+            " quantity INT, condition TEXT, location TEXT, note TEXT, set_code TEXT,"
+            " collector_number TEXT, finish TEXT DEFAULT 'nonfoil', language TEXT DEFAULT 'en',"
+            " scryfall_id TEXT, card_id INT, printing_id INT, updated_at TEXT)"))
+        conn.execute(text(
+            "INSERT INTO user_collection (user_id, card_name, quantity, condition, location, note)"
+            " VALUES (1, 'Counterspell', 3, NULL, 'Classeur rouge', 'Signée'),"
+            "        (1, 'Counterspell', 1, 'NM', NULL, NULL)"))
     monkeypatch.setattr(collection_store, "SessionLocal", sessionmaker(bind=engine))
 
-    def modifier(**champs):
-        collection_store.update_item(MOI, 1, **champs)
+    def modifier(ligne, **champs):
+        collection_store.update_item(MOI, ligne, **champs)
         with engine.connect() as conn:
-            return tuple(conn.execute(text(
-                "SELECT quantity, location, note FROM user_collection")).one())
+            return [tuple(row) for row in conn.execute(text(
+                "SELECT quantity, condition, location, note FROM user_collection ORDER BY id"))]
+    return modifier
+
+
+@pytest.fixture
+def exemplaire(exemplaires):
+    """La seule ligne annotée ; rend ce qu'elle contient après une modification."""
+    def modifier(**champs):
+        quantite, _, rangement, note = exemplaires(1, **champs)[0]
+        return quantite, rangement, note
     return modifier
 
 
@@ -46,13 +67,31 @@ def test_un_champ_absent_ne_change_rien(exemplaire):
     assert exemplaire(quantity=2, location=None, note=" Rendue ") == (2, "Classeur rouge", "Rendue")
 
 
-@pytest.mark.parametrize("notes, reunies", [
-    (("Signée", None), "Signée"), ((None, "Pliée"), "Pliée"), (("", None), None),
-    (("Signée", "Pliée"), "Signée ; Pliée"), (("Signée ; Pliée", "Pliée"), "Signée ; Pliée"),
+def test_changer_l_etat_change_aussi_la_note_et_le_rangement(exemplaires):
+    assert exemplaires(1, condition="LP", note="", location=" Boîte ") == [
+        (3, "LP", "Boîte", None), (1, "NM", None, None)]
+
+
+@pytest.mark.parametrize("champs, attendu", [
+    ({}, (4, None, "Classeur rouge", "Signée")),
+    # La fenêtre envoie tous ses champs : vides, ils effaçaient ceux de l'autre ligne.
+    ({"location": "", "note": ""}, (4, None, "Classeur rouge", "Signée")),
+    ({"location": "Boîte", "note": "Pliée"},
+     (4, None, "Classeur rouge ; Boîte", "Signée ; Pliée")),
+    ({"location": "Classeur rouge", "note": "Signée", "quantity": 2},
+     (5, None, "Classeur rouge", "Signée")),
 ])
-def test_deux_lignes_reunies_gardent_leurs_deux_notes(notes, reunies):
-    """Passer une carte dans l'état d'une autre effaçait sa note sans le dire."""
-    assert collection_store._notes(*notes) == reunies
+def test_rejoindre_une_ligne_annotee_n_efface_rien(exemplaires, champs, attendu):
+    """Passée dans le même état, la seconde ligne rejoint la première."""
+    assert exemplaires(2, condition="", **champs) == [attendu]
+
+
+def test_les_exemplaires_deplaces_perdent_la_note_qu_on_leur_retire(exemplaires):
+    assert exemplaires(1, condition="NM", location="", note="") == [(4, "NM", None, None)]
+
+
+def test_une_note_deja_reunie_ne_se_repete_pas():
+    assert collection_store._together("Signée ; Pliée", "Pliée") == "Signée ; Pliée"
 
 
 @pytest.mark.parametrize("quantite", ["", "beaucoup", -1, 10_000, 99_999_999_999, [2]])

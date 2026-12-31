@@ -447,7 +447,8 @@ async def api_adjust(request: Request) -> Response:
             rows = session.execute(text(f"""
                 SELECT id, quantity FROM user_collection
                 WHERE user_id = :uid AND {cle_sql("card_name")} = {cle_sql(":n")}
-                ORDER BY COALESCE(id = :touched, FALSE) DESC, quantity DESC, id
+                ORDER BY COALESCE(id = :touched, FALSE) DESC, (note IS NULL) DESC,
+                         quantity DESC, id
             """), {"uid": user["id"], "n": name, "touched": touched}).fetchall()
 
         if not rows:
@@ -460,7 +461,8 @@ async def api_adjust(request: Request) -> Response:
             # Une carte peut occuper plusieurs lignes (editions, finitions) :
             # on ajuste celle qui en a le plus, pour ne pas eparpiller, ou celle
             # du geste precedent : « − » puis « + » changeait un exemplaire
-            # d'edition.
+            # d'edition. Une note designe un exemplaire precis, « signee » : sa
+            # ligne passe en dernier.
             first = rows[0]
             line = first.id
             new_qty = first.quantity + delta
