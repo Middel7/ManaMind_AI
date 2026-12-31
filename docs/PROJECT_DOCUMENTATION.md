@@ -2,7 +2,7 @@
 
 > Source unique de vérité pour le projet. Mise à jour obligatoire à chaque changement d'architecture.  
 > Utilisable directement comme contexte pour tout assistant externe (ChatGPT, Claude, etc.).  
-> Dernière mise à jour : 2026-06-25
+> Dernière mise à jour : 2026-12-31
 
 ```powershell
 # Activer le venv, puis lancer le serveur
@@ -26,12 +26,18 @@ cd /d C:\Users\fabie\Documents\GitHub\ManaMind_AI
 
 ## 1. Objectif du projet
 
-Système de recommandation de cartes Magic.venv\Scripts\python.exe server.py: The Gathering pour le format Commander/EDH.
+Application web privée pour gérer une collection de cartes Magic: The Gathering et
+des decks Commander, et tirer parti de ce que l'on possède déjà.
 
-- Analyser un deck fourni par l'utilisateur (fichier texte).
-- Recommander des cartes à **ajouter** (popularité, synergie).
-- Recommander des cartes à **retirer** (cartes hors-thème, peu jouées).
-- Afficher les résultats dans une interface web avec images et prix Scryfall.
+- **Ma collection** : enregistrer ses exemplaires (édition, finition, langue, état),
+  les importer d'un fichier ou d'une liste, retrouver ceux qu'aucun deck n'emploie.
+- **Mes decks** : créer, importer ou choisir un préconstruit ; suivre la courbe de
+  mana, les jetons, les cartes manquantes, le bracket et les combos connus.
+- **Améliorer** : diagnostic d'un deck, cartes à ajouter, cartes à retirer,
+  déplacements entre decks.
+- **Mes achats** : ce qu'il reste à acquérir, nouveautés comprises.
+- **Découvrir** : trouver un commandant depuis sa collection, depuis une carte ou
+  depuis un deck existant.
 
 Repo : https://github.com/Middel7/ManaMind_AI — branche active : `main`
 
@@ -44,9 +50,10 @@ Repo : https://github.com/Middel7/ManaMind_AI — branche active : `main`
 | Langage | Python 3.12.8 (version exacte requise) |
 | API Web | FastAPI + Uvicorn (`server.py`) |
 | Gestion dépendances | `uv` (jamais `pip` directement) |
-| Base de données | PostgreSQL (optionnelle, via `.env`) |
+| Base de données | PostgreSQL (via `.env`) |
+| Front | HTML, CSS et JavaScript sans framework ni bundler ; PWA |
 | ORM | SQLAlchemy 2.0 (`Mapped`/`mapped_column`) |
-| Migrations | Alembic 1.13+ (gérées dans MTG-DB) |
+| Migrations | Alembic 1.13+ : tables de ManaMind ici, catalogue dans MTG-DB |
 | Package partagé | `mtgdb` — `git+https://github.com/Middel7/MTG-DB.git` |
 | Linting/Format | `ruff` (line-length=100) |
 
@@ -57,82 +64,58 @@ Repo : https://github.com/Middel7/ManaMind_AI — branche active : `main`
 ```
 ManaMind_AI/
 ├── server.py                        ← Point d'entrée FastAPI
-├── start.py                         ← Lanceur alternatif
-├── pyproject.toml                   ← Config projet + dépendances
-├── uv.lock                          ← Lock file (ne pas modifier manuellement)
-├── alembic.ini / alembic/           ← Config Alembic (pointe vers mtgdb)
-├── .env                             ← DATABASE_URL (ignoré par git)
-├── .env.example                     ← Modèle .env
+├── start.py                         ← Lanceur : migrations, puis serveur
+├── pyproject.toml / uv.lock         ← Dépendances (toujours committés ensemble)
+├── alembic.ini / alembic/           ← Migrations des tables de ManaMind
+├── .env                             ← DATABASE_URL (ignoré par git) ; modèle : .env.example
 │
-├── recommendations_view_slide16.html ← Page d'accueil (/)
-├── commander_suggest.html           ← /commander-suggest
-├── commander_swap.html              ← /commander-swap (commandant alternatif pour un deck)
-├── deck_build.html                  ← /deck-build (ajouts depuis collection)
-├── deck_moves.html                  ← /deck-moves
-├── deck_config.html                 ← /deck-config (gestion decklists Moxfield)
-├── deck_trim.html                   ← /deck-trim
-├── results.html                     ← /results
+├── dashboard.html                   ← Une page = un fichier HTML à la racine
+├── collection*.html                 ← Collection, ajout, import, extensions, inutilisées,
+│                                      thèmes, commandants, achats (collection_buylist.html)
+├── deck*.html                       ← Decks : liste, création, fiche, préconstruits,
+│                                      déplacements, changement de commandant
+├── improve.html                     ← Améliorer : diagnostic, ajouts, retraits
+├── card_commander.html              ← Trouver un commandant depuis une carte
+├── profile.html, admin.html         ← Profil, administration
+├── login.html, register.html, password.html, legal.html
+├── introuvable.html                 ← Page 404
+│
+├── static/css/                      ← tokens.css, app.css (le socle), compte.css
+├── static/js/                       ← mm.js (le socle), diagnostic.js, moteur-ia.js,
+│                                      commandants.js, themes.js, compte.js, sw.js
 │
 ├── src/manamind/
-│   ├── recommandation_populaire.py  ← Algo V1 (Analyse Populaire)
-│   ├── card_commander_matcher.py    ← Index d'inclusion EDHREC, suggest_commanders()
-│   ├── collection_advisor.py        ← suggest_from_collection(), suggest_moves()
+│   ├── routers/                     ← 17 routers, un par domaine ; erreurs.py ; _shared.py
+│   ├── auth.py, mail.py             ← Comptes, sessions, e-mail de réinitialisation
+│   ├── collection_store.py          ← Exemplaires : lecture, écriture, statistiques
+│   ├── user_decks.py                ← Decks d'un compte : lecture, écriture
+│   ├── disponibilite.py             ← Possédée, libre, utilisée, à vérifier : la règle unique
+│   ├── cartes_inutilisees.py        ← Cartes possédées qu'aucun deck ne cite
+│   ├── accueil.py                   ← Ce que l'accueil propose de faire
+│   ├── recommandations.py           ← Cartes à ajouter, à retirer, et pourquoi
+│   ├── roles_deck.py                ← Rôle d'une carte (pioche, accélération…)
+│   ├── diagnostic_deck.py           ← Constats chiffrés sur un deck
+│   ├── deck_bracket.py, combos.py   ← Bracket estimé, combos à deux cartes
+│   ├── deck_categories.py           ← Les cinquante catégories de la fiche d'un deck
 │   ├── commander_curve.py           ← Courbe de mana de référence par commandant
-│   ├── moxfield_client.py           ← Client Moxfield + gestion locale .txt
-│   └── db/                          ← Re-exports depuis mtgdb (ne pas modifier)
-│       ├── base.py / engine.py
-│       └── models/  (card, card_face, card_price, card_printing, import_run, mtg_set)
+│   ├── card_commander_matcher.py    ← Référentiel commun aux trois recherches de commandant
+│   ├── collection_advisor.py        ← Commandants jouables avec sa collection
+│   ├── commander_swap.py            ← Autre commandant pour un deck
+│   ├── deplacements.py              ← Cartes mieux placées dans un autre deck
+│   ├── buylist.py, nouveautes.py    ← Achats, nouvelles cartes
+│   ├── precons.py                   ← Préconstruits (MTGJSON)
+│   ├── theme_collections.py         ← Collections à thème
+│   ├── deck_import/, import_store.py ← Lecture d'une liste, reconnaissance, écriture unique
+│   ├── moxfield_scraper/            ← Collecte des decks publics (administration)
+│   ├── recommandation_populaire.py  ← Ancienne analyse (`POST /upload-deck`), sans écran
+│   └── db/                          ← Ré-exports de mtgdb (ne pas modifier)
 │
-├── scripts/
-│   ├── mox_to_stats.py              ← deck_cards → deck_stat_commander / _global
-│   ├── compute_commander_tfidf.py   ← Profils TF-IDF par commandant (lit la DB)
-│   ├── build_card2vec.py            ← Pipeline Card2Vec (Word2Vec sur decklists)
-│   ├── build_ml_dataset.py          ← Dataset ML : train.csv + test.csv pour XGBoost
-│   ├── evaluate_models.py           ← Évaluation XGBoost baseline vs Card2Vec
-│   ├── import_game_changers.py      ← Import des cartes "game changer"
-│   └── validate_mtg_cards_db.py     ← Vérification intégrité DB
-│
-├── data/
-│   ├── Decklists/                   ← 36 443 decklists dans 34 sous-dossiers
-│   ├── My decks/                    ← Decklists personnelles (.txt, format Moxfield)
-│   ├── moxfield_cache/              ← Cache JSON des decks Moxfield fetchés
-│   ├── moxfield_decks.json          ← Config des decks Moxfield (deck_id, commander, url)
-│   ├── raw/                         ← Données brutes source
-│   ├── commander_aliases.json       ← Mapping alias → nom canonique (44→34)
-│   └── cards_unique_global.csv      ← Liste des cartes uniques du dataset
-│
-├── data/embeddings/                 ← Embeddings Card2Vec (générés par build_card2vec.py)
-│   ├── card2vec.model               ← Modèle Gensim rechargeable
-│   ├── card_embeddings.npy          ← Matrice float32 (16 040 cartes × 128 dim)
-│   ├── card_embeddings.csv          ← card_name + 128 dimensions
-│   ├── card_index.json              ← { card_name: index_dans_npy }
-│   ├── token_to_name.json           ← { token_normalisé: nom_original }
-│   ├── card_neighbors.csv           ← 20 voisins par carte
-│   ├── commander_embeddings.npy     ← Vecteurs commandants pondérés TF-IDF (34 × 128)
-│   └── commander_embeddings.json    ← { commander: [float × 128] }
-│
-├── data/ml/                         ← Dataset ML (généré par build_ml_dataset.py)
-│   ├── train.csv                    ← 82 614 lignes, 27 commandants
-│   ├── test.csv                     ← 23 930 lignes, 7 commandants (hold-out)
-│   └── feature_info.json            ← Stats features + liste commandants train/test
-│
-├── data/models/                     ← Modèles XGBoost sérialisés
-│   ├── xgb_baseline.json            ← Sans Card2Vec (5 features, 219 arbres)
-│   └── xgb_card2vec.json            ← Avec cosine_similarity (6 features, 312 arbres)
-│
-├── data/evaluation/                 ← Résultats d'évaluation
-│   ├── model_comparison.csv         ← RMSE/MAE/R² baseline vs card2vec
-│   ├── feature_importance.csv       ← Gain/Weight/Cover par feature
-│   ├── shap_summary.csv             ← SHAP mean |val| (deux modèles)
-│   ├── shap_top_features.csv        ← SHAP modèle complet
-│   ├── commander_ranking_metrics.csv ← P@K, NDCG@K par commandant
-│   ├── card2vec_value_report.md     ← Rapport conclusions Card2Vec
-│   └── plots/                       ← PNG : feature importance, SHAP, ranking, erreurs
-│
-├── outputs/                         ← Résultats des recommandations (généré à la volée)
-├── uploads/                         ← Decklists uploadées par l'utilisateur
-└── docs/
-    └── PROJECT_DOCUMENTATION.md    ← Ce fichier (documentation unique)
+├── scripts/                         ← Statistiques, modèles, maintenance
+├── tests/                           ← pytest : unitaires, contrats, navigation, accessibilité
+├── deploy/                          ← Mise en ligne, catalogue, sauvegardes
+└── docs/PROJECT_DOCUMENTATION.md    ← Ce fichier
+
+data/, outputs/, uploads/            ← Générés ou lus sur place, hors du dépôt pour l'essentiel
 ```
 
 ---
@@ -203,195 +186,307 @@ Deux pièges à connaître :
 
 ---
 
-## 5. Algorithmes de recommandation
+## 5. Analyse d'un deck
 
-### En production — Analyse Populaire (V1)
+### Ce que renvoie « Améliorer »
 
-**Fichier** : `src/manamind/recommandation_populaire.py`  
-**Route** : `POST /upload-deck`
+**Fichier** : `src/manamind/recommandations.py`
+**Route** : `GET /api/v2/decks/{deck_id}/recommendations`
 
-Principe : compare le deck de l'utilisateur aux decklists de référence par co-occurrence et fréquence par commandant.
+Une seule réponse alimente les trois vues : `diagnostic`, `additions`, `cuts`, plus
+`reference` (les decks auxquels on compare, et la confiance qu'ils méritent). Rien
+n'est écrit : ni liste corrigée, ni échange proposé d'office.
 
-Fonctions clés :
-- `normalize_name(name)` → strip, supprime le préfixe "A-" (cartes Alchemy)
-- `load_deck_dataset(root)` → charge tous les CSV du dossier commandant
-- `build_statistics(decks)` → Counter fréquences + Counter co-occurrence
-- `recommend_additions(...)` → score = fréq commandant × co-occurrence × (1 − popularité globale)
-- `recommend_removals(...)` → cartes du deck peu jouées par ce commandant
+La référence est l'ensemble des decks publics du même commandant. À moins de cinq
+decks, on se rabat sur la paire que complète une carte de la liste, ou sur la moitié
+d'une paire trop peu jouée, et la page le dit. Sans cela, aucun taux n'est montré.
+La confiance se lit au nombre de decks : 5, 20 puis 100 (`DECKS_MIN`, `DECKS_MOYEN`,
+`DECKS_BON`).
 
-### En développement — Filtrage Collaboratif
+### Cartes à ajouter
 
-Les données nécessaires sont déjà en base (`deck_stat_commander`, `deck_stat_global`).
+Quatre composantes, chacune entre 0 et 1, classent les cartes :
 
-Principe prévu :
-1. Charger `inclusion_rate` depuis `deck_stat_commander` pour le commandant
-2. Filtrer les cartes absentes du deck avec un taux > seuil
-3. Scorer par combinaison `inclusion_rate` (commandant) et `idf` (discriminance globale)
-4. Pas de scan CSV → réponse rapide
+| Composante | Poids | Ce qu'elle mesure |
+|---|---|---|
+| `popularite` | 60 % | part des decks du commandant qui jouent la carte |
+| `synergie` | 25 % | cartes du deck avec lesquelles elle est souvent jouée (`card_neighbors`) |
+| `specificite` | 10 % | combien de fois elle est plus jouée ici que dans les decks de ses couleurs |
+| `besoin` | 5 % | un rôle qui manque nettement au deck |
 
-Fichier à créer : `src/manamind/recommandation_collaborative.py`
+Les poids vivent dans `POIDS`. **Ils ont été mesurés**, pas choisis : dix cartes
+cachées à 1 200 decks publics, puis le compte de celles que rendent les 42 premières
+propositions. Ces poids en retrouvent 44,4 % ; la popularité seule, 42,6 % ; la
+pondération envisagée au départ (35 / 30 / 20 / 15), 32,0 %. Refaire cette mesure
+avant de les changer.
+
+- **Pertinence, disponibilité et prix restent séparés** : les deux derniers
+  accompagnent la carte et servent de filtres, ils n'entrent pas dans l'ordre.
+- **Aucune note n'est renvoyée** : trois mots (`strong`, `good`, `fair`) et des
+  raisons écrites depuis le calcul qu'elles expliquent.
+- Une donnée absente n'est pas un zéro : une carte trop récente pour les
+  statistiques se dit « sans statistique ».
+
+### Cartes à retirer
+
+Une carte rare n'est pas une mauvaise carte. `retraits` ne la désigne que si
+plusieurs raisons convergent, et range toutes les cartes du deck en trois groupes :
+`candidate` (« À examiner en premier »), `uncertain` (« À regarder de près ») et `keep`
+(« Solides dans ce deck »). Pèsent en faveur d'une carte ses liens avec le reste du deck,
+un combo connu, un thème que le deck joue vraiment. Un deck incomplet, comparé à moins
+de 20 autres, ou fait pour plus de moitié de cartes rares (`PART_ATYPIQUE`) ne reçoit
+aucune carte « à examiner en premier », sauf celle que le format interdit.
+
+Mesure de contrôle : 2,4 % des cartes choisies par un joueur sont classées « à
+examiner en premier », contre 53,9 % des cartes étrangères glissées dans son deck.
+
+### Diagnostic
+
+`diagnostic_deck.py` écrit des constats qui portent toujours leur valeur, celle à
+laquelle ils se comparent et l'écart. La moyenne des autres decks **situe**, elle ne
+prescrit pas. Neuf rôles (`roles_deck.py`) : pioche, accélération, interaction (qui
+réunit destruction ciblée, destruction de masse et contresorts), protection, tuteurs,
+récupération du cimetière. Ils reposent sur des listes de tags explicites : un tag
+inconnu ne donne aucun rôle.
+
+Les cinquante catégories de `deck_categories.py` restent affichées, cliquables, au
+niveau détaillé.
+
+### Bracket et combos
+
+`deck_brackets` et `bracket_detail` (`deck_bracket.py`) sont les seuls points d'entrée
+des écrans. Le bracket **estimé** est un plancher tiré de cinq critères (cartes
+« Game Changer », mana rapide, destruction massive de terrains, tours
+supplémentaires, combos à deux cartes) ; le bracket **déclaré** par le joueur
+l'emporte à l'affichage, sans effacer l'estimation.
+
+`combos.py` tient une copie locale des combos à deux cartes de **Commander
+Spellbook** (tables `two_card_combos` et `combo_sync`) :
+
+```powershell
+.venv\Scripts\python.exe -m manamind.combos           # synchronise si la source a changé
+.venv\Scripts\python.exe -m manamind.combos --force   # relit tout
+```
+
+- Même geste dans l'administration : « Mettre à jour les combos à deux cartes ».
+  **À lancer une fois après la première mise en ligne** ; d'ici là, la fiche d'un deck
+  affiche « Analyse indisponible », jamais « aucun combo ».
+- Afficher un deck n'appelle aucun service et n'envoie de liste à personne.
+- **Détecté** : mène à une victoire, une boucle ou un verrou sans rien demander de
+  plus ; il fixe un bracket 4 au moins. **Possible** : demande autre chose, ou ne
+  conclut pas ; il se signale sans relever le bracket.
+- Conditions d'utilisation de la source : la citer, avec un lien, sur tout écran qui
+  montre un combo, et ne pas vendre ses données.
+- Limites : combos à trois cartes et combos à carte générique ne sont pas repris.
+
+### Référentiels en mémoire
+
+Le catalogue utile à l'analyse et les taux d'inclusion sont lus une fois au
+démarrage, en tâche de fond (`recommandations.precharger`, environ 90 Mo), puis
+relus chaque jour, sans faire attendre personne. Une analyse prend 0,1 s au lieu de
+4,5 s, la recherche d'un commandant dans sa collection 0,1 s au lieu de 22 s.
+
+### Moteur entraîné (« Deck Mentor IA »)
+
+`POST /api/deck/analyze`, `GET /api/deck/explanation` et `POST /api/engine/start` sont
+réservés aux administrateurs, **vérifiés par le serveur**. L'écran
+(`static/js/moteur-ia.js`) s'ouvre depuis « Améliorer », et n'y paraît que pour eux.
+
+### Analyse d'origine
+
+`recommandation_populaire.py`, derrière `POST /upload-deck`, n'est plus appelée par
+aucun écran. Elle est conservée, et demande une session.
 
 ---
 
 ## 6. Serveur FastAPI (`server.py`)
 
 ```powershell
-uv run python server.py
-# → http://localhost:8080
+.venv\Scripts\python.exe start.py
+# → http://127.0.0.1:8080
 ```
 
 ### Routes — Pages
 
-L'arborescence est organisée autour des deux objets manipulés par l'utilisateur —
-sa collection et ses decks — plutôt que par outil (refonte du 2026-09-02).
+L'arborescence suit les objets que l'on manipule : sa collection, ses decks, ses
+achats. Chaque page est un fichier HTML servi par `routers/pages.py` (ou `auth.py`
+pour les comptes) avec `Cache-Control: no-cache, no-store, must-revalidate`.
 
 | Route | Fichier servi | Rôle |
 |---|---|---|
-| `/` | `dashboard.html` | Tableau de bord : état de la collection, progression, relances |
+| `/` | `dashboard.html` | Accueil : ce qu'il y a à faire, decks récents, chiffres |
 | `/collection` | `collection.html` | Collection : recherche, filtres, édition des exemplaires |
-| `/collection/ajout` | `collection_add.html` | Ajout rapide par recherche illustrée |
-| `/collection/import` | `collection_import.html` | Import fichier ou texte (3 étapes) |
-| `/collection/boosters` | `collection_boosters.html` | Ouverture de boosters par extension |
-| `/collection/commandants` | `collection_commanders.html` | Decks constructibles avec la collection |
-| `/decks` | `decks.html` | Liste des decks, taux de possession |
-| `/decks/{deck_id}` | `deck_detail.html` | Détail d'un deck, courbe de mana, manquantes |
-| `/decks/ameliorer` | `deck_improve.html` | Cartes de la collection à ajouter |
-| `/decks/alleger` | `deck_trim.html` | Cartes les moins jouées à retirer |
-| `/decks/commandant` | `deck_swap.html` | Commandants alternatifs pour un deck |
+| `/collection/ajout` | `collection_add.html` | Ajout par recherche illustrée (`?q=`) |
+| `/collection/import` | `collection_import.html` | Import : déposer, vérifier, confirmer (`?type=deck` : vers un deck) |
+| `/collection/boosters` | `collection_boosters.html` | Extensions ouvertes, cartes d'une extension (`?q=&scope=`) |
+| `/collection/inutilisees` | `collection_unused.html` | Cartes qu'aucun deck ne cite (`?fit=decks` : celles qui iraient à un deck) |
+| `/collection/themes`, `/collection/themes/{id}` | `collection_themes.html`, `collection_theme.html` | Collections à thème |
+| `/collection/buylist` | `collection_buylist.html` | Mes achats (`?vue=liste\|nouveautes\|masquees&prix=&deck=&terrains=`) |
+| `/collection/commandants` | `collection_commanders.html` | Trouver un commandant avec sa collection |
+| `/collection/commandants/{nom}` | `collection_commander_build.html` | Ce qu'un commandant ferait de sa collection |
+| `/cartes/commandant` | `card_commander.html` | Trouver un commandant depuis une carte, ou par son nom |
+| `/decks` | `decks.html` | Decks : liste, tri, ajout |
+| `/decks/nouveau` | `deck_new.html` | Création d'un deck, ajout de cartes à un deck (`?deck=&q=&view=`) |
+| `/decks/precons` | `deck_precons.html` | Préconstruits : consulter la liste, puis l'ajouter |
+| `/decks/{deck_id}` | `deck_detail.html` | Fiche d'un deck : cartes, jetons, bracket, combos, manquantes |
 | `/decks/deplacements` | `deck_moves.html` | Cartes mieux placées dans un autre deck |
-| `/decks/analyse` | `deck_analyze.html` | Lancement d'une analyse (popularité ou IA) |
-| `/analyse` | `results.html` | Résultats d'analyse |
-| `/cartes/commandant` | `card_commander.html` | Commandants jouant une carte donnée |
-| `/profil` | `profile.html` | Profil, progression, carte fétiche |
-| `/login`, `/register` | `login.html`, `register.html` | Authentification (inscription sur invitation) |
-| `/admin` | `admin.html` | Administration (hors refonte) |
+| `/decks/commandant`, `/decks/commandant/detail` | `deck_swap.html`, `deck_swap_detail.html` | Trouver un commandant depuis un deck |
+| `/analyse` | `improve.html` | Améliorer : `#analyse`, `#ajouter`, `#retirer`, `#nouveautes` (`?deck=&own=&min=&max=&role=&hide=&sort=`) |
+| `/profil` | `profile.html` | Profil, préférences, avis, soutien |
+| `/admin` | `admin.html` | Administration ; `#catalogue`, `#comptes`, `#avis` |
+| `/login`, `/register`, `/mot-de-passe`, `/mentions-legales` | `login.html`, `register.html`, `password.html`, `legal.html` | Comptes et pages légales |
 
-> Les anciennes URL (`/results`, `/deck-config`, `/deck-edit`, `/deck-build`,
-> `/deck-trim`, `/deck-moves`, `/deck-select`, `/commander-suggest`,
-> `/commander-swap`, `/collection-manage`, `/collection-commanders`) répondent
-> en redirection permanente (301) vers leur équivalent, en conservant la
-> querystring.
+`{autre adresse}` : `introuvable.html` pour un navigateur, une erreur JSON pour un script.
+
+#### Adresses remplacées
+
+Aucune adresse n'a été retirée : toutes redirigent, deck et filtres compris.
+
+| Ancienne adresse | Mène à |
+|---|---|
+| `/decks/alleger`, `/deck-trim` | `/analyse#retirer` |
+| `/decks/ameliorer`, `/deck-build` | `/analyse?own=mine#ajouter` |
+| `/decks/analyse`, `/analyse/poussee`, `/deck-select` | `/analyse#analyse` |
+| `/results`, `/deck-config`, `/deck-edit`, `/deck-moves`, `/commander-suggest`, `/commander-swap`, `/collection-manage`, `/collection-commanders` | leur équivalent actuel (`_LEGACY_REDIRECTS`) |
 
 ### Routes — API
 
-#### API v2 (refonte 2026-09-02)
+Toute route vérifie la session ; une route d'administration vérifie en plus le rôle
+(`Depends(require_admin)`). Masquer un lien dans la page ne protège rien.
+
+#### Accueil et profil
 
 | Méthode | Route | Description |
 |---|---|---|
-| GET | `/api/dashboard` | Agrégats d'accueil : stats, progression, fraîcheur, decks |
-| GET | `/api/dashboard/highlights` | Cartes dormantes et ajouts récents |
-| GET/PUT | `/api/profile` | Profil : pseudo, carte fétiche, commandant favori |
+| GET | `/api/dashboard` | Decks récents, chiffres, étapes de l'installation, `collection_known` |
+| GET | `/api/dashboard/actions` | Améliorations possibles, nouveautés, cartes inutilisées, éléments à vérifier |
+| GET | `/api/dashboard/shopping` | Résumé des achats, aux mêmes nombres que leur page |
+| GET/PUT/DELETE | `/api/profile` | Profil (dont `onboarding_dismissed`), modification, suppression du compte |
 | POST | `/api/profile/collection-checked` | Déclare la collection à jour |
-| GET | `/api/v2/collection` | Exemplaires paginés (filtres couleur/type/rareté/édition/finition) |
-| GET | `/api/v2/collection/facets` | Valeurs de filtres avec effectifs |
-| GET | `/api/v2/collection/dormant` | Rares et mythiques dans aucun deck |
-| POST | `/api/v2/collection/items` | Ajout d'un exemplaire ou d'un lot (`entries`) |
-| PATCH/DELETE | `/api/v2/collection/items/{id}` | Modification / suppression d'un exemplaire |
-| DELETE | `/api/v2/collection` | Vide la collection |
-| GET | `/api/v2/cards/suggest?q=` | Autocomplétion illustrée avec quantité possédée |
-| POST | `/api/v2/cards/resolve` | Résout un lot de noms (image, prix, possession) |
-| GET | `/api/v2/cards/{name}/printings` | Éditions disponibles d'une carte |
-| GET | `/api/v2/sets` | Extensions jouables, plus récentes d'abord |
-| GET | `/api/v2/sets/{code}/cards` | Cartes d'une extension avec quantité possédée |
-| GET | `/api/v2/decks` | Decks avec illustration, valeur et taux de possession |
-| GET | `/api/v2/decks/{id}` | Cartes d'un deck enrichies |
-| GET | `/api/v2/decks/{id}/missing` | Cartes manquantes et coût pour compléter |
-| GET | `/api/v2/decks/{id}/tokens` | Jetons que le deck met en jeu, séparés en « déjà ajoutés » et « manquants » |
-| POST | `/api/v2/decks/{id}/tokens` | Met un jeton de côté pour ce deck (`{ key, name, type_line, quantity }`) |
-| DELETE | `/api/v2/decks/{id}/tokens/{key}` | Retire un jeton mis de côté |
-| GET | `/api/admin/catalogue` | État du catalogue, actions possibles sur cette machine, tâche en cours |
-| POST | `/api/admin/catalogue/run` | Lance une action (`pull`, `tokens`, `import`) — une seule à la fois |
-| GET | `/api/admin/catalogue/job` | Avancement et journal de la tâche courante |
-| POST | `/api/admin/catalogue/stop` | Interrompt la tâche en cours |
-| GET | `/api/v2/stats/mana-curve?commander=` | Courbe de mana et coût moyen des decks publics jouant ce commandant, pour comparer un deck à sa référence (`{ reference: null }` si le commandant est inconnu de la base) |
+| GET/PUT | `/api/profile/card-zoom` | Taille des vignettes |
+| GET/POST | `/api/profile/recent-searches` | Dernières recherches de cartes |
 
-#### API historique
+Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** : `accueil.py` appelle
+les mêmes fonctions qu'elles. Seuils : une carte libre compte comme amélioration à
+partir de 20 % des decks du commandant, une carte inutilisée comme utile à partir de 10 %.
+
+#### Collection et cartes
 
 | Méthode | Route | Description |
 |---|---|---|
-| POST | `/upload-deck` | Analyse Populaire V1 (FormData, fichier .txt) |
-| POST | `/api/deck/analyze` | Deck Mentor IA (JSON `{ commander, decklist }`) |
-| GET | `/api/cards/search?q=` | Recherche cartes PostgreSQL (max 100) |
-| GET | `/api/cards/image?name=` | URL image carte (DB → fallback Scryfall) |
-| GET | `/api/cards/price?name=` | Prix EUR minimum (DB → fallback Scryfall) |
-| GET | `/api/cards/autocomplete?q=` | Autocomplete starts-with (max 8) |
-| GET | `/api/moxfield-decks` | Liste des decks configurés (avec `locally_modified`) |
-| POST | `/api/moxfield-decks` | Ajouter un deck Moxfield (body `{ url }`) |
-| POST | `/api/moxfield-decks/{id}/refresh` | Refetch depuis Moxfield |
-| DELETE | `/api/moxfield-decks/{id}` | Supprimer un deck de la config |
-| GET | `/api/deck-txt/{id}` | Contenu .txt local du deck |
-| POST | `/api/deck-txt/{id}/mark-synced` | Marquer le deck comme synchronisé (met à jour mtime du cache) |
-| GET | `/api/deck-card/add` | Ajouter une carte au deck .txt local |
-| GET | `/api/deck-card/remove` | Retirer une carte du deck .txt local |
-| GET | `/api/card-inclusion?card=&commander=` | Taux d'inclusion EDHREC d'une carte pour un commandant |
-| GET | `/api/collection-suggest` | Cartes de collection à inclure dans les decks |
-| GET | `/api/commander-swap?commander=&sort=&max_colors=&top=&staple_threshold=&min_inclusion=` | Commandants alternatifs pour un deck, classés par valeur EUR conservée (`sort=value`) ou par valeur pondérée du taux d'inclusion (`sort=affinity`). Une carte compte comme conservée si elle entre dans l'identité couleur du candidat et qu'il la joue dans au moins `min_inclusion` % de ses decks (10 % par défaut). Renvoie aussi, par commandant, les 14 cartes les plus chères qu'il joue dans plus de `missing_min_inclusion` % de ses decks et qui manquent au deck |
-| POST | `/api/deck-suggest-moves` | Déplacements de cartes entre decks |
+| GET/DELETE | `/api/v2/collection` | Exemplaires paginés et filtrés ; vider la collection |
+| GET | `/api/v2/collection/facets` | Valeurs de filtres avec effectifs |
+| GET | `/api/v2/collection/unused` | Cartes qu'aucun deck ne cite, et les decks où elles iraient |
+| POST | `/api/v2/collection/items` | Ajout d'un exemplaire ou d'un lot (`entries`) |
+| PATCH/DELETE | `/api/v2/collection/items/{id}` | Modification, suppression d'un exemplaire |
+| POST | `/api/v2/collection/adjust` | Un exemplaire de plus ou de moins, par nom (boutons + et −) |
+| GET | `/api/v2/cards/suggest?q=` | Complétion : tolère accents, apostrophes, ligatures, noms français |
+| POST | `/api/v2/cards/resolve` | Résout un lot de noms : image, prix, possession, statut |
+| GET | `/api/v2/cards/{nom}/detail` | Fiche d'une carte ; `can_lead` : peut mener un deck |
+| POST/DELETE | `/api/v2/cards/{nom}/printing` | Édition préférée d'une carte |
+| GET | `/api/v2/sets`, `/api/v2/sets/{code}/cards` | Extensions, et leurs cartes avec disponibilité |
+| GET/POST | `/api/opened-sets` | Extensions que l'utilisateur dit avoir ouvertes |
+| … | `/api/v2/themes…` | Collections à thème (liste, aperçu, édition, duplication, achats) |
 
-> **Supprimée (2026-06-25)** : `POST /api/deck-suggest` (alimentait `/deck-suggest`)
+#### Import
 
-### Logique `/upload-deck`
+| Méthode | Route | Description |
+|---|---|---|
+| POST | `/api/import/parse` | Lit une liste collée (`{ text }`, 2 Mo au plus) |
+| POST | `/api/import/upload` | Lit un fichier déposé (5 Mo au plus) |
+| POST | `/api/import/resolve` | Reconnaît les cartes et dresse le bilan (`deck.review`) |
+| POST | `/api/import/confirm` | Écrit dans la collection, dans un nouveau deck, ou les deux |
 
-1. Sauvegarder le fichier dans `uploads/`
-2. Parser le texte pour extraire les cartes et le commandant
-3. Calculer additions (`recommend_additions`) et retraits (`recommend_removals`) via `recommandation_populaire.py`
-4. Écrire le CSV dans `outputs/`
-5. Retourner `{ deckFile, recommendationsFile }`
+Rien n'est écrit avant `/confirm`, qui rend les nombres **réellement** écrits. La page
+tire une clé par liste (`import_key`) : un second envoi avec la même clé ne réécrit
+rien et rend la première réponse. La même liste sous une autre clé répond
+`{ "ok": false, "duplicate": … }` tant que `allow_duplicate` n'est pas posé. Les reçus
+(`user_import_receipts`) sont purgés après 30 jours ; ce n'est pas un historique.
 
-Note : depuis 2026-06-25, la page d'accueil envoie aussi les textes collés et les decks Moxfield via ce même endpoint (le texte est converti en `Blob` côté JS avant envoi FormData).
+La reconnaissance part d'un bloc (`deck_import/catalogue.py`) : nom anglais, puis nom
+imprimé dans l'une des onze langues du catalogue. Un gros import recompte ensuite les
+statistiques PostgreSQL de deux colonnes : sans cela, les requêtes qui suivent
+choisissaient un mauvais plan.
 
-### Fonctions utilitaires (`server.py`)
+#### Decks et analyse
 
-- `_normalize_filename(name)` → slug snake_case ASCII
-- `_extract_commander_from_deck(text)` → extrait commandant (dernière section, 1 ligne)
-- `_compute_removals(deck, commander)` → retraits via algo V1
-- `_json_response(data, status_code)` → JSONResponse UTF-8 sans échappement ASCII
+| Méthode | Route | Description |
+|---|---|---|
+| GET/POST | `/api/v2/decks` | Decks avec illustration, valeur, bracket ; création |
+| GET | `/api/v2/decks/{id}` | Cartes d'un deck, disponibilité, bracket détaillé, combos |
+| GET | `/api/v2/decks/{id}/recommendations` | Diagnostic, ajouts, retraits (section 5) |
+| GET | `/api/v2/decks/{id}/categories` | Les cinquante catégories et leurs cartes |
+| GET | `/api/v2/decks/{id}/missing` | Cartes manquantes et coût : `card_name`, `quantity`, `unit_price`, `total_eur` |
+| POST | `/api/v2/decks/{id}/bracket`, `/commander`, `/lead` | Bracket déclaré, commandant, carte illustrant le deck |
+| GET/POST/DELETE | `/api/v2/decks/{id}/tokens…` | Jetons du deck, mis de côté ou manquants |
+| POST | `/api/deck-card/add`, `/api/deck-card/remove` | Ajoute ou retire une carte **du deck** |
+| GET/DELETE | `/api/moxfield-decks…` | Liste courte des decks ; suppression (404 si le deck n'existe pas) |
+| POST | `/api/deck-rename/{id}` | Renomme un deck |
+| GET | `/api/deck-moves` | Cartes mieux placées dans un autre deck ; propose, ne déplace rien |
+| GET | `/api/precons`, POST `/api/precons/{id}/add` | Préconstruits, ajout au compte |
+| GET | `/api/v2/stats/mana-curve?commander=` | Courbe et coût moyens des decks publics d'un commandant |
+| GET | `/api/deck-trim?deck=` | Ancien calcul des retraits ; plus aucun écran ne l'appelle |
+
+#### Trouver un commandant
+
+| Méthode | Route | Description |
+|---|---|---|
+| GET | `/api/collection-commanders` | Commandants que sa collection permet de jouer |
+| GET | `/api/v2/commander-build/{nom}` | Cartes disponibles, employées ailleurs, manquantes |
+| GET | `/api/commander-suggest?card=&mode=mine\|all` | Commandants qui jouent une carte |
+| GET | `/api/commander-search?q=` | Commandants par leur nom, anglais ou français |
+| GET | `/api/commander-swap?deck=&sort=&max_colors=&candidate=` | Autres commandants pour un deck ; `candidate` en détaille un |
+
+#### Achats
+
+`/api/v2/buylist` (liste), `/new` (nouveautés), `/decks` (decks retenus), `/hidden` et
+`/pinned` (cartes masquées, ajoutées à la main). Le total compte les 100 premières
+cartes après celles ajoutées à la main, à l'édition la moins chère ; une carte sans prix
+n'y entre pas, et la page le dit.
+
+#### Administration
+
+`/api/admin/stats`, `/commanders`, `/scrape/*`, `/ml/retrain`, `/catalogue*` (dont la
+mise à jour des combos), `/users*`, `/invitations*`, `/feedback*`.
+
+#### Comptes
+
+`/auth/register`, `/login`, `/logout`, `/me`, `/options`, `/password/forgot`,
+`/password/reset`. L'adresse de retour (`?next=`) n'accepte qu'un chemin du site.
+Une demande de nouveau mot de passe répond la même chose que l'adresse soit connue ou
+non, et l'e-mail part après la réponse.
+
+> **Supprimées (2026-12-31)**, sans appelant : `/api/dashboard/highlights`,
+> `/api/card-source`, `/api/card-in-decks`.
+
+### Erreurs
+
+`routers/erreurs.py` : 404, 405, 422, 429 et 500 répondent en français, au même format
+(`{ "error": …, "detail": … }`).
+
+### Migrations au démarrage
+
+`start.py` et `server.py` lancent `alembic upgrade head`. Une base qui porte une révision
+inconnue du code empêche le démarrage : revenir à une version antérieure du code demande
+d'abord un `alembic downgrade`.
 
 ---
 
----
+## 7. Decks et origine Moxfield
 
-## 7. Intégration Moxfield
+Les decks d'un compte vivent en base : `user_moxfield_decks` (un deck par ligne) et
+`user_deck_cards` (ses cartes). Leur nom vient des débuts du projet, quand les listes
+arrivaient de Moxfield : **tout deck y est rangé**, qu'il soit importé, créé à la main
+ou tiré d'un préconstruit. `src/manamind/user_decks.py` en est le seul écrivain.
 
-### Principe
-
-Les decks Moxfield sont configurés une fois dans `/deck-config` (URL Moxfield) puis utilisés partout dans l'application. La logique est centralisée dans `src/manamind/moxfield_client.py`.
-
-### Fichiers de données
-
-| Fichier | Contenu |
-|---|---|
-| `data/moxfield_decks.json` | Liste des decks configurés : `[{ deck_id, commander, name, url }]` |
-| `data/moxfield_cache/{deck_id}.json` | Cache JSON de la réponse API Moxfield (timestamp = date du dernier fetch) |
-| `data/My decks/{commander_slug}.txt` | Copie locale editable en format `1 Card Name` (timestamp = date de la dernière modif locale) |
-
-### Fonctions clés (`moxfield_client.py`)
-
-| Fonction | Description |
-|---|---|
-| `load_config()` | Lit `moxfield_decks.json` |
-| `save_config(decks)` | Écrit `moxfield_decks.json` |
-| `fetch_and_cache(deck_id)` | Appel API Moxfield v3 → écrit le cache JSON et le .txt local |
-| `get_local_txt_content(commander)` | Lit le .txt local, retourne son contenu |
-| `add_card_to_deck(commander, card_name)` | Ajoute une ligne `1 Card Name` dans le .txt |
-| `remove_card_from_deck(commander, card_name)` | Retire la ligne correspondante du .txt |
-| `is_locally_modified(deck_id, commander)` | `True` si mtime(.txt) > mtime(cache JSON) |
-| `mark_as_synced(deck_id, commander)` | Met à jour mtime du cache JSON → efface l'état "modifié localement" |
-
-### Détection de modifications locales
-
-`is_locally_modified()` compare les timestamps fichier :
-- `.txt` plus récent que le cache JSON → l'utilisateur a modifié le deck localement sans synchroniser Moxfield
-- Dans `/deck-config` : affichage de la pill orange "Modifié localement", bouton "⚠ Copier" pulsant, "Mettre à jour" désactivé
-- Après avoir copié la decklist et cliqué "Copier" : appel `POST /api/deck-txt/{id}/mark-synced` → l'état revient à normal sans rechargement de page
-
-### API Moxfield utilisée
-
-```
-GET https://api2.moxfield.com/v3/decks/all/{deck_id}
-```
-
-Champs extraits : `boards.mainboard.cards` (quantité + nom), `commanders` pour identifier le commandant.
+- Une liste s'importe par fichier ou par copier-coller (section 6, « Import »).
+  L'application n'interroge pas Moxfield pour les decks d'un utilisateur.
+- Un deck peut n'avoir **aucun commandant** (`commander` vaut alors `NULL`). Il
+  accepte des cartes, mais n'est comparé à aucun autre.
+- `src/manamind/moxfield_scraper/` collecte, depuis l'administration, les decks publics
+  dont sortent les statistiques. Le serveur en ligne ne collecte rien.
+- `src/manamind/moxfield_client.py` (fichiers JSON et `.txt` d'avant les comptes) n'est
+  plus importé par l'application.
 
 ---
 
@@ -402,44 +497,84 @@ Champs extraits : `boards.mainboard.cards` (quantité + nom), `commanders` pour 
 | Fichier | Rôle |
 |---|---|
 | `static/css/tokens.css` | Jetons de design : couleurs, typographie, espacements, rayons |
-| `static/css/app.css` | Composants : coquille de navigation, cartes, panneaux, modales |
-| `static/js/mm.js` | Client API, session, navigation, formatage, composants |
+| `static/css/app.css` | Composants : coquille de navigation, vignettes, panneaux, modales |
+| `static/js/mm.js` | Client API, session, navigation, disponibilité, vignettes, filtres, fenêtres |
+| `static/js/diagnostic.js` | Le diagnostic d'un deck, première vue de « Améliorer » |
+| `static/js/moteur-ia.js` | L'analyse par le modèle entraîné, réservée aux administrateurs |
+| `static/js/commandants.js` | Les trois façons de trouver un commandant |
+| `static/js/themes.js` | Collections à thème |
+| `static/js/compte.js`, `static/css/compte.css` | Connexion, inscription, mot de passe : pages hors de la coquille |
+| `static/js/sw.js` | Service worker : réseau d’abord, toujours ; le cache ne sert que hors ligne. Changer `VERSION` quand un fichier du socle disparaît |
 
-`MM.boot({ title, nav, back, actions })` construit la coquille autour de
-`#page` : barre latérale sur desktop, barre d'onglets en bas sur mobile avec
-bouton central d'ajout. Toute page nouvelle se réduit donc à un `#page` et un
-appel à `MM.boot`.
+`MM.boot({ title, nav, section, sub, back, actions })` construit la coquille autour de `#page`. Toute page nouvelle se réduit à un `#page` et un appel à `MM.boot`.
 
-Fonctions utiles de `mm.js` :
+### Navigation
 
-- `MM.api.get/post/patch/del` — client JSON, redirige vers `/login` sur 401
-- `MM.resolveCards(names)` — résout un lot de noms (illustration, prix, possession)
-- `MM.deckPicker(host, onChange)` — sélecteur de deck des pages d'analyse
-- `MM.autocomplete(input, onPick)` — recherche de cartes illustrée
-- `MM.cardTile(item, options)` — vignette de carte
-- `MM.modal`, `MM.confirm`, `MM.toast`, `MM.empty` — composants d'interface
-- `MM.scryfallArt(id)` — illustration seule, pour les visuels de fond
+Cinq destinations (Accueil, Ma collection, Mes decks, Améliorer, Mes achats), puis une rubrique « Découvrir ». Le menu se décrit une fois dans `mm.js` : `NAV_GROUPS` pour la barre latérale, `SECTIONS` pour les vues d'une rubrique (affichées en tête de page), la barre du bas pour le téléphone.
 
-### Direction artistique
+- `nav` désigne l'entrée active, `sub` la vue ; `section` ne se donne que si la page montre les vues d'une autre rubrique que la sienne.
+- Une entrée `admin: true` ne s'affiche qu'à un administrateur. **La route vérifie elle-même le rôle** : masquer un lien ne protège rien.
+- Le profil porte ce qui n'est pas une destination : avis, soutien, mentions légales. Au téléphone, il s'ouvre depuis l'en-tête.
+- Toute adresse remplacée garde une redirection dans `routers/pages.py`. `tests/test_navigation.py` relève les adresses écrites dans le front et échoue sur un lien mort, un appel sans route ou une clé de menu inconnue.
 
-Interface sombre où l'illustration des cartes porte la couleur ; le chrome
-reste neutre. Typographie Marcellus (titres) et Inter (données). Les visuels
-d'ambiance utilisent le cadrage `art_crop` de Scryfall, dérivé de l'URL
-d'image en remplaçant `/normal/` par `/art_crop/`.
+### Vignettes
+
+`MM.cardTile(item, { variant, … })` est le seul dessin d'une carte. La variante dit à quoi sert l'écran :
+
+| `variant` | Écrans | Ce qu'elle montre d'abord | Ce que règlent + et − |
+|---|---|---|---|
+| `collection` | collection, ajout, thèmes, inutilisées | possédées, disponibles, prix | **Ma collection** |
+| `deck` | fiche et création d'un deck | quantité dans le deck, disponibilité | **Ce deck** |
+| `analysis` | améliorer, déplacements | popularité, motif principal | rien : une action, « Ajouter au deck » ou « Retirer du deck » |
+| `buy` | mes achats | prix, commandants concernés | rien : « Acheter » |
+| `discover` | commandants, cartes inutilisées | affinité, disponibilité | rien : l'action d'exploration |
+
+- **Une action dominante par vignette** ; les autres dans le menu « … » (feuille au téléphone).
+- Le réglage nomme toujours sa destination, à l'écran et pour les lecteurs d'écran (« Ajouter un exemplaire de Sol Ring à ma collection »).
+- Une seule écoute, dans le socle, fait l'appel, met à jour toutes les vignettes de la carte et émet `mm:card-change`. Une page n'applique jamais elle-même la différence.
+- `MM.cardTile` lève une erreur si la variante manque : une vignette sans variante perdrait ses boutons en silence.
+
+### Disponibilité
+
+Le statut d'une carte se décide **une seule fois**, dans `src/manamind/disponibilite.py` :
+
+| Statut | Affichage | Règle |
+|---|---|---|
+| `free` | Disponible | possédée, et un exemplaire au moins n'est cité par aucun deck |
+| `taken` | Déjà utilisée | possédée, mais les decks citent tous les exemplaires |
+| `assumed` | À vérifier | non enregistrée, commune ou peu commune d'une extension ouverte |
+| `missing` | Non possédée | aucun exemplaire |
+| `unknown` | Collection non renseignée | collection vide : on ne sait rien, et on ne l'affirme pas |
+
+Une carte citée par un deck en engage autant d'exemplaires que sa liste en compte. S'y ajoutent « Dans ce deck » et « Édition à préciser », qui complètent un statut sans le remplacer. Côté serveur, `Inventaire.charger(session, user_id)` lit la collection, les decks et les extensions ouvertes en trois requêtes ; `completer(cartes)` pose les champs `owned, used, free, opened, unknown_printing, deck_count, status`. Côté page, `MM.availability` leur donne leurs mots, leur pictogramme et leur couleur. Une carte supposée n'est **jamais** présentée comme possédée.
+
+### Filtres
+
+`MM.filters({ panel, trigger, recap, active, reset, count })` : panneau en place sur ordinateur, feuille inférieure au téléphone, avec le nombre de filtres actifs, leur rappel, « Réinitialiser » et « Afficher N cartes ». `MM.urlState` écrit les filtres dans l'adresse ; `MM.place` retrouve la liste et la position par « Précédent ».
+
+### Accessibilité
+
+Cible : WCAG 2.2 AA, sans conformité revendiquée. Ce que le socle garantit, et que les pages n'ont pas à refaire :
+
+- fenêtres : focus enfermé et rendu au bouton d'origine, page inerte derrière, Échap ferme une couche à la fois ;
+- `MM.announce(texte, { urgent })` et `MM.toast` : annonces sans déplacement du focus ; une erreur reste affichée ;
+- `MM.keepFocus(dessiner)` : redessiner une liste sans renvoyer le clavier en haut de page ;
+- cibles de 44 px au doigt, contours de champ à 3:1 (`--line-control`), `prefers-reduced-motion` ;
+- la couleur ne porte jamais le sens seule : pictogramme et mot l'accompagnent (`MM.fmt.color` nomme une couleur de mana).
+
+`tests/test_accessibilite.py` calcule les contrastes des jetons et relit les pages. Il ne remplace ni un lecteur d'écran, ni un vrai téléphone.
 
 ### Parcours
 
-La page d'un deck se lit sous deux onglets : la liste des cartes, et les jetons
-que ces cartes mettent en jeu. Les jetons ne sont pas des cartes du deck — ils
-vivent dans `user_deck_tokens`, n'entrent ni dans le compte de cartes, ni dans la
-courbe de mana, ni dans la valeur — et se répartissent entre ceux déjà mis de côté
-et ceux qui manquent.
+- **Première visite** : trois entrées (« J'ai déjà des decks », « J'ai une collection », « Je cherche une idée »), chacune avec ses étapes, qui se passent et se reprennent. Tant que la collection est vide, l'application dit « Collection non renseignée » et n'affirme jamais qu'une carte manque.
+- **Accueil** : ce qu'il y a à faire d'abord. Chaque carte d'action ouvre la page filtrée qui montre le même nombre ; une section vide disparaît.
+- **Améliorer** : Diagnostic, Cartes à ajouter, Cartes à retirer, Nouveautés, Optimiser entre mes decks. Une carte à la fois, jamais d'échange automatique ni de validation en lot.
+- **Trouver un commandant** : avec ma collection, depuis une carte, depuis un deck.
+- **Fiche d'un deck** : la liste des cartes et les jetons qu'elles mettent en jeu. Les jetons vivent dans `user_deck_tokens` et n'entrent ni dans le compte de cartes, ni dans la courbe, ni dans la valeur.
 
-Le tableau de bord affiche l'état de la collection, une progression en trois
-jalons (importer sa collection, ajouter un deck, compléter son profil) et une
-relance lorsque la collection n'a pas bougé depuis plus de 30 jours. Les outils
-d'analyse ne sont plus des destinations autonomes : ils sont accessibles depuis
-le deck ou la collection sur lesquels ils agissent.
+### Direction artistique
+
+Interface sombre où l'illustration des cartes porte la couleur ; le chrome reste neutre. Typographie Marcellus (titres) et Inter (données). Les visuels d'ambiance utilisent le cadrage `art_crop` de Scryfall, dérivé de l'URL d'image en remplaçant `/normal/` par `/art_crop/`.
 
 ---
 
@@ -655,7 +790,7 @@ MTG-DB/src/mtgdb/db/
 
 ### Migrations Alembic
 
-Gérées **exclusivement dans MTG-DB**. Chaîne actuelle :
+Celles du **catalogue** sont gérées dans MTG-DB, et nulle part ailleurs. Les tables propres à ManaMind (comptes, collections, decks, combos…) ont les leurs ici, dans `alembic/versions/` : `alembic/env.py` (`MANAMIND_TABLES`) dit lesquelles, pour qu'une migration automatique ne touche jamais au catalogue partagé. Chaîne de MTG-DB :
 
 ```
 392e971f (init) → ... → 20260620_add_scryfall_card_tags → 20260620_add_deck_stats_tables (HEAD)
@@ -820,6 +955,21 @@ La table se remplit à la première demande — un commandant absent est calcul�
 enregistré (~0,1 s) — et `scripts/mox_to_stats.py` la réécrit après chaque scrape,
 en même temps que `deck_stat_commander`.
 
+### Tables de ManaMind ajoutées le 2026-12-30
+
+Elles appartiennent au rôle `manamind` et sont créées par les migrations de ce dépôt.
+
+| Table | Migration | Contenu |
+|---|---|---|
+| `user_import_receipts` | `20261230_import_receipts` | Une ligne par import confirmé (`user_id`, `import_key`, `fingerprint`, `result`), purgée après 30 jours : le même import envoyé deux fois n'est écrit qu'une |
+| `two_card_combos` | `20261230_two_card_combos` | Combos à deux cartes de Commander Spellbook : les deux cartes et l'éventuel commandant exigé (`oracle_id`), leur nature, leurs conditions, leurs effets |
+| `combo_sync` | `20261230_two_card_combos` | Une seule ligne : version et date de la dernière synchronisation. Vide, l'analyse se dit indisponible |
+
+`two_card_combos` n'a pas de clé étrangère vers `scryfall_cards` : le serveur supprime et
+recrée cette table en rafraîchissant le catalogue. `user_import_receipts` est protégée de la
+publication des statistiques (`PROTECTED_TABLES`, `deploy/push_manamind_data.sh`) ; les
+combos n'y figurent pas non plus : chaque machine synchronise les siens.
+
 ### Requêtes types (SQLAlchemy)
 
 ```python
@@ -870,7 +1020,7 @@ La base ne contient que des données MTG — aucune logique applicative propre �
 ### Architecture DB
 
 - Ne jamais modifier les modèles DB dans ManaMind → modifier dans MTG-DB
-- Les migrations sont dans MTG-DB uniquement
+- Les migrations du catalogue sont dans MTG-DB ; celles des tables de ManaMind, dans `alembic/versions/`. Une table nouvelle s'ajoute à `MANAMIND_TABLES` (`alembic/env.py`) et, si elle porte des données de comptes, à `PROTECTED_TABLES` (`deploy/push_manamind_data.sh`)
 - Ne jamais `pip install mtgdb` → utiliser la dépendance git dans `pyproject.toml`
 
 ---
@@ -879,21 +1029,27 @@ La base ne contient que des données MTG — aucune logique applicative propre �
 
 ```powershell
 # Démarrer le serveur
-uv run python server.py
+.venv\Scripts\python.exe start.py
 
-# Calculer les stats de decklists (CSV + DB)
-uv run python scripts/compute_deck_stats.py
+# Lancer les tests (les deux parties sont indépendantes)
+.venv\Scripts\python.exe -m pytest tests --ignore=tests/moxfield_scraper   # ~4 s
+.venv\Scripts\python.exe -m pytest tests/moxfield_scraper                  # crée puis supprime un schéma PostgreSQL
+
+# Mettre à jour les combos à deux cartes
+.venv\Scripts\python.exe -m manamind.combos
+
+# Mettre à jour les préconstruits
+.venv\Scripts\python.exe -m manamind.precons
 
 # Valider la base de données
-uv run python scripts/validate_mtg_cards_db.py
+.venv\Scripts\python.exe scripts/validate_mtg_cards_db.py
 
 # Mettre à jour mtgdb après un push dans MTG-DB
 uv lock --upgrade-package mtgdb
 uv sync
 
-# Appliquer les migrations Alembic (depuis MTG-DB)
-cd c:\Users\fabie\Documents\GitHub\MTG-DB
-alembic upgrade head
+# Appliquer les migrations de ManaMind
+.venv\Scripts\python.exe -m alembic upgrade head
 
 # Vérifier le linting
 ruff check src/
@@ -903,6 +1059,38 @@ ruff format src/
 ---
 
 ## 16. Historique des changements majeurs
+
+### 2026-12-31
+
+**Refonte de l'expérience : navigation, vignettes, analyse d'un deck, import** —
+treize changements livrés ensemble.
+
+- **Navigation** : cinq destinations et une rubrique « Découvrir » ; au téléphone, cinq
+  onglets avec « Améliorer » au centre, le profil dans l'en-tête. Les adresses
+  remplacées redirigent.
+- **Une vignette, cinq variantes** (`MM.cardTile`) : les boutons + et − nomment ce
+  qu'ils règlent, « Ma collection » ou « Ce deck ».
+- **Disponibilité** (`disponibilite.py`) : une seule règle, six statuts, jamais une
+  carte supposée présentée comme possédée.
+- **Améliorer** réunit diagnostic, ajouts et retraits. `deck_trim.html`,
+  `deck_analyze.html` et `results.html` disparaissent ; « Alléger un deck » devient
+  « Cartes à retirer ». Analyse calculée en une requête, 4,5 s → 0,1 s.
+- **Trouver un commandant** : trois entrées pour un même calcul, gardé en mémoire
+  (22 s → 0,1 s avec sa collection, 13 s → 0,2 s depuis un deck).
+- **Combos à deux cartes** : copie locale de Commander Spellbook, « Pourquoi ce
+  bracket ? », bracket estimé et bracket déclaré distincts.
+- **Import** : Déposer, Vérifier, Confirmer. Onze langues reconnues, bilan ligne par
+  ligne, second envoi sans effet. Mille lignes : 6 min → 1 s.
+- **Accueil** : ce qu'il y a à faire, aux nombres des pages ouvertes ; première
+  utilisation en trois parcours.
+- **Mes cartes inutilisées** : nouvelle page, avec les decks où elles iraient.
+- **Filtres** au téléphone : une feuille inférieure commune.
+- **Accessibilité** : cible WCAG 2.2 AA portée par le socle et relue par les tests.
+- **Francisation** : « Donner mon avis », « Soutenir ManaMind », erreurs du serveur.
+- `auth-guard.js` est supprimé : l'administration passe par `MM.boot`.
+- Migrations : `20261230_import_receipts`, `20261230_two_card_combos`.
+- Après la mise en ligne : lancer une fois « Mettre à jour les combos à deux cartes »
+  dans l'administration.
 
 ### 2026-09-02
 
@@ -963,8 +1151,10 @@ de ses impressions et non celui d'une réimpression premium.
 
 ## 17. Priorités de développement
 
-1. **Filtrage collaboratif** — implémenter `src/manamind/recommandation_collaborative.py` en lisant `deck_stat_commander` depuis PostgreSQL. Les données et profils TF-IDF sont prêts.
-2. **Intégrer XGBoost dans le serveur** — charger `data/models/xgb_card2vec.json`. Card2Vec apporte +2.61% RMSE, +0.07 NDCG@20 sur Galadriel. Conserver `cosine_similarity`. Piste suivante : tags Scryfall et `game_changer`.
-3. **Génération automatique des archétypes** — clustering sur `commander_tfidf.csv` (k-means ou HDBSCAN).
-4. **Dataset** — ajouter de nouveaux commandants, refresh automatique depuis EDHREC.
-5. **Interface** — tri par score, filtre par rôle, affichage mobile.
+Faits depuis la version précédente de cette liste : les recommandations lisent
+`deck_stat_commander` (section 5), le modèle XGBoost tourne dans le serveur, et
+l'interface a ses filtres par rôle et sa version mobile.
+
+1. **Génération automatique des archétypes** — clustering sur `commander_tfidf.csv` (k-means ou HDBSCAN).
+2. **Dataset** — ajouter de nouveaux commandants, rafraîchir automatiquement les sources.
+3. **Combos** — les combos à trois cartes, et les prérequis encore affichés en anglais.
