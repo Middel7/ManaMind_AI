@@ -1395,7 +1395,7 @@
   } catch (error) {
     el('#loading').remove();
     el('#hero').innerHTML = `<h1 class="sr-only">Deck</h1>${
-      error.message === 'Deck introuvable'
+      error.status === 404
         ? MM.empty({ icon: 'decks', title: 'Deck introuvable',
           text: 'Il a peut-être été supprimé, ou son adresse est incomplète.',
           action: { href: '/decks', label: 'Voir mes decks' } })

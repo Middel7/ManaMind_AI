@@ -120,6 +120,9 @@
     read: () => MM.api.get(`/api/v2/commander-build/${encodeURIComponent(commander)}`
       + MM.api.qs({ mode: state.mode })),
     show,
+    absent: { icon: 'crown', title: 'Commandant inconnu',
+      text: `Aucun deck public n’est connu pour « ${commander} ».`,
+      action: { href: '/collection/commandants', label: 'Voir d’autres commandants' } },
     onEnd: () => place.restore(),
   });
 

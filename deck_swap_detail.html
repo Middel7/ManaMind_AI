@@ -131,6 +131,9 @@
     read: () => MM.api.get('/api/commander-swap' + MM.api.qs({
       deck: asked('deck'), commander: asked('from'), candidate: commander })),
     show,
+    absent: { icon: 'swap', title: 'Comparaison impossible',
+      text: 'Ce deck ou ce commandant est introuvable.',
+      action: { href: '/decks/commandant', label: 'Choisir un deck' } },
     onEnd: () => place.restore(),
   })();
 })();

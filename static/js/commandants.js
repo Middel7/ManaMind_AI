@@ -182,10 +182,12 @@
    *   read   {() => Promise}   va chercher les donnees
    *   show   {(data) => void}  les affiche dans `host`
    *   grey   {() => string}    les formes grises
+   *   absent {object}          ce que l'on dit (MM.empty) quand l'objet demande
+   *                            n'existe pas : reessayer n'y changerait rien
    *   onEnd  {() => void}      la zone est a jour, donnees ou echec
    * @returns {() => Promise<void>} a appeler pour charger, et a chaque changement
    */
-  function loader(host, { read, show, grey = skeletons, onEnd = () => {} }) {
+  function loader(host, { read, show, grey = skeletons, absent = null, onEnd = () => {} }) {
     let ticket = 0;
     let wait = 0;
     let inside = false;
@@ -206,8 +208,10 @@
       if (mine !== ticket) return;
       clearTimeout(wait);
       host.removeAttribute('aria-busy');
-      if (failure) host.innerHTML = MM.failure(failure.message);
-      else show(data);
+      if (failure) {
+        host.innerHTML = failure.status === 404 && absent
+          ? MM.empty(absent) : MM.failure(failure.message);
+      } else show(data);
       // `show` a pu demander autre chose : la suite revient a cette demande.
       if (mine !== ticket) return;
       onEnd();
