@@ -151,10 +151,22 @@ async def api_add(request: Request) -> Response:
     return _json_response({"ok": True, "item": item})
 
 
+# Au-delà, la colonne de la base déborde : la réponse invitait à réessayer.
+_MAX_COPIES = 9_999
+
+
 @router.patch("/api/v2/collection/items/{item_id}")
 async def api_update(item_id: int, request: Request) -> Response:
     user = _user(request)
     body = await request.json()
+    if body.get("quantity") is not None:
+        try:
+            body["quantity"] = int(body["quantity"])
+        except (TypeError, ValueError, OverflowError):
+            body["quantity"] = -1
+        if not 0 <= body["quantity"] <= _MAX_COPIES:
+            return _json_response(
+                {"error": "Indiquez une quantité entière, de 0 à 9 999."}, status_code=400)
     result = store.update_item(user["id"], item_id, **body)
     if result is None:
         return _json_response({"error": "Exemplaire introuvable"}, status_code=404)
@@ -400,6 +412,11 @@ async def api_adjust(request: Request) -> Response:
 
     Les ecrans d'analyse ne connaissent que des noms : sans cette route, ils
     devraient d'abord retrouver l'identifiant de la ligne de collection.
+
+    - card_name, delta
+    - id : la ligne visée, quand l'écran la connaît
+    - line : celle du réglage précédent, rendue par cette route ; elle ne sert
+      que si la carte l'occupe encore
     """
     user = _user(request)
     try:
@@ -410,6 +427,7 @@ async def api_adjust(request: Request) -> Response:
     name = (body.get("card_name") or "").strip()
     delta = int(body.get("delta") or 0)
     item_id = body.get("id")
+    touched = body.get("line") if type(body.get("line")) is int else None
     if not name or delta == 0:
         return _json_response({"error": "Carte ou quantité non précisée."}, status_code=400)
 
@@ -429,19 +447,22 @@ async def api_adjust(request: Request) -> Response:
             rows = session.execute(text(f"""
                 SELECT id, quantity FROM user_collection
                 WHERE user_id = :uid AND {cle_sql("card_name")} = {cle_sql(":n")}
-                ORDER BY quantity DESC, id
-            """), {"uid": user["id"], "n": name}).fetchall()
+                ORDER BY COALESCE(id = :touched, FALSE) DESC, quantity DESC, id
+            """), {"uid": user["id"], "n": name, "touched": touched}).fetchall()
 
         if not rows:
             if delta < 0:
                 return _json_response({"error": "Carte absente de la collection"},
                                       status_code=404)
-            store.add_item(user["id"], name, quantity=delta)
+            line = store.add_item(user["id"], name, quantity=delta)["id"]
             total = delta
         else:
             # Une carte peut occuper plusieurs lignes (editions, finitions) :
-            # on ajuste celle qui en a le plus, pour ne pas eparpiller.
+            # on ajuste celle qui en a le plus, pour ne pas eparpiller, ou celle
+            # du geste precedent : « − » puis « + » changeait un exemplaire
+            # d'edition.
             first = rows[0]
+            line = first.id
             new_qty = first.quantity + delta
             if new_qty <= 0:
                 session.execute(text("DELETE FROM user_collection WHERE id = :i"),
@@ -458,7 +479,8 @@ async def api_adjust(request: Request) -> Response:
     # plutôt que de le recalculer de son côté.
     with SessionLocal() as session:
         champs = Inventaire.charger(session, user["id"]).champs(name)
-    return _json_response({"ok": True, "card_name": name, "quantity": total, **champs})
+    return _json_response({"ok": True, "card_name": name, "quantity": total, "line": line,
+                           **champs})
 
 
 # Entre cartes de même nom : celle qui existe en papier, puis celle qui n'est pas un jeton.

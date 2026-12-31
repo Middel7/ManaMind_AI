@@ -235,13 +235,14 @@ def _row_to_item(row: Any) -> dict:
 
 
 def _deck_usage(session: Any, user_id: int) -> dict[str, list[str]]:
-    """{ nom normalise: [commandants des decks qui l'utilisent] }
+    """{ nom normalise: [noms des decks qui l'utilisent] }
 
     Le rapprochement se fait par deck_id : joindre par commandant confondait deux
     decks qui partagent le meme, et n'en comptait alors qu'un.
     """
     rows = session.execute(text("""
-        SELECT DISTINCT dc.card_name, dc.deck_id, d.commander
+        SELECT DISTINCT dc.card_name, dc.deck_id,
+               COALESCE(NULLIF(d.name, ''), NULLIF(d.commander, 'Unknown')) AS deck
         FROM user_moxfield_decks d
         JOIN user_deck_cards dc
           ON dc.user_id = d.user_id AND dc.deck_id = d.deck_id
@@ -249,8 +250,8 @@ def _deck_usage(session: Any, user_id: int) -> dict[str, list[str]]:
     """), {"uid": user_id}).fetchall()
     usage: dict[str, list[str]] = {}
     for row in rows:
-        if row.card_name and row.commander:
-            usage.setdefault(_key(row.card_name), []).append(row.commander)
+        if row.card_name:
+            usage.setdefault(_key(row.card_name), []).append(row.deck or "Deck sans nom")
     return usage
 
 
@@ -818,6 +819,15 @@ def _localized_printing(session: Any, printing_id: int, language: str) -> Any:
     """), {"pid": printing_id, "lang": language}).fetchone()
 
 
+def _notes(*notes: str | None) -> str | None:
+    """Les notes de deux lignes que l'on réunit : aucune ne se perd ni ne se répète."""
+    kept = ""
+    for note in filter(None, notes):
+        if note not in kept:
+            kept = f"{kept} ; {note}" if kept else note
+    return kept or None
+
+
 def reassign_item(
     user_id: int,
     item_id: int,
@@ -902,14 +912,14 @@ def reassign_item(
                   "moved": moved}
 
         other = session.execute(text("""
-            SELECT id FROM user_collection
+            SELECT id, location, note FROM user_collection
             WHERE user_id = :uid AND id <> :id
               AND LOWER(TRIM(card_name)) = LOWER(TRIM(:name))
               AND COALESCE(set_code, '') = COALESCE(:set, '')
               AND COALESCE(collector_number, '') = COALESCE(:num, '')
               AND finish = :finish AND language = :lang
               AND COALESCE(condition, '') = COALESCE(:cond, '')
-        """), params).scalar()
+        """), params).fetchone()
 
         if other is not None:
             session.execute(text("""
@@ -917,10 +927,12 @@ def reassign_item(
                    SET quantity = quantity + :moved, updated_at = NOW(),
                        printing_id = COALESCE(printing_id, :pid),
                        scryfall_id = COALESCE(scryfall_id, :sid),
-                       card_id = COALESCE(card_id, :cid)
+                       card_id = COALESCE(card_id, :cid),
+                       location = :loc, note = :note
                  WHERE id = :other
-            """), {**params, "other": other})
-            result_id = other
+            """), {**params, "other": other.id, "loc": other.location or row.location,
+                   "note": _notes(other.note, row.note)})
+            result_id = other.id
         elif whole:
             session.execute(text("""
                 UPDATE user_collection
@@ -1031,7 +1043,8 @@ def clear_preferred_printing(user_id: int, card_name: str) -> bool:
 
 
 def update_item(user_id: int, item_id: int, **fields: Any) -> dict | None:
-    """Met à jour un exemplaire. quantity <= 0 le supprime.
+    """Met à jour un exemplaire. quantity <= 0 le supprime ; un rangement ou une
+    note vides s'effacent, et un champ absent ou nul ne change rien.
 
     Finition, langue et état changent la description de l'exemplaire : ils
     passent par reassign_item, qui fusionne avec une ligne déjà identique. La
@@ -1040,7 +1053,8 @@ def update_item(user_id: int, item_id: int, **fields: Any) -> dict | None:
     """
     identity = {k: fields[k] for k in ("finish", "language", "condition")
                 if fields.get(k) is not None}
-    updates = {k: v for k, v in fields.items()
+    updates = {k: v if k == "quantity" else str(v).strip() or None
+               for k, v in fields.items()
                if k in ("quantity", "location", "note") and v is not None}
     if not identity and not updates:
         return None

@@ -312,11 +312,16 @@
   }
 
   el('#editBtn').addEventListener('click', () => MMThemes.editor({ initial: data, onSaved: () => load() }));
-  el('#dupBtn').addEventListener('click', async () => {
+  el('#dupBtn').addEventListener('click', async ({ currentTarget: button }) => {
+    if (button.dataset.busy) return;
+    button.dataset.busy = '1';
     try {
       const copy = await MM.api.post(`/api/v2/themes/${id}/duplicate`);
       location.href = `/collection/themes/${copy.id}`;
-    } catch (error) { MM.toast.error(error.message); }
+    } catch (error) {
+      MM.toast.error(error.message);
+      delete button.dataset.busy;
+    }
   });
   el('#delBtn').addEventListener('click', async () => {
     const sure = await MM.confirm({ title: 'Supprimer la collection',
@@ -553,8 +558,12 @@
       el('#fSearch').focus();
     } else if (unmark) act(button, () => MM.api.del(`/api/v2/themes/${id}/complete/${unmark}`), load);
     else if (own !== undefined) {
-      act(button, () => MM.api.post(`/api/v2/themes/${id}/editions`,
-        { set_code: set, collector_number: num, owned: true }), load);
+      const { name } = button.closest('.mtg-card').dataset;
+      act(button, async () => {
+        await MM.api.post(`/api/v2/themes/${id}/editions`,
+          { set_code: set, collector_number: num, owned: true });
+        MM.toast.ok(`${name}, ${editionCode(set, num)} : comptée comme possédée.`);
+      }, load);
     } else if (buy) {
       act(button, async () => {
         if (pinned.has(buy.toLowerCase())) {

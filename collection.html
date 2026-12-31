@@ -575,7 +575,9 @@
     const figure = (read) => (stats ? read(stats) : '…');
     MM.el('#summary').innerHTML = `
       <span><b>${MM.fmt.int(state.total)}</b>
-        <span class="muted small">${filtered ? 'résultats' : 'exemplaires distincts'}</span></span>
+        <span class="muted small">${state.total > 1
+          ? (filtered ? 'résultats' : 'exemplaires distincts')
+          : (filtered ? 'résultat' : 'exemplaire distinct')}</span></span>
       ${stats !== null ? `
         <span><b>${figure((all) => MM.fmt.int(all.copies))}</b>
           <span class="muted small">cartes au total</span></span>
@@ -597,6 +599,9 @@
     if (counted) updateSummary();
   }
 
+  /** Un exemplaire a change : les totaux se relisent, une fois les appuis finis. */
+  const recount = MM.debounce(loadStats, 600);
+
   /* ── Actions sur une carte ────────────────────────────────────────────── */
 
   results.addEventListener('click', (event) => {
@@ -610,6 +615,7 @@
 
   // Le reglage commun a modifie une ligne : le resume et la liste suivent.
   document.addEventListener('mm:card-change', (event) => {
+    recount();
     // Une edition vient d'etre choisie : la vignette doit reprendre son
     // illustration et son code d'extension.
     if (event.detail.scope === 'printing') return refreshCard(event.detail.card_name);
@@ -625,12 +631,14 @@
         && (node.nextElementSibling || node.previousElementSibling);
       if (node) node.remove();
       if (next) MM.el('.mtg-card__name', next).focus();
+      MM.toast.ok(`${event.detail.card_name} retirée de votre collection.`);
     }
     updateSummary();
   });
 
+  const MAX_COPIES = 9999;     // la limite du serveur, pour une ligne de collection
+
   function openDetail(item, cardNode) {
-    const art = MM.img.card(item);
     const modal = MM.modal({
       title: item.card_name,
       wide: true,
@@ -650,11 +658,12 @@
 
             <div class="stack-2">
               <p class="small muted">${MM.esc(item.type_line)}</p>
-              ${item.set_name ? `<p class="small">
-                ${MM.esc(item.set_name)}
-                <span class="dim">· ${MM.esc(item.set_code || '')}
-                ${item.collector_number ? '#' + MM.esc(item.collector_number) : ''}</span></p>` : ''}
-              ${item.artist ? `<p class="xs dim">Illustration : ${MM.esc(item.artist)}</p>` : ''}
+              ${item.printing_unknown ? `<p>${MM.availability.chip('edition')}</p>` : `
+                ${item.set_name ? `<p class="small">
+                  ${MM.esc(item.set_name)}
+                  <span class="dim">· ${MM.esc(item.set_code || '')}
+                  ${item.collector_number ? '#' + MM.esc(item.collector_number) : ''}</span></p>` : ''}
+                ${item.artist ? `<p class="xs dim">Illustration : ${MM.esc(item.artist)}</p>` : ''}`}
             </div>
 
             <button class="btn btn--sm" type="button" data-editions>
@@ -665,7 +674,9 @@
             <div class="grid-3">
               <div class="field">
                 <label class="label" for="dQty">Quantité</label>
-                <input class="input" id="dQty" type="number" min="0" value="${item.quantity}">
+                <input class="input" id="dQty" type="number" min="1" max="${MAX_COPIES}" step="1"
+                       value="${item.quantity}" aria-describedby="dQtyError">
+                <p class="small" id="dQtyError" style="color:var(--danger)" hidden></p>
               </div>
               <div class="field">
                 <label class="label" for="dCond">État</label>
@@ -727,12 +738,33 @@
       MM.cardDetail(item.card_name, { itemId: item.id });
     });
 
+    /** La quantite saisie, ou null si elle ne va pas : un champ vide valait zero,
+     *  et supprimait la ligne en annoncant une mise a jour. */
+    function readQuantity() {
+      const field = MM.el('#dQty', modal.root);
+      const quantity = Number(field.value);
+      // Une ligne deja au-dela de la limite garde ses exemplaires.
+      const fine = field.value.trim() !== '' && Number.isInteger(quantity)
+        && quantity >= 1 && (quantity <= MAX_COPIES || quantity === item.quantity);
+      const note = MM.el('#dQtyError', modal.root);
+      note.hidden = fine;
+      note.textContent = fine ? '' : quantity === 0 && field.value.trim()
+        ? 'Pour ne plus en avoir, choisissez « Retirer de ma collection ».'
+        : `Indiquez un nombre entier, de 1 à ${MM.fmt.int(MAX_COPIES)}.`;
+      if (fine) field.removeAttribute('aria-invalid');
+      else { field.setAttribute('aria-invalid', 'true'); field.focus(); }
+      return fine ? quantity : null;
+    }
+
     MM.el('[data-save]', modal.root).addEventListener('click', async (event) => {
+      const quantity = readQuantity();
+      if (quantity === null) return;
       event.target.disabled = true;
+      // Vides, le rangement et la note s'effacent.
       const payload = {
-        quantity: Number(MM.el('#dQty', modal.root).value),
-        location: MM.el('#dLoc', modal.root).value || null,
-        note: MM.el('#dNote', modal.root).value || null,
+        ...(quantity === item.quantity ? {} : { quantity }),
+        location: MM.el('#dLoc', modal.root).value.trim(),
+        note: MM.el('#dNote', modal.root).value.trim(),
       };
       // L'etat ne part que s'il change : vide, il s'efface, et il peut faire
       // rejoindre a l'exemplaire une ligne deja decrite ainsi.
@@ -740,24 +772,13 @@
       if (condition !== (item.condition || '')) payload.condition = condition;
       try {
         const result = await MM.api.patch(`/api/v2/collection/items/${item.id}`, payload);
-        if (result.merged) {
-          MM.toast.ok('Exemplaire regroupé avec ceux qui avaient déjà cette description.');
-          modal.close();
-          refreshCard(item.card_name);
-          return;
-        }
-        if (result.deleted) {
-          cardNode.remove();
-          cache = cache.filter((entry) => entry.id !== item.id);
-          state.total -= 1;
-        } else {
-          Object.assign(item, payload);
-          // Les comptes de la carte changent avec cette ligne : ils se relisent
-          // plutot que de se recalculer ici.
-          await refreshCard(item.card_name);
-        }
-        updateSummary();
-        MM.toast.ok('Exemplaire mis à jour.');
+        recount();
+        // Les comptes de la carte changent avec cette ligne : ils se relisent
+        // plutot que de se recalculer ici.
+        await refreshCard(item.card_name);
+        MM.toast.ok(result.merged
+          ? 'Exemplaire regroupé avec ceux qui avaient déjà cette description.'
+          : 'Exemplaire mis à jour.');
         modal.close();
       } catch (err) {
         MM.toast.error(err.message);
@@ -778,7 +799,8 @@
         cache = cache.filter((entry) => entry.id !== item.id);
         state.total -= 1;
         updateSummary();
-        MM.toast('Carte retirée.');
+        recount();
+        MM.toast.ok(`${item.card_name} retirée de votre collection.`);
         modal.close();
       } catch (err) { MM.toast.error(err.message); }
     });
