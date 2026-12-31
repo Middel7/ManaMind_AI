@@ -38,6 +38,8 @@ def _trouve(tape: str, imprime: str) -> bool:
     ("æther vial", "Aether Vial"),
     ("foret", "Forêt"),
     ("Forêt", "Foret"),
+    ("wohlrajh", "Wöhlrajh le déchu"),
+    ("anduril", "Andúril, flamme de l'Ouest"),
     ("  sol   ring ", "Sol Ring"),
     ("invocation : titan", "Invocation\u00a0: Titan"),
     ("invocation\u00a0: titan", "Invocation : Titan"),

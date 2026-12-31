@@ -10,9 +10,7 @@ from manamind.card_commander_matcher import (
     suggest_commanders,
 )
 from manamind.db.engine import SessionLocal
-from manamind.deck_import.catalogue import fold
 from manamind.routers._shared import _json_response
-from manamind.routers.collection_v2 import _motif, _saisie
 
 router = APIRouter()
 
@@ -570,15 +568,13 @@ def api_commander_build(
 @router.get("/api/commander-search")
 def api_commander_search(
     request: Request,
-    q: str = Query(default="", max_length=100),
+    q: str = Query(default=""),
     limit: int = Query(default=12, ge=1, le=24),
 ) -> Response:
     """Les commandants dont le nom, anglais ou français, contient la saisie."""
     user = _user(request)
-    saisie = _saisie(q)
     with SessionLocal() as session:
-        return _json_response({"commanders": chercher_commandants(
-            session, user["id"], fold(saisie), _motif(saisie), limit)})
+        return _json_response({"commanders": chercher_commandants(session, user["id"], q, limit)})
 
 
 @router.get("/api/collection")

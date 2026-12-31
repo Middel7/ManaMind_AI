@@ -175,7 +175,8 @@
           fmt.int(least)}&nbsp;% de ses decks, et lui-même s’il est déjà dans le vôtre.</p>
         <p><b>${known ? 'À acheter' : 'À ajouter'} :</b> celles que jouent plus de ${
           fmt.int(most)}&nbsp;% de ses decks, ${known ? 'absentes du vôtre et que vous n’avez pas de libre'
-            : 'et qui manquent au vôtre'}. Lui-même n’y est pas compté.</p>
+            : 'et qui manquent au vôtre'}. Lui-même n’y est pas compté${
+            known ? ', et une carte «&nbsp;À vérifier&nbsp;» n’est pas déduite' : ''}.</p>
         <p><b>Neutres :</b> celles que jouent plus de ${fmt.int(common)}&nbsp;% des decks, tous
           commandants confondus. Elles suivraient n’importe lequel&nbsp;: le calcul les laisse de
           côté.</p>

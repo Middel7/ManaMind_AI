@@ -108,8 +108,14 @@ class Referentiel:
     lignes du même nom, une carte et son jeton, la première est la bonne.
     """
 
-    def __init__(self, catalogue: Iterable, frequences: Iterable, palmares: Iterable) -> None:
+    def __init__(self, catalogue: Iterable, frequences: Iterable, palmares: Iterable,
+                 traductions: Iterable = ()) -> None:
         catalogue = list(catalogue)
+        # Par carte, ses noms français : tel que `fold` l'écrit, puis tel qu'imprimé.
+        self.francais: dict[str, list[tuple[str, str]]] = {}
+        for ligne in traductions:
+            self.francais.setdefault(ligne.name, []).append(
+                (fold(ligne.printed_name), ligne.printed_name))
         self._positions: dict[str, int] = {}
         # Le nom entier d'abord, la face avant ensuite, et sans espace ni
         # ponctuation pour finir : « Bind » n'est pas « Bind // Liberate », ni
@@ -128,6 +134,10 @@ class Referentiel:
 
         self._citees: dict[str, int] = {}
         self._variantes: dict[int, list[str]] = {}
+        # {nom mal écrit, tel quel ou en clé : le nom au catalogue}. Près de quatre
+        # cents cartes ont perdu une espace dans les statistiques : « Atraxa,
+        # Praetors'Voice » passait pour absente du deck qu'elle mène.
+        self.corrections: dict[str, str] = {}
         for ligne in frequences:
             position = self._situer(ligne.card_name)
             carte = self.cartes[position]
@@ -135,6 +145,9 @@ class Referentiel:
                 frequence=max(carte.frequence, ligne.global_frequency))
             if ligne.card_name not in card_lookup_names(carte.nom):
                 self._variantes.setdefault(position, []).append(ligne.card_name)
+                if cle(ligne.card_name) != cle(carte.nom):
+                    self.corrections[ligne.card_name] = carte.nom
+                    self.corrections[cle(ligne.card_name)] = carte.nom
 
         # « Minsc & Boo, Timeless Heroes » est une seule carte, que l'ordre
         # alphabétique des paires a pu écrire « Boo, Timeless Heroes & Minsc ».
@@ -248,6 +261,14 @@ _PALMARES_SQL = text("""
     WHERE n.commander IS NOT NULL AND h.cartes IS NOT NULL
 """)
 
+_TRADUCTIONS_SQL = text("""
+    SELECT DISTINCT c.name, p.printed_name
+    FROM scryfall_card_printings p
+    JOIN scryfall_cards c ON c.id = p.card_id
+    WHERE p.lang = 'fr' AND p.printed_name IS NOT NULL AND c.type_line LIKE 'Legendary%'
+    ORDER BY c.name, p.printed_name
+""")
+
 # Les prix et les statistiques bougent au plus deux fois par jour.
 _DUREE = 3600.0
 _garde: tuple[float, Referentiel] | None = None
@@ -259,7 +280,8 @@ def _lire() -> Referentiel:
         return Referentiel(
             session.execute(_CATALOGUE_SQL).fetchall(),
             session.execute(_FREQUENCES_SQL).fetchall(),
-            session.execute(_PALMARES_SQL, {"plancher": PLANCHER}).fetchall())
+            session.execute(_PALMARES_SQL, {"plancher": PLANCHER}).fetchall(),
+            session.execute(_TRADUCTIONS_SQL).fetchall())
 
 
 def referentiel() -> Referentiel:
@@ -582,37 +604,23 @@ def composition(session, user_id: int, commander: str, mode: str = "available",
 
 # ── Par son nom ──────────────────────────────────────────────────────────────
 
-_NOMS_FRANCAIS_SQL = text("""
-    SELECT DISTINCT c.name, p.printed_name
-    FROM scryfall_card_printings p
-    JOIN scryfall_cards c ON c.id = p.card_id
-    WHERE p.lang = 'fr' AND p.printed_name ~* :motif AND c.type_line LIKE 'Legendary%'
-    ORDER BY c.name, p.printed_name
-""")
-
-
-def chercher_commandants(session, user_id: int, nom: str, motif: str,
-                         limite: int = 12) -> list[dict]:
+def chercher_commandants(session, user_id: int, saisie: str, limite: int = 12) -> list[dict]:
     """Les commandants dont le nom, anglais ou français, contient la saisie.
 
-    `nom` est la saisie telle que `fold` l'écrit, `motif` l'expression qui la
-    reconnaît dans un nom imprimé : « coeur » y trouve « Cœur ».
+    Accents, ligatures et apostrophes ne comptent pas : « wohlrajh » trouve
+    « Wöhlrajh », et « coeur » trouve « Cœur ».
     """
-    ref = referentiel()
+    ref, nom = referentiel(), fold(saisie)
     if len(nom) < 2:
         return []
-    francais: dict[str, str] = {}
-    # L'index des noms imprimés ne sert qu'à partir de trois lettres.
-    if len(nom) >= 3:
-        for ligne in session.execute(_NOMS_FRANCAIS_SQL, {"motif": motif}):
-            francais.setdefault(ligne.name, ligne.printed_name)
-
     trouves = []
     for commandant in ref.commandants.values():
         anglais = fold(commandant.nom)
-        traduit = next((francais[n] for n in commandant.cartes if n in francais), None)
+        ecrit, traduit = next((noms for carte in commandant.cartes
+                               for noms in ref.francais.get(carte, ())
+                               if nom in noms[0]), ("", None))
         if nom in anglais or traduit:
-            debut = anglais.startswith(nom) or fold(traduit or "").startswith(nom)
+            debut = anglais.startswith(nom) or ecrit.startswith(nom)
             trouves.append((not debut, -commandant.decks, commandant.nom, commandant, traduit))
     trouves.sort(key=lambda t: t[:3])
 

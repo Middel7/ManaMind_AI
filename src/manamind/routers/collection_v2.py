@@ -230,11 +230,12 @@ def api_clear(request: Request) -> Response:
 
 # ── Recherche de cartes ──────────────────────────────────────────────────────
 
-# Les lettres que l'on tape sans leur accent, ou avec un de trop. S'en tenir à celles
-# du français garde l'index utile : avec tous les accents d'Europe, les recherches
-# courantes prenaient quatre fois plus de temps.
+# Les lettres que l'on tape sans leur accent, ou avec un de trop : celles du français
+# et des noms propres du jeu (Lim-Dûl, Wöhlrajh, Andúril). S'y tenir garde l'index
+# utile : avec tous les accents d'Europe, les recherches courantes prenaient quatre
+# fois plus de temps.
 _VARIANTES = {lettre: f"[{famille}]"
-              for famille in ("aàâ", "cç", "eéèêë", "iîï", "oô", "uùûü", " \u00a0")
+              for famille in ("aàâäá", "cç", "eéèêë", "iîïí", "oôöó", "uùûüú", "nñ", " \u00a0")
               for lettre in famille}
 
 

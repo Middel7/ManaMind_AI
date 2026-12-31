@@ -7,7 +7,6 @@ la collection d'un autre — tous recevaient les propositions du compte 1.
 from __future__ import annotations
 
 import inspect
-import re
 from types import SimpleNamespace as Ligne
 
 import pytest
@@ -22,7 +21,6 @@ from manamind.card_commander_matcher import (
     PALMARES, Referentiel, cle_commandant, commandants_de_la_collection, composition,
     suggest_commanders,
 )
-from manamind.deck_import.catalogue import fold
 from manamind.disponibilite import Inventaire
 from manamind.routers import collection as routes_collection
 
@@ -69,9 +67,17 @@ PALMARES_DES_DECKS = [
 ]
 
 
+TRADUCTIONS = [
+    Ligne(name="Atraxa", printed_name="Atraxa, cœur de Wöhlrajh"),
+    Ligne(name="Esika // The Prismatic Bridge", printed_name="Esika, déesse de l'Arbre"),
+    Ligne(name="Krark", printed_name="Krark, l’édenté"),
+    Ligne(name="Une légende sans deck", printed_name="Coeur sans deck"),
+]
+
+
 @pytest.fixture(scope="module")
 def ref():
-    return Referentiel(CATALOGUE, FREQUENCES, PALMARES_DES_DECKS)
+    return Referentiel(CATALOGUE, FREQUENCES, PALMARES_DES_DECKS, TRADUCTIONS)
 
 
 @pytest.fixture
@@ -182,6 +188,14 @@ def test_une_carte_dont_le_nom_porte_une_esperluette_n_est_pas_une_paire(ref):
     assert trouve.cartes == ("Minsc & Boo, Timeless Heroes",)
     # Les statistiques l'écrivent à l'envers : c'est sous ce nom qu'on les interroge.
     assert trouve.cite == "Boo, Timeless Heroes & Minsc"
+
+
+def test_un_nom_mal_ecrit_par_les_statistiques_retrouve_celui_du_catalogue():
+    """Seuls ceux dont la clé change : la casse et le verso se comparent déjà."""
+    lu = Referentiel(CATALOGUE, [Ligne(card_name=nom, global_frequency=1.0) for nom in (
+        "Etude", "ETUDE", "Pont", "Minsc &Boo, Timeless Heroes", "Inconnue")], [])
+    assert lu.corrections == {nom: "Minsc & Boo, Timeless Heroes" for nom in (
+        "Minsc &Boo, Timeless Heroes", "minsc &boo, timeless heroes")}
 
 
 def test_un_titre_de_deck_n_est_pas_un_commandant(ref):
@@ -482,18 +496,16 @@ def test_ce_qui_manque_ne_s_achete_que_si_l_on_n_en_a_pas_de_libre(session):
     assert (atraxa["to_buy_count"], atraxa["to_buy_value"]) == (2, 80.0)
 
 
-def test_l_exemplaire_suppose_qu_un_deck_joue_est_deja_pris(session):
+def test_une_carte_supposee_reste_a_acheter_comme_dans_mes_achats(session):
+    # La déduire en silence la faisait passer pour confirmée.
     _deck(session, "a", "Krark & Sakashima", "Eclair", "Elfe")
+    _collection(session, ("Elfe", 1))
     _extension(session, "Dime")
-
-    def atraxa():
-        return _remplacants(candidate="atraxa")["candidates"][0]
-    assert atraxa()["to_buy_count"] == 2
-    _deck(session, "b", "Minsc & Boo, Timeless Heroes", "Dime")
-    assert atraxa()["to_buy_count"] == 3
-    # La fiche tire la même conclusion de ces deux champs.
-    dime = next(c for c in atraxa()["missing_cards"] if c["card_name"] == "Dime")
-    assert (dime["status"], dime["used"]) == ("assumed", 1)
+    atraxa, = _remplacants(candidate="atraxa")["candidates"]
+    assert (atraxa["missing_count"], atraxa["to_buy_count"]) == (3, 3)
+    # La fiche la dit à vérifier, et la range du même côté.
+    dime = next(c for c in atraxa["missing_cards"] if c["card_name"] == "Dime")
+    assert (dime["status"], dime["free"]) == ("assumed", 0)
 
 
 def test_tout_ce_qui_manque_se_compte():
@@ -575,29 +587,24 @@ def test_les_routes_repondent_pour_le_compte_connecte(connecte, session):
     assert _noms(trouves, "commanders")[0] == "Atraxa"
 
 
-@pytest.mark.parametrize("saisie, imprime", [
-    ("coeur", "Brigid, cœur du clachan"), ("Deesse", "Esika, déesse de l'Arbre"),
-    ("K’rrik", "K'rrik, fils de Yagmoth"),
+@pytest.mark.parametrize("saisie, trouves", [
+    ("Déesse", ["Esika // The Prismatic Bridge"]), ("deesse", ["Esika // The Prismatic Bridge"]),
+    ("CŒUR", ["Atraxa"]), ("coeur", ["Atraxa"]), ("wohlrajh", ["Atraxa"]),
+    ("l’arbre", ["Esika // The Prismatic Bridge"]), ("l'edente", ["Krark & Sakashima"]),
+    ("prismatic", ["Esika // The Prismatic Bridge"]), ("a", []), ("", []),
+    ("Atraxa, cœur de Wöhlrajh" + " et la suite" * 20, []),
 ])
-def test_un_commandant_se_cherche_comme_on_le_tape(connecte, monkeypatch, saisie, imprime):
-    """Sans ligature, sans accent, ou avec l'apostrophe d'un téléphone."""
-    recu = {}
-    monkeypatch.setattr(
-        routes_collection, "chercher_commandants",
-        lambda _session, _user_id, nom, motif, _limite: recu.update(nom=nom, motif=motif) or [])
+def test_un_commandant_se_cherche_comme_on_le_tape(connecte, saisie, trouves):
+    """Sans ligature, sans accent, avec l'apostrophe d'un téléphone, ou un nom très long."""
     reponse = connecte.get("/api/commander-search", params={"q": saisie})
-    assert reponse.json() == {"commanders": []}
-    assert recu["nom"] in fold(imprime)
-    assert re.search(recu["motif"], imprime, re.IGNORECASE)
+    assert (reponse.status_code, _noms(reponse.json(), "commanders")) == (200, trouves)
 
 
-def test_un_commandant_trouve_par_son_nom_francais_le_montre(session, monkeypatch):
-    monkeypatch.setattr(matcher, "_NOMS_FRANCAIS_SQL", text(
-        "SELECT 'Esika // The Prismatic Bridge' AS name, 'Cœur de l''Arbre' AS printed_name"
-        " WHERE :motif = 'coeur'"))
-    trouve, = matcher.chercher_commandants(session, CELUI_QUI_CHERCHE, "coeur", "coeur")
-    assert (trouve["commander"], trouve["printed_name"]) == (
-        "Esika // The Prismatic Bridge", "Cœur de l'Arbre")
+def test_un_commandant_trouve_par_son_nom_francais_le_montre(session):
+    en_francais, = matcher.chercher_commandants(session, CELUI_QUI_CHERCHE, "deesse")
+    en_anglais, = matcher.chercher_commandants(session, CELUI_QUI_CHERCHE, "bridge")
+    assert (en_francais["printed_name"], en_anglais["printed_name"]) == (
+        "Esika, déesse de l'Arbre", None)
 
 
 def test_le_deck_d_un_autre_compte_est_introuvable(connecte, session):
