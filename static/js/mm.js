@@ -209,19 +209,20 @@
     },
 
     /** Pourcentage a la francaise : virgule decimale, et pas de decimale
-     *  inutile. toFixed() ecrivait « 0.0 % » au milieu d'une page en francais. */
+     *  inutile. toFixed() ecrivait « 0.0 % » au milieu d'une page en francais.
+     *  L'espace est insecable : « 20 » finissait une ligne, « % » ouvrait l'autre. */
     pct(value, digits = 1) {
       const amount = Number(value);
       if (!isFinite(amount)) return '—';
       const rounded = Number(amount.toFixed(digits));
-      return `${rounded.toLocaleString('fr-FR', { maximumFractionDigits: digits })} %`;
+      return `${rounded.toLocaleString('fr-FR', { maximumFractionDigits: digits })}\u00a0%`;
     },
 
     /** Part des decks qui jouent une carte. Sous 1 %, un arrondi a zero
      *  laisserait croire que personne ne la joue. */
     rate(value) {
       if (!value) return 'dans aucun deck';
-      return value < 1 ? 'moins de 1 % des decks' : `${nfInt.format(Math.round(value))} % des decks`;
+      return value < 1 ? 'moins de 1\u00a0% des decks' : `${nfInt.format(Math.round(value))}\u00a0% des decks`;
     },
 
     /** "il y a 3 jours", "aujourd'hui", "il y a 2 mois" */
