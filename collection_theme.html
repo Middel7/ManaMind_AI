@@ -248,7 +248,8 @@
               ><span class="clamp-2">${esc(name)}</span></button>
           </div>
           <div class="mtg-card__meta">
-            <span title="${esc(MM.fmt.rarity(edition.rarity))}">${esc(code)}</span>
+            <span title="${esc(MM.fmt.rarity(edition.rarity))}">${esc(code)}${
+              edition.copies > 1 ? ` · ×${MM.fmt.int(edition.copies)}` : ''}</span>
             <span class="mtg-card__price ${edition.price == null ? 'dim' : ''}">${
               edition.price == null ? 'sans prix' : MM.fmt.eur(edition.price)}</span>
           </div>
