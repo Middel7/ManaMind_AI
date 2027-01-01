@@ -48,12 +48,11 @@
   .list-view .mtg-card__head { flex: 1; min-width: 0; align-items: center; }
   .list-view .mtg-card__more { margin: 0; }
   .list-view .mtg-card__meta { flex: 0 0 200px; }
-  .list-view .mtg-card__status { flex: 0 0 150px; }
   .list-view .mtg-card__control { flex: 0 0 210px; margin: 0; padding: 0; }
 
   .sentinel { height: 40px; }
 
-  /* Sous 1080 px, quatre colonnes fixes ne laissaient plus de place au nom : la
+  /* Sous 1080 px, trois colonnes fixes ne laissaient plus de place au nom : la
      miniature garde sa gauche, le reste s'empile a sa droite. */
   @media (max-width: 1080px) {
     .list-view .mtg-card { align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3); }

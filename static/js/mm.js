@@ -2100,7 +2100,7 @@
         kind, label: label || AVAILABILITY[kind].label, hint: hint || AVAILABILITY[kind].hint });
 
       if (status === 'missing') return say('missing');
-      if (status === 'assumed') return say('assumed', 'À vérifier · supposée');
+      if (status === 'assumed') return say('assumed');
 
       const sentence = countSentence(facts);
       if (deckQty > 0) {
@@ -2432,11 +2432,29 @@
       .map((action) => tileAction(entry, action)).filter(Boolean);
   }
 
+  /** Ce que l'illustration signale : une carte supposee, a verifier ou qu'elle
+   *  paraisse, et, la ou l'on compose un deck, celle que l'on n'a pas. Une carte
+   *  que l'on a ne porte rien, libre ou prise ailleurs : ecrit sous chacune, son
+   *  statut allongeait la vignette pour dire, le plus souvent, que tout va bien.
+   *  Sa fiche le garde. */
+  function tileGap({ item, options, variant, facts }) {
+    const found = MM.availability.of(item, options);
+    if (!found || found.kind === 'assumed') return found;
+    if (variant.target !== 'deck' || options.gap === false || BASIC_LAND.test(facts.name)) return null;
+    return ['missing', 'partial'].includes(found.kind) ? found : null;
+  }
+
   /* Les parties d'une vignette. Chacune rend son HTML, ou une chaine vide :
      c'est ce qui permet de n'en redessiner qu'une apres un reglage. */
   const TILE_PARTS = {
-    badges({ item, options }) {
+    badges(entry) {
+      const { item, options } = entry;
       const badges = [];
+      const gap = tileGap(entry);
+      if (gap) {
+        badges.push(`<span class="badge ${gap.kind === 'missing' ? '' : 'badge--warn'}"
+          title="${esc(gap.hint)}">${esc(gap.label)}</span>`);
+      }
       if (item.game_changer) {
         badges.push(`<span class="badge badge--warn" title="Carte de la liste officielle des `
           + 'Game Changers, prise en compte par le bracket">Game Changer</span>');
@@ -2464,12 +2482,6 @@
           : `<span class="mtg-card__price">${MM.fmt.eur(facts.price)}</span>`);
       }
       return parts.join('');
-    },
-
-    status({ item, options }) {
-      const deckQty = options.deckQty || 0;
-      return (deckQty > 0 && options.variant !== 'deck' ? MM.availability.chip('deck') : '')
-        + MM.availability.html(item, { deckQty });
     },
 
     reason({ options, facts }) {
@@ -2537,6 +2549,8 @@
    *   reason  {string}   justification courte, en texte
    *   why     {boolean}  proposer « Pourquoi cette carte ? » (data-act="why")
    *   flag, flagTitle    repere pose sur l'illustration
+   *   gap     {boolean}  faux quand l'ecran dit deja que ces cartes ne sont pas
+   *     possedees : l'illustration ne le repete pas
    *   muted   {boolean}  vignette grisee
    *   primary {string|object} remplace l'action dominante de la variante
    *   menu    {Array}    actions propres a l'ecran, en tete du menu
@@ -2588,7 +2602,6 @@
                       aria-label="Autres actions pour ${esc(name)}">${MM.icons.more}</button>` : ''}
           </div>
           ${part('meta')}
-          ${part('status')}
           ${part('reason', 'p')}
           ${part('control')}
         </div>
@@ -2665,8 +2678,7 @@
     redrawTile(Number(article.dataset.tile), entry);
   };
 
-  const FACT_FIELDS = ['owned', 'used', 'free', 'opened', 'unknown_printing', 'deck_count',
-    'status'];
+  const FACT_FIELDS = ['owned', 'used', 'free', 'unknown_printing', 'deck_count', 'status'];
 
   /** Reporte la reponse d'un reglage sur toutes les vignettes de la carte. */
   function spreadFacts(name, result, target, itemId) {

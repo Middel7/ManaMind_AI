@@ -261,8 +261,8 @@
           text: 'Il apparaît dans « Mes decks » et vous pouvez le reprendre à tout moment : rien ne '
             + 'se perd entre deux visites.' },
         { title: 'Vous composez les 99 cartes',
-          text: 'L’écran propose les cartes les plus jouées avec ce commandant et signale celles '
-            + 'que vous possédez déjà.' },
+          text: 'L’écran propose les cartes les plus jouées avec ce commandant et range à part '
+            + 'celles que vous possédez déjà.' },
       ],
       checks: [
         { strong: 'Identité de couleur :',
@@ -497,7 +497,7 @@
 
   const seen = new Map();   // ce que l'on sait des cartes montrees
 
-  function tile(card) {
+  function tile(card, options) {
     const name = nameOf(card);
     const lead = isLead(name);
     const colors = outside(card);
@@ -513,9 +513,11 @@
         card.printed_name && card.printed_name !== name ? esc(card.printed_name) : '',
       ].filter(Boolean).join(' · '),
       ...setting(card),
+      ...options,
     });
   }
-  const grid = (list) => `<div class="card-grid">${list.map(tile).join('')}</div>`;
+  const grid = (list, options) => `<div class="card-grid">${
+    list.map((card) => tile(card, options)).join('')}</div>`;
 
   /** La carte compte desormais `quantity` exemplaires dans le deck. */
   function setCount(name, quantity) {
@@ -690,7 +692,7 @@
             ${MM.availability.emptyNote(list)}
             ${list.length && !text ? '' : `<p class="muted small">${esc(list.length ? text : none)}</p>`}
             ${list.some((card) => card.status === 'assumed') ? MM.availability.legend(['assumed']) : ''}
-            ${grid(list)}` })),
+            ${grid(list, { gap: false })}` })),
         onSelect(key) { state.view = key; remember(); },
       });
     },

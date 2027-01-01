@@ -17,9 +17,6 @@
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <style>
-  /* Dans une phrase, la mention s'alignait sur son pictogramme. */
-  .sets-page .avail { vertical-align: middle; }
-
   /* Pres de quatre cents extensions : une annee par groupe, pour s'y retrouver
      sans chercher. */
   .sets-list { display: flex; flex-direction: column; gap: var(--sp-6); }
@@ -82,7 +79,7 @@
     <h1 class="h2">Mes extensions ouvertes</h1>
     <p class="muted small">Cochez celles dont vous avez ouvert des boosters. Leurs communes et peu
       communes vous seront proposées pour vos decks avec la mention
-      <span id="mention">« À vérifier »</span>, sans jamais compter comme possédées.</p>
+      <span class="badge badge--warn">À vérifier</span>, sans jamais compter comme possédées.</p>
   </div>
 
   <div class="toolbar">
@@ -125,7 +122,6 @@
   // Toute la liste tient en memoire : la recherche filtre sur place.
   const state = { ...MM.urlState.read(DEFAULTS), sets: [], opened: new Set() };
 
-  el('#mention').innerHTML = MM.availability.chip('assumed');
   field.value = state.q;
 
   const fold = (value) => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

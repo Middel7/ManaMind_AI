@@ -246,7 +246,8 @@
       text: 'Le nom français et le nom anglais conviennent tous les deux.',
       steps: [
         { title: 'Tapez les premières lettres',
-          text: 'Les cartes apparaissent au fil de la frappe. Celles que vous avez déjà le disent.' },
+          text: 'Les cartes apparaissent au fil de la frappe. La fiche d’une carte dit combien '
+            + 'vous en avez déjà.' },
         { title: 'Réglez la finition et la quantité',
           text: 'Le réglage reste d’un ajout à l’autre : faites-le une fois pour tout un lot.' },
         { title: 'Ajoutez, puis tapez la suivante',
@@ -351,7 +352,7 @@
 
   /* ── Ajout ────────────────────────────────────────────────────────────── */
 
-  const FACTS = ['owned', 'used', 'free', 'opened', 'deck_count', 'status'];
+  const FACTS = ['owned', 'used', 'free', 'deck_count', 'status'];
 
   /** Les comptes de la carte viennent du serveur ; sa vignette les reprend. */
   function showFacts(name, source) {

@@ -254,8 +254,6 @@
           </div>
           ${buyCode === code || edition.price == null ? ''
             : `<p class="mtg-card__reason">Prix de ${esc(buyCode)}, l’édition la moins chère de cette illustration</p>`}
-          ${edition.copies ? `<span><span class="badge badge--ok">Possédée ×${
-            MM.fmt.int(edition.copies)}</span></span>` : ''}
           ${edition.owned ? '' : actions(card, edition, buyCode)}
         </div>
       </article>`;

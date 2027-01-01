@@ -37,13 +37,6 @@
   .buy-line b { white-space: nowrap; }
   /* Au doigt, la zone d'appui depasse la ligne : le texte en reste au milieu. */
   .buy-grid summary { align-content: center; }
-  .buy-grid .mtg-card__note > .avail { display: flex; }
-
-  /* « Non possedee » est l'ordinaire d'une liste d'achats : ecrit sous chaque
-     carte, il noyait celles que l'on a deja et qui servent ailleurs. */
-  .buy-grid .mtg-card__status:has(.avail--muted) { display: none; }
-  /* Vue compacte : on parcourt. Seul reste le doute qui peut eviter un achat. */
-  .buy-grid.card-grid--sm .mtg-card__status { display: none; }
 
   /* Un deck et son commandant peuvent prendre deux lignes au telephone ; le
      nombre de cartes, a cote, reste sur la sienne. */
@@ -404,13 +397,6 @@
       ${rest.join('')}</details>` : '');
   }
 
-  /** Une carte sortie dans une extension ouverte est peut-etre deja la, sans
-   *  etre enregistree : autant le verifier avant d'acheter. */
-  const doubt = ({ opened, status }) => (opened && (prefs.compact || status !== 'assumed')
-    ? MM.availability.chip('assumed', { hint: 'Elle sort en commune ou peu commune dans une '
-      + 'extension que vous avez ouverte : vous en avez peut-être un exemplaire non enregistré.' })
-    : '');
-
   const CHOOSE_DECKS = { label: 'Choisir les decks analysés', hint: 'pour toute la liste',
     icon: 'decks', act: 'decks' };
 
@@ -421,7 +407,7 @@
       // ce que l'ecran dit deja.
       without: ['commander'],
       note: `<b class="buy-line accent">${fmt.int(card.to_buy)} à acheter</b>${
-        prefs.compact ? '' : wantedBy(card.decks)}${doubt(card.info)}`,
+        prefs.compact ? '' : wantedBy(card.decks)}`,
       // Une carte ajoutee se retire ; « Masquer » et le choix des decks ne
       // reglent que les suggestions, et elle resterait affichee.
       menu: card.pinned
@@ -448,14 +434,13 @@
     { unit_price: null, ...card.info, card_name: card.card_name }, {
       variant: 'buy', without: ['commander'], ...newsAction(card),
       note: `${wantedBy(card.decks)}${MM.deckEyebrow(card.commander, card.deck_name)
-        ? `<span class="buy-line dim">${esc(card.deck_name)}</span>` : ''}${doubt(card.info)}`,
+        ? `<span class="buy-line dim">${esc(card.deck_name)}</span>` : ''}`,
       menu: ['buy', CHOOSE_DECKS],
       data: { index: card.index },
     });
 
   function leadTile(name) {
-    // Le commandant est la pour se relire, pas pour s'acheter : ni prix, ni
-    // disponibilite.
+    // Le commandant est la pour se relire, pas pour s'acheter : ni prix, ni repere.
     const { unit_price, status, ...lead } = leads[name] || {};
     return MM.cardTile({ ...lead, card_name: name }, {
       variant: 'buy', without: ['buy', 'manage', 'sell', 'commander'],
@@ -599,16 +584,11 @@
     },
   };
 
-  // Rien a en dire tant que la collection est vide. La vue compacte ne montre pas
-  // les cartes deja utilisees : elle n'en parle pas non plus.
-  const OWNED_HELP = [
-    { icon: 'layers', strong: 'Déjà utilisée :',
-      text: 'vous la possédez, mais vos decks utilisent tous vos exemplaires. '
-        + 'Sans mention, vous ne la possédez pas.' },
-    { icon: 'help', strong: 'À vérifier :',
-      text: 'elle sort en commune ou peu commune dans une extension que vous avez ouverte. '
-        + 'Vous en avez peut-être un exemplaire non enregistré.' },
-  ];
+  // Une carte sortie dans une extension ouverte est peut-etre deja la, sans etre
+  // enregistree : autant le verifier avant d'acheter.
+  const MAYBE_HELP = { icon: 'help', strong: 'À vérifier, sur l’illustration :',
+    text: 'la carte sort en commune ou peu commune dans une extension que vous avez ouverte. '
+      + 'Vous en avez peut-être un exemplaire non enregistré.' };
 
   /** Une vue sans carte dit pourquoi, et quoi faire ensuite. */
   function nothing() {
@@ -678,8 +658,7 @@
     el('#help').hidden = !any || !cards.length;
     if (any) {
       el('#help .fold__body').innerHTML = MM.legend([...VIEWS[vue].help,
-        ...(cards.some((card) => card.info.status !== 'unknown')
-          ? OWNED_HELP.slice(prefs.compact ? 1 : 0) : [])]);
+        ...(cards.some((card) => card.info.status === 'assumed') ? [MAYBE_HELP] : [])]);
     }
     // On exporte ce qu'on a decide d'acheter, et l'onglet entier : pas les
     // nouveautes, qui ne sont que proposees.

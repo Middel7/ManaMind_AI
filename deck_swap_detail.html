@@ -88,10 +88,7 @@
         // Le bandeau compte les achats de la meme facon : tout ce qui n'est pas libre.
         (card) => (card.free || !known
           ? { variant: 'analysis', move: 'add', deckQty: card.deck_quantity, note: rate(card) }
-          : { variant: 'buy', note: rate(card),
-            // Son repere dit « a verifier », pas que l'exemplaire suppose est pris.
-            reason: card.status === 'assumed' && card.used
-              ? 'Un de vos decks la joue déjà.' : '' })) },
+          : { variant: 'buy', note: rate(card) })) },
     ];
   }
 

@@ -1235,7 +1235,8 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 }
 .mtg-card__badges .badge {
   background: var(--overlay); pointer-events: auto;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  /* Sur une petite vignette, « Non possedee » etait tranche au milieu d'un mot. */
+  max-width: 100%; white-space: normal;
 }
 
 .mtg-card__foot {
@@ -1295,8 +1296,6 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   font-variant-numeric: tabular-nums;
 }
 .mtg-card__price.dim { color: var(--text-3); }
-
-.mtg-card__status { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); }
 
 .mtg-card__reason {
   display: flex;
