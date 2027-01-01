@@ -13,7 +13,7 @@ Ce fichier-ci ne la résume pas — il fixe les règles à tenir en écrivant du
 
 ```powershell
 .venv\Scripts\python.exe start.py        # serveur sur 127.0.0.1:8080
-.venv\Scripts\python.exe -m pytest       # 1 287 tests, ~6 s
+.venv\Scripts\python.exe -m pytest       # 1 297 tests, ~6 s
 ```
 
 - **Jamais `uv run`** : numba 0.53.1 (via umap-learn) casse la résolution en 3.12.

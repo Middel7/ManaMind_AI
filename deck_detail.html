@@ -1292,7 +1292,7 @@
       return;
     }
     host.innerHTML = `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(6)}</div>`;
-    const pinned = new Set();
+    const pinned = new Map();
     let others;
     let info;
     try {
@@ -1300,13 +1300,10 @@
         .flatMap((card) => card.color_identity || []))].join('');
       const [possible, pins] = await Promise.all([
         MM.api.get('/api/v2/game-changers' + MM.api.qs({ identity, commander: deck.commander })),
-        // Seules les cartes mises de cote pour ce deck : une carte voulue pour
-        // un autre n'est pas a acheter pour celui-ci. Sans reponse, tout reste
-        // dans les possibles.
-        MM.api.get('/api/v2/buylist/pinned' + MM.api.qs({ deck_id: deckId }))
-          .catch(() => ({ cards: [] })),
+        // Sans reponse, tout reste dans les possibles.
+        MM.api.get('/api/v2/buylist/pinned').catch(() => ({ decks: {} })),
       ]);
-      pins.cards.forEach((name) => pinned.add(cardKey(name)));
+      Object.entries(pins.decks).forEach(([name, decks]) => pinned.set(cardKey(name), decks));
       others = possible.cards;
       info = await MM.resolveCards(others.map((card) => card.card_name), { deckId });
     } catch (error) {
@@ -1314,7 +1311,10 @@
       return;
     }
 
-    const isPinned = (card) => pinned.has(cardKey(card.card_name));
+    // Seules les cartes mises de cote pour ce deck : une carte voulue pour un autre,
+    // ou sans dire lequel, n'est pas a acheter pour celui-ci.
+    const isPinned = (card) => (pinned.get(cardKey(card.card_name)) || []).includes(deckId);
+    const listed = (name) => MM.inBuylist(pinned.get(cardKey(name)));
     const wantedMenu = (added) => [
       ...(added ? [] : [{ label: 'Ajouter au deck', act: 'include', icon: 'plus' }]),
       { label: 'Retirer de ma buylist', act: 'buylist', icon: 'check' },
@@ -1329,7 +1329,7 @@
       };
       return MM.cardTile({ ...info[name], card_name: name }, isPinned(card)
         ? { ...shared, variant: 'buy', menu: wantedMenu(shared.deckQty) }
-        : { ...shared, variant: 'analysis', move: 'add', buylist: false });
+        : { ...shared, variant: 'analysis', move: 'add', buylist: listed(name) });
     }
 
     const grid = (list) => `<div class="card-grid">${list.map(tile).join('')}</div>`;
@@ -1351,11 +1351,17 @@
     draw();
     if (host.isConnected) changersWindow.push(() => MM.keepFocus(draw));
 
+    // Le geste vient d'ici ou de la fiche d'une carte, ouverte par-dessus.
+    document.addEventListener('mm:buylist-change', function follow({ detail }) {
+      if (!host.isConnected) { document.removeEventListener('mm:buylist-change', follow); return; }
+      pinned.set(cardKey(detail.card_name), detail.decks);
+      MM.keepFocus(draw);
+    });
+
     host.addEventListener('click', async (event) => {
       const button = event.target.closest('[data-act="buylist"], [data-act="include"]');
       if (!button) return;
       const { act, card: name } = button.dataset;
-      const key = cardKey(name);
       try {
         if (act === 'include') {
           const result = await MM.api.post('/api/deck-card/add',
@@ -1369,17 +1375,7 @@
           MM.toast.ok(`${name} ajoutée à ${deck.name}.`);
           return;
         }
-        if (pinned.has(key)) {
-          await MM.api.del('/api/v2/buylist/pinned'
-            + MM.api.qs({ card_name: name, deck_id: deckId }));
-          pinned.delete(key);
-          MM.toast.ok(`${name} n’est plus à acheter pour ce deck.`);
-        } else {
-          await MM.api.post('/api/v2/buylist/pinned', { card_name: name, deck_id: deckId });
-          pinned.add(key);
-          MM.toast.ok(`${name} ajoutée à votre buylist pour ce deck.`);
-        }
-        MM.keepFocus(draw);
+        await MM.toggleBuylist(name, listed(name));
       } catch (error) {
         MM.toast.error(error.message);
       }

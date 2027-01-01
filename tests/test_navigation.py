@@ -140,6 +140,34 @@ def test_une_miniature_de_carte_a_sa_pastille_a_cote_du_nom():
     assert [nom for nom, source in miniatures.items() if "MM.gameChanger(" not in source] == []
 
 
+def test_un_ecran_qui_montre_la_buylist_suit_la_fiche_d_une_carte():
+    """La fiche s'ouvre par-dessus lui et y ajoute la carte : sans l'écouter, il proposait
+    encore d'ajouter celle qui venait de l'être."""
+    socle = (ROOT / "static/js/mm.js").read_text(encoding="utf-8")
+    assert re.search(r"<button[^>]* data-buylist", socle)
+    assert "new CustomEvent('mm:buylist-change'" in socle
+    lecture = re.compile(r"/api/v2/buylist(?:/pinned)?'|/api/dashboard/shopping'")
+    ecrans = {page.name: source for page in PAGES
+              for source in [page.read_text(encoding="utf-8")] if lecture.search(source)}
+    assert {"improve.html", "deck_detail.html", "collection_theme.html",
+            "collection_buylist.html", "dashboard.html"} <= set(ecrans)
+    assert [nom for nom, source in ecrans.items() if "'mm:buylist-change'" not in source] == []
+
+
+def test_une_carte_montree_pour_un_deck_ouvre_sa_fiche_pour_lui():
+    """Sans lui, la carte s'ajoutait à la Buylist pour tous les decks. Une page qui n'en
+    regarde qu'un le dit au socle ; les autres, à chaque vignette."""
+    socle = (ROOT / "static/js/mm.js").read_text(encoding="utf-8")
+    assert "MM.cardDetail(name, { itemId, deck })" in socle
+    assert "options.deck || MM.deckContext" in socle
+    assert [page for page in ("dashboard.html", "collection_buylist.html", "collection_unused.html")
+            if not re.search(r"deck: \{ deck_id: card\.(best\.)?deck_id, name: card",
+                             (ROOT / page).read_text(encoding="utf-8"))] == []
+    assert [page for page in ("deck_detail.html", "improve.html", "deck_swap.html",
+                              "deck_swap_detail.html", "deck_new.html")
+            if "MM.deckContext = " not in (ROOT / page).read_text(encoding="utf-8")] == []
+
+
 def test_chaque_appel_a_une_route(client):
     """Verbe compris : une route qui change de méthode casse la page sans bruit."""
     import server

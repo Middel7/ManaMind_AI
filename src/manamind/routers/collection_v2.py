@@ -598,6 +598,8 @@ def api_card_detail(card_name: str, request: Request) -> Response:
     Rassemblee en une route pour la fenetre de detail, qui s'ouvre depuis
     n'importe quel ecran et n'a que le nom de la carte pour point de depart.
     """
+    from manamind.buylist import pinned_decks
+
     user = _user(request)
 
     with SessionLocal() as session:
@@ -746,6 +748,9 @@ def api_card_detail(card_name: str, request: Request) -> Response:
              "unit_price": _num(r.unit_price)}
             for r in items
         ],
+        # Les decks pour lesquels elle est dans la buylist, ajoutée à la main :
+        # aucun si elle vaut pour tous, null si elle n'y est pas.
+        "buylist": pinned_decks(user["id"], card.name),
         # Exemplaires que chaque deck engage : c'est ce qui explique qu'une
         # carte possédée ne soit plus libre.
         "decks": [{"deck_id": r.deck_id, "name": r.name,

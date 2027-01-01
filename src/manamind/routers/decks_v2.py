@@ -781,21 +781,26 @@ async def api_buylist_set_decks(request: Request) -> Response:
 
 
 @router.get("/api/v2/buylist/pinned")
-def api_buylist_pinned(request: Request, deck_id: str | None = None) -> Response:
-    """Cartes ajoutées à la main à la buylist, ou seulement pour un deck.
+def api_buylist_pinned(request: Request) -> Response:
+    """Cartes ajoutées à la main à la buylist, et les decks pour lesquels elles
+    l'ont été : aucun si la carte vaut pour tous.
 
-    Lecture légère, sans recalcul de la buylist : l'écran d'analyse n'en a
-    besoin que pour marquer les cartes déjà ajoutées.
+    Lecture légère, sans recalcul de la buylist : les écrans n'en ont besoin
+    que pour marquer les cartes déjà ajoutées.
     """
     from manamind.buylist import list_pinned
 
-    return _json_response({"cards": list_pinned(_user(request)["id"], deck_id or None)})
+    pinned = list_pinned(_user(request)["id"])
+    return _json_response({"cards": list(pinned), "decks": pinned})
 
 
 @router.post("/api/v2/buylist/pinned")
 async def api_buylist_pin(request: Request) -> Response:
-    """Ajoute une carte à la buylist, où elle reste jusqu'à son retrait."""
-    from manamind.buylist import pin_card
+    """Ajoute une carte à la buylist, où elle reste jusqu'à son retrait.
+
+    `decks` : ceux pour lesquels elle y est désormais, aucun si elle vaut pour tous.
+    """
+    from manamind.buylist import pin_card, pinned_decks
 
     user = _user(request)
     try:
@@ -809,7 +814,8 @@ async def api_buylist_pin(request: Request) -> Response:
     name = pin_card(user["id"], card_name, deck_id)
     if name is None:
         return _json_response({"error": f"Carte inconnue : {card_name}"}, status_code=404)
-    return _json_response({"ok": True, "card_name": name})
+    return _json_response({"ok": True, "card_name": name,
+                           "decks": pinned_decks(user["id"], name)})
 
 
 @router.delete("/api/v2/buylist/pinned")
@@ -819,13 +825,16 @@ def api_buylist_unpin(request: Request, card_name: str,
     """Retire de la buylist une carte ajoutée à la main, ou d'un seul deck.
 
     `keep_for` (identifiants séparés par des virgules) : les decks qui gardent
-    la carte quand elle avait été ajoutée sans deck.
+    la carte quand elle avait été ajoutée sans deck. La réponse donne dans `decks`
+    ceux qui l'attendent encore, null si elle a quitté la buylist.
     """
-    from manamind.buylist import unpin_card
+    from manamind.buylist import pinned_decks, unpin_card
 
+    user = _user(request)
     keep = [d for d in (keep_for or "").split(",") if d.strip()]
-    return _json_response({"ok": True, "removed": unpin_card(
-        _user(request)["id"], card_name, deck_id or None, keep or None)})
+    removed = unpin_card(user["id"], card_name, deck_id or None, keep or None)
+    return _json_response({"ok": True, "removed": removed,
+                           "decks": pinned_decks(user["id"], card_name)})
 
 
 @router.get("/api/v2/hidden-moves")

@@ -530,20 +530,39 @@
   const traps = [];
 
   /** L'element qui en remplace un autre apres un nouveau dessin : meme id, ou
-   *  memes data-* dans la vignette de la meme carte. Null s'il n'y en a pas. */
+   *  memes data-* dans la vignette de la meme carte. Une carte qui a quitte la
+   *  liste passe la main a sa voisine. Null s'il n'y en a pas. */
   function twin(old) {
     // La page montre souvent la meme carte derriere une fenetre, hors d'atteinte.
     const scope = traps[traps.length - 1] || document;
+    const cards = els('.mtg-card', scope);
     const card = old.closest('.mtg-card');
     const name = card && card.dataset.name;
     // Le bouton actionne porte encore sa marque d'attente ; son remplacant, non.
     const same = Object.entries(old.dataset).filter(([key]) => key !== 'busy').map(([key, value]) =>
       `[data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}="${
         CSS.escape(value)}"]`).join('');
-    const root = name ? els('.mtg-card', scope).find((item) => item.dataset.name === name) : scope;
+    // Une carte a parfois plusieurs vignettes, une par deck, par edition ou par ligne
+    // de la collection : celle du meme groupe d'abord, et du meme rang.
+    const group = (item) => (item.closest('[data-group]') || item).dataset.group;
+    const alike = name ? cards.filter((item) => item.dataset.name === name) : [];
+    const close = alike.filter((item) => group(item) === group(card));
+    const root = name ? close.find((item) => item.dataset.index === card.dataset.index
+      && item.dataset.id === card.dataset.id) || close[0] || alike[0] : scope;
     return (old.id && document.getElementById(old.id))
       || (root && same && el(`${same}:not(:disabled)`, root))
-      || (root && name && el('.mtg-card__name', root)) || null;
+      || (root && name && el('.mtg-card__name', root))
+      || (!root && neighbour(card, cards)) || null;
+  }
+
+  /** La carte la plus proche, encore dans la liste, de celle qui l'a quittee : la
+   *  suivante d'abord. L'ancienne liste se relit entiere, son groupe a pu se vider. */
+  function neighbour(card, cards) {
+    const row = els('.mtg-card', card.getRootNode());
+    const at = row.indexOf(card);
+    const near = [...row.slice(at + 1), ...row.slice(0, at).reverse()]
+      .find((item) => cards.some((other) => other.dataset.name === item.dataset.name));
+    return near && twin(near);
   }
 
   function trapFocus(container) {
@@ -582,7 +601,8 @@
       // Le declencheur a pu etre redessine pendant que la fenetre etait ouverte.
       const back = previous && previous !== document.body
         && (previous.isConnected ? previous : twin(previous));
-      if (back) back.focus();
+      // Sa carte a pu changer de place : on ne la suit pas a l'autre bout de la liste.
+      if (back) back.focus({ preventScroll: back !== previous });
       // Il a disparu avec sa liste : la page reprend la main plutot que de
       // renvoyer Tab tout en haut du document.
       else if (el('#page')) {
@@ -2546,6 +2566,8 @@
    *   menu    {Array}    actions propres a l'ecran, en tete du menu
    *   without {Array}    actions communes a ne pas proposer ici
    *   buylist {boolean|null} la carte est-elle dans la Buylist ; null : inconnu
+   *   deck    {object}   { deck_id, name } : celui pour lequel la carte est proposee,
+   *     sur une page qui en montre plusieurs ; sa fiche s'ouvre alors pour lui
    *   data    {object}   attributs data-* poses sur la vignette
    *
    * Une action s'ecrit { label, act, icon, hint, href, external, danger } ;
@@ -2783,6 +2805,43 @@
     }
   }, true);
 
+  /* ══ Ajout a la Buylist ════════════════════════════════════════════════ */
+
+  /** La carte est-elle dans la Buylist, pour ce deck s'il y en a un ?
+   *  @param {string[]|null} decks ceux pour lesquels elle y a ete mise : vide, elle
+   *    vaut pour tous ; null, elle n'y est pas */
+  MM.inBuylist = (decks, deck = MM.deckContext) => Boolean(decks)
+    && (!deck || !decks.length || decks.includes(deck.deck_id));
+
+  /**
+   * Ajoute une carte a la Buylist, ou l'en retire : un seul geste pour la fiche d'une
+   * carte et les menus. Depuis un deck, il ne vaut que pour lui ; un autre qui l'attend
+   * la garde. Un ecran qui montre la Buylist se met a jour en ecoutant
+   * « mm:buylist-change ».
+   *
+   * @param {string} name
+   * @param {boolean} listed elle y est deja : le geste l'en retire
+   * @param {{deck_id: string, name: string}|null} deck sans son nom, c'est « ce deck »
+   * @returns {Promise<string[]|null>} les decks pour lesquels elle y est desormais
+   */
+  MM.toggleBuylist = async function (name, listed, deck = MM.deckContext) {
+    const target = { card_name: name, deck_id: deck ? deck.deck_id : null };
+    const { decks } = listed
+      ? await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs(target))
+      : await MM.api.post('/api/v2/buylist/pinned', target);
+    // Sortie de la Buylist, la carte n'y est plus pour aucun deck.
+    const aim = deck && decks ? ` pour ${deck.name ? `«\u00a0${deck.name}\u00a0»` : 'ce deck'}` : '';
+    MM.toast.ok(`${name} ${listed ? 'retirée de' : 'ajoutée à'} votre buylist${aim}.`);
+    // Le menu des vignettes de la carte propose desormais le geste inverse.
+    const key = cardKey(name);
+    tiles.forEach(({ key: own, options }) => {
+      if (own === key && options.buylist != null) options.buylist = MM.inBuylist(decks, options.deck);
+    });
+    document.dispatchEvent(new CustomEvent('mm:buylist-change', {
+      detail: { card_name: name, decks } }));
+    return decks;
+  };
+
   /** Langues d'un exemplaire, avec les codes de Scryfall. */
   const LANGUAGES = {
     en: 'Anglais', fr: 'Français', de: 'Allemand', it: 'Italien',
@@ -2811,6 +2870,8 @@
    * @param {object} options
    *   itemId {number} ligne de collection d'ou la fiche est ouverte : la
    *     fiche s'ouvre alors sur le choix de l'edition de cet exemplaire
+   *   deck {{deck_id: string, name: string}} deck pour lequel la carte etait
+   *     proposee ; a defaut, celui que la page regle
    */
   /** Regroupe des impressions par illustration, dans l'ordre ou chaque
    *  illustration apparait pour la premiere fois. Une impression sans
@@ -2836,6 +2897,8 @@
       title: name, wide: 'xl',
       body: '<p class="muted">Chargement…</p>',
     });
+    // Celui de la vignette d'abord : l'accueil et les nouveautes en visent plusieurs.
+    const deck = options.deck || MM.deckContext;
 
     let data;
     async function load() {
@@ -2906,9 +2969,9 @@
         || chosen || usualCheapest || usual[0] || cheapest || printings[0] || {};
 
       // Exemplaires dans le deck affiche, quand la fiche s'ouvre depuis lui.
-      const deck = MM.deckContext;
       const inDeck = deck && data.decks.find((d) => d.deck_id === deck.deck_id);
       const here = inDeck ? inDeck.quantity || 1 : 0;
+      const listed = MM.inBuylist(data.buylist, deck);
 
       const stats = [];
       if (card.power != null) stats.push(`${esc(card.power)}/${esc(card.toughness)}`);
@@ -3038,6 +3101,9 @@
             </div>
 
             <div class="card-detail__market">
+              <button class="btn btn--sm btn--outline" type="button" data-buylist
+                >${listed ? `${MM.icons.check}<span>Retirer de ma buylist</span>`
+                  : `${MM.icons.plus}<span>Ajouter à ma buylist</span>`}</button>
               <a class="btn btn--sm" target="_blank" rel="noopener"
                  href="${esc(MM.market.buy(card.name))}"
                 >Acheter<span class="sr-only"> sur Cardmarket (nouvel onglet)</span></a>
@@ -3269,6 +3335,16 @@
         return;
       }
 
+      const buylist = event.target.closest('[data-buylist]');
+      if (buylist) {
+        write(async () => {
+          data.buylist = await MM.toggleBuylist(data.card.name,
+            MM.inBuylist(data.buylist, deck), deck);
+          redraw(buylist);
+        });
+        return;
+      }
+
       const add = event.target.closest('[data-add]');
       if (add) {
         const printing = data.printings.find((p) => p.scryfall_id === add.dataset.add);
@@ -3320,6 +3396,7 @@
 
     const tile = label.closest('.mtg-card');
     const itemId = tile && tile.dataset.id ? Number(tile.dataset.id) : null;
+    const { deck } = (tile && tiles.get(Number(tile.dataset.tile)) || {}).options || {};
     const name = label.dataset.cardDetail
       || (label.classList.contains('mtg-card__frame')
         ? (tile && tile.dataset.name)
@@ -3327,7 +3404,7 @@
     if (!name) return;
     event.preventDefault();
     event.stopPropagation();
-    MM.cardDetail(name, { itemId });
+    MM.cardDetail(name, { itemId, deck });
   }, true);
 
   /** Squelettes de chargement pour une grille de cartes. */
