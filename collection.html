@@ -53,6 +53,9 @@
   .coll-filters { flex-direction: column; gap: var(--sp-4); }
   .filter-row { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
   .filter-row > .filter-group { min-width: 180px; }
+  /* La pastille « GC » tient dans la ligne du texte : avec ses marges, elle rendait
+     ce choix plus haut que les autres. */
+  .coll-filters .badge--gc { padding-block: 0; border-width: 0; }
 
   /* Vue liste : plus dense, utile au-dela de quelques centaines de cartes. Les
      colonnes ont une largeur fixe pour que l'oeil descende sur une meme
@@ -147,6 +150,15 @@
       </div>
     </div>
     <div class="filter-row">
+      <div class="filter-group" role="group" aria-label="Bracket">
+        <span class="label">Bracket</span>
+        <div class="chips">
+          <button class="chip" type="button" data-key="game_changer" data-value="yes" aria-pressed="false"
+                  title="Cartes de la liste officielle, prises en compte par le bracket d’un deck">
+            <span class="badge badge--gc" aria-hidden="true">GC</span> Game Changers
+            <span class="chip__count" id="changersCount"></span></button>
+        </div>
+      </div>
       <div class="filter-group" role="group" aria-label="Rareté">
         <span class="label">Rareté</span>
         <div class="chips" id="rarityChips"></div>
@@ -158,18 +170,18 @@
       <div class="filter-group" role="group" aria-label="Disponibilité">
         <span class="label">Disponibilité</span>
         <div class="chips" id="deckChips">
-          <button class="chip" type="button" data-deck="free" aria-pressed="false"
+          <button class="chip" type="button" data-key="in_deck" data-value="free" aria-pressed="false"
                   title="Au moins un exemplaire qu’aucun deck n’utilise">Disponible</button>
-          <button class="chip" type="button" data-deck="taken" aria-pressed="false"
+          <button class="chip" type="button" data-key="in_deck" data-value="taken" aria-pressed="false"
                   title="Tous vos exemplaires sont dans des decks">Déjà utilisée</button>
-          <button class="chip" type="button" data-deck="yes" aria-pressed="false">Dans un deck</button>
-          <button class="chip" type="button" data-deck="no" aria-pressed="false">Dans aucun deck</button>
+          <button class="chip" type="button" data-key="in_deck" data-value="yes" aria-pressed="false">Dans un deck</button>
+          <button class="chip" type="button" data-key="in_deck" data-value="no" aria-pressed="false">Dans aucun deck</button>
         </div>
       </div>
       <div class="filter-group" role="group" aria-label="Édition" id="editionFilter" hidden>
         <span class="label">Édition</span>
         <div class="chips">
-          <button class="chip" type="button" data-edition="unknown" aria-pressed="false"
+          <button class="chip" type="button" data-key="edition" data-value="unknown" aria-pressed="false"
                   title="Exemplaires dont l’édition n’a jamais été renseignée">
             À préciser <span class="chip__count" id="unknownCount"></span></button>
         </div>
@@ -210,7 +222,7 @@
   // rouvrir un lien garde, rend la meme liste.
   const DEFAULTS = {
     search: '', sort: 'value', colors: [], types: [], rarities: [], finishes: [],
-    set: '', in_deck: '', edition: '',
+    set: '', in_deck: '', edition: '', game_changer: '',
   };
   const state = {
     ...MM.urlState.read(DEFAULTS),
@@ -220,6 +232,12 @@
     done: false,
     view: localStorage.getItem('mm_collection_view') || 'grid',
   };
+  // Une valeur d'adresse qu'aucune pastille ne propose ne filtre rien : gardee, elle
+  // se rappelait comme un filtre pose.
+  ['in_deck', 'edition', 'game_changer'].forEach((key) => {
+    const offered = MM.els(`#filters [data-key="${key}"]`).map((chip) => chip.dataset.value);
+    if (!offered.includes(state[key])) state[key] = '';
+  });
 
   const results = MM.el('#results');
   const place = MM.place(() => ({ count: state.offset }));
@@ -287,6 +305,9 @@
       });
 
       showUnknown(facets.unknown_printing);
+      // Sans aucun Game Changer, le choix reste, a zero : absent, il laissait croire
+      // que la collection ne se filtre pas ainsi.
+      MM.el('#changersCount').textContent = MM.fmt.int(facets.game_changers);
       // Le rappel nomme l'extension filtree : son nom vient d'arriver.
       syncChips();
       filters.refresh();
@@ -302,15 +323,14 @@
     MM.el('#unknownCount').textContent = MM.fmt.int(count);
   }
 
+  /** Un filtre a plusieurs valeurs est une liste, un filtre a une seule un texte. */
+  const isOn = ({ key, value }) => [].concat(state[key]).includes(value);
+
   /** Les pastilles suivent l'etat, d'ou que vienne le changement : un clic, une
    *  suppression dans le rappel des filtres, une remise a zero. */
   function syncChips() {
-    MM.els('#filters .chip').forEach((chip) => {
-      const { key, value, deck, edition } = chip.dataset;
-      const on = key ? state[key].includes(value)
-        : (deck ? state.in_deck === deck : state.edition === edition);
-      chip.setAttribute('aria-pressed', String(on));
-    });
+    MM.els('#filters .chip').forEach((chip) =>
+      chip.setAttribute('aria-pressed', String(isOn(chip.dataset))));
     MM.el('#setSelect').value = state.set;
   }
   syncChips();
@@ -322,6 +342,9 @@
     Object.keys(LABELS).forEach((key) => state[key].forEach((value) => list.push({
       label: LABELS[key](value),
       clear: change(() => { state[key] = state[key].filter((other) => other !== value); }) })));
+    if (state.game_changer) {
+      list.push({ label: 'Game Changers', clear: change(() => { state.game_changer = ''; }) });
+    }
     if (state.in_deck) {
       list.push({ label: DECK_LABELS[state.in_deck] || state.in_deck,
                   clear: change(() => { state.in_deck = ''; }) });
@@ -344,7 +367,7 @@
     active: activeFilters,
     reset() {
       state.colors = []; state.types = []; state.rarities = []; state.finishes = [];
-      state.set = ''; state.in_deck = ''; state.edition = '';
+      state.set = ''; state.in_deck = ''; state.edition = ''; state.game_changer = '';
       syncChips();
       reload();
     },
@@ -358,16 +381,10 @@
     const chip = event.target.closest('.chip');
     if (!chip) return;
 
-    if (chip.dataset.edition) {
-      state.edition = state.edition ? '' : chip.dataset.edition;
-    } else if (chip.dataset.deck) {
-      const value = chip.dataset.deck;
-      state.in_deck = state.in_deck === value ? '' : value;
-    } else {
-      const { key, value } = chip.dataset;
-      state[key] = state[key].includes(value)
-        ? state[key].filter((other) => other !== value) : [...state[key], value];
-    }
+    const { key, value } = chip.dataset;
+    const on = isOn(chip.dataset);
+    if (!Array.isArray(state[key])) state[key] = on ? '' : value;
+    else state[key] = on ? state[key].filter((other) => other !== value) : [...state[key], value];
     syncChips();
     reload();
   });
@@ -469,7 +486,7 @@
       search: state.search, sort: state.sort,
       colors: state.colors, types: state.types, rarities: state.rarities,
       finishes: state.finishes, sets: state.set, in_deck: state.in_deck,
-      edition: state.edition,
+      edition: state.edition, game_changer: state.game_changer,
       limit, offset: state.offset,
     });
 
