@@ -627,7 +627,7 @@
     // trop peu joues pour qu'un taux ait un sens : il peut n'y avoir rien a montrer.
     el('#news').innerHTML = news && news.cards.length ? `
       <section class="section">
-        ${head('preconisations', 'Préconisations d’achat pour vos decks', `<a class="btn btn--sm"
+        ${head('nouvelles', 'Nouvelles cartes qui renforceraient vos decks', `<a class="btn btn--sm"
           href="${esc(news.href)}">Voir ${news.count > 1
             ? `les ${int(news.count)} nouveautés` : 'la nouveauté'}</a>`)}
         <p class="muted small">Des cartes sorties depuis moins de ${

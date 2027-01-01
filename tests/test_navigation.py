@@ -78,6 +78,14 @@ def test_aucun_lien_interne_mort(client):
     assert morts == {}
 
 
+def test_aucun_lien_n_ouvre_une_reponse_de_l_api():
+    """Le numéro de version menait à une page de données brutes, hors du site."""
+    bruts = [f"{fichier.name} {adresse}" for fichier in (*PAGES, *SCRIPTS)
+             for adresse in re.findall(r"href\s*=\s*[\"'`](/api/[^\"'`]*)",
+                                       fichier.read_text(encoding="utf-8"))]
+    assert bruts == []
+
+
 def test_aucun_fichier_statique_manquant():
     absents = {adresse: f"{fichier}:{ligne}" for fichier, ligne, _, adresse in _adresses()
                if adresse.startswith("/static/") and VARIABLE not in adresse

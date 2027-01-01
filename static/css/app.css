@@ -300,32 +300,15 @@ button.nav__item { width: 100%; }
 
 .topbar__burger { display: none; }
 
-/* Numero de version, ancre en haut a droite de la fenetre. Discret par
-   defaut, lisible au survol : il sert a verifier, pas a etre lu sans cesse. */
-/* Coin haut droit : le zoom des cartes et le numero de version, alignes par un
-   conteneur plutot que deux ancrages fixes calcules l'un d'apres l'autre.
-   Au-dessus de tout : le numero doit rester lisible meme sur une modale,
-   puisqu'il sert justement a verifier qu'on regarde la bonne version. */
+/* Coin haut droit de la fenetre : le zoom des cartes. Au-dessus des fenetres
+   ouvertes, parce qu'il regle aussi les cartes qu'elles montrent. */
 .corner {
   position: fixed; top: 6px; right: 10px;
   z-index: var(--z-toast);
-  display: flex; align-items: center; gap: var(--sp-2);
+  display: flex;
 }
-.version-tag {
-  padding: 1px 7px;
-  border-radius: var(--r-full);
-  background: var(--overlay);
-  border: 1px solid var(--line);
-  color: var(--text-3);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  text-decoration: none;
-  position: relative;
-}
-.version-tag:hover { color: var(--text); }
 
-/* Reglage du zoom des cartes : moins, pourcentage, plus. Meme pastille que le
-   numero de version voisin, pour que le coin reste d'un seul tenant. */
+/* Reglage du zoom des cartes : moins, pourcentage, plus. */
 .zoom {
   display: inline-flex; align-items: center; gap: var(--sp-1);
   padding: 1px var(--sp-1);
@@ -353,11 +336,9 @@ button.nav__item { width: 100%; }
    est deja occupe par la barre du haut. */
 .sidebar .zoom { display: none; align-self: flex-start; margin: var(--sp-2) var(--sp-3); }
 
-/* Sous 860 px, la barre du haut occupe ce coin : le zoom passe dans le menu, et
-   le numero de version se range a gauche de l'avatar. */
+/* Sous 860 px, la barre du haut occupe ce coin : le zoom passe dans le menu. */
 @media (max-width: 860px) {
-  .corner { top: 0; right: 60px; height: var(--topbar-h); }
-  .corner .zoom { display: none; }
+  .corner { display: none; }
   .sidebar .zoom { display: inline-flex; }
 }
 
@@ -2739,17 +2720,9 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .autocomplete__item { min-height: var(--tap); }
   .autocomplete__list { max-height: 50dvh; overscroll-behavior: contain; }
 
-  /* Le numero de version doit rester ce petit reperage discret du coin : le
-     grossir en ferait un element de l'interface, ce qu'il n'est pas. Seule sa
-     zone sensible s'etend, par un calque invisible autour de lui — 12 px de
-     debord de chaque cote, soit 45 px de haut pour une pastille de 21. */
-  .version-tag::after {
-    content: "";
-    position: absolute;
-    inset: -12px;
-  }
-  /* Meme principe pour le zoom : 24 px dessines, 44 sous le doigt, sans
-     empieter l'un sur l'autre a l'horizontale que de la moitie de l'ecart. */
+  /* Les boutons du zoom restent petits, seule leur zone sensible s'etend, par un
+     calque invisible : 24 px dessines, 44 sous le doigt, sans empieter l'un sur
+     l'autre a l'horizontale que de la moitie de l'ecart. */
   .zoom__btn { position: relative; }
   .zoom__btn::before { content: ""; position: absolute; inset: -10px; }
   .sidebar .zoom { margin-block: var(--sp-3); }

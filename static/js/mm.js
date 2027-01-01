@@ -1050,11 +1050,6 @@
     // sans cela, une tuile que l'on touche n'y repondait pas.
     document.body.addEventListener('touchstart', () => {}, { passive: true });
 
-    // Des l'entree, avant toute requete : le numero de version doit s'afficher
-    // meme si la session ou les donnees echouent — c'est souvent la qu'on veut
-    // savoir quelle version on regarde.
-    MM.showVersion();
-
     if (title && !document.title) document.title = `ManaMind — ${title}`;
 
     const user = MM.session.cached();
@@ -1548,9 +1543,7 @@
     };
   };
 
-  /** Numero de version, en haut a droite : dit d'un coup d'oeil si la page
-   *  qu'on regarde vient bien du dernier deploiement. */
-  /** Coin haut droit, partage par le zoom et le numero de version. */
+  /** Coin haut droit de la fenetre, ou se tient le zoom des cartes. */
   function corner() {
     let host = el('#mmCorner');
     if (!host) {
@@ -1638,18 +1631,6 @@
   try {
     MM.cardZoom.apply(localStorage.getItem(ZOOM_KEY) || 100);
   } catch { MM.cardZoom.apply(100); }
-
-  MM.showVersion = async function () {
-    if (el('#mmVersion')) return;
-    try {
-      const v = await MM.api.get('/api/version');
-      const tag = node(`<a class="version-tag" id="mmVersion" href="/api/version"
-        target="_blank" rel="noopener"
-        title="${esc(v.subject || '')} — ${esc(v.sha || '')} du ${esc((v.date || '').slice(0, 10))}"
-        >v${v.build}</a>`);
-      corner().appendChild(tag);
-    } catch { /* l'absence de version n'empeche rien */ }
-  };
 
   /** Remplace les initiales par la carte fetiche du profil, si elle existe. */
   MM.decorateAvatar = async function () {
