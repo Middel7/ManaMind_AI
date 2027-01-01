@@ -826,7 +826,7 @@
       items: [
         { key: 'build', label: 'Construire avec ma collection',
           href: '/collection/commandants', icon: 'sparkle' },
-        { key: 'commander', label: 'Trouver un commandant',
+        { key: 'commander', label: 'Trouver un commandant pour une carte',
           href: '/cartes/commandant', icon: 'crown' },
         { key: 'unused', label: 'Explorer mes cartes inutilisées',
           href: '/collection/inutilisees', icon: 'compass' },

@@ -85,7 +85,9 @@
   panel.insertAdjacentHTML('beforeend', MMCommanders.significance);
 
   const user = await MM.boot({
-    title: 'Trouver un autre commandant pour un deck', nav: 'commander', sub: 'swap' });
+    title: 'Trouver un autre commandant pour un deck',
+    nav: 'decks', section: 'commander', sub: 'swap',
+  });
   if (!user) return;
   carry();
 
