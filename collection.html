@@ -38,12 +38,16 @@
     inset: calc(-1 * var(--sp-4)) 0 calc(-1 * var(--sp-3)); }
   .summary__link { position: relative; z-index: 1; }
   .summary b { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+  /* « resultats » est plus court qu'« exemplaires distincts » : vers 1366 px, le
+     bouton remontait d'une rangee a la premiere lettre tapee, et la recherche avec
+     lui. La largeur est celle d'un nombre a quatre chiffres. */
+  @media (min-width: 681px) { .summary > :first-child { min-width: 180px; } }
   /* Le choix des extensions ouvertes a quitte le menu : il se place au bout
      du resume, a droite, ou il se voit des l'arrivee sur la collection. */
   .summary .summary__boosters { margin-left: auto; align-self: center; }
 
-  /* Le rappel se lit d'une ligne sous les chiffres : un encadre de plus aurait
-     repousse la premiere carte. */
+  /* Le rappel tient sur une ligne, juste au-dessus des cartes : plus haut, la
+     recherche et les filtres remontaient sous la souris quand il s'efface. */
   .stale { display: flex; align-items: center; gap: var(--sp-2) var(--sp-4); }
 
   .coll-filters { flex-direction: column; gap: var(--sp-4); }
@@ -99,7 +103,6 @@
   <div class="summary" id="summary">
     <div class="skeleton skeleton--text" style="width:260px;height:20px"></div>
   </div>
-  <div class="note stale" id="stale" hidden></div>
 
   <div class="toolbar">
     <div class="search toolbar__search">
@@ -179,6 +182,7 @@
 
   <div id="activeFilters" hidden></div>
 
+  <div class="note stale" id="stale" hidden></div>
   <div id="results">
     <div class="card-grid" id="grid"></div>
   </div>
@@ -586,6 +590,10 @@
   function reload() {
     cache = [];
     if (touched) renderStale(0);
+    // Leve par sa propre pastille, le filtre attend que le focus l'ait quitte.
+    if (stats && !MM.el('#editionFilter').contains(document.activeElement)) {
+      showUnknown(stats.unknown_printing);
+    }
     load({ reset: true });
 
     MM.urlState.write(state, DEFAULTS);
@@ -651,17 +659,23 @@
   MM.el('#stale').addEventListener('click', async (event) => {
     const button = event.target.closest('[data-current]');
     if (!button) return;
+    // Le temps de la reponse, on a pu commencer une recherche : le focus ne se
+    // rend que s'il s'est perdu avec le bouton.
+    const refocus = (target) => {
+      if (!document.activeElement || document.activeElement === document.body) {
+        target.focus({ preventScroll: true });
+      }
+    };
     button.disabled = true;
     try {
       await MM.api.post('/api/profile/collection-checked');
       renderStale(0);
       MM.toast.ok('Collection marquée à jour.');
-      // Le bouton vient de partir : au clavier, la lecture reprend a la page.
-      MM.el('#page').focus({ preventScroll: true });
+      refocus(MM.el('#page'));
     } catch (err) {
       MM.toast.error(err.message);
       button.disabled = false;
-      button.focus({ preventScroll: true });   // desactive, il l'avait perdu
+      refocus(button);
     }
   });
 
