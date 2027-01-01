@@ -326,6 +326,19 @@ def test_les_vignettes_de_nouveautes_sont_les_plus_jouees(compte):
         ("Alpha", "Elfes"), ("Beta", "Elfes")]
 
 
+def test_une_nouveaute_libre_dans_la_collection_n_est_pas_a_acheter(compte):
+    compte.possede("Alpha", "Beta")
+    compte.deck(EZURI)
+    compte.deck(TALRAND, "Beta")
+    compte.recentes = {compacte(nom): (nom, set()) for nom in ("Alpha", "Beta", "Gamma")}
+    compte.taux = {EZURI["commander"]: [("Alpha", 19.0), ("Beta", 18.0), ("Gamma", 17.0)]}
+    nouveautes = compte.actions()["news"]
+    # Alpha attend dans la collection ; l'exemplaire de Beta est pris par les Drakes.
+    assert [c["card_name"] for c in nouveautes["cards"]] == ["Beta", "Gamma"]
+    # Le nombre, lui, est celui de la page des achats, qui montre aussi Alpha.
+    assert nouveautes["count"] == 3
+
+
 def test_un_deck_ecarte_des_achats_n_annonce_pas_de_nouveautes(compte):
     compte.deck(EZURI)
     compte.recentes = {"alpha": ("Alpha", set())}

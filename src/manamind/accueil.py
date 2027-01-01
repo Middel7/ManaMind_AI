@@ -291,10 +291,12 @@ def actions(session, user_id: int) -> dict:
         "news": {
             # Une carte jouée par deux commandants compte deux fois, comme sur la
             # page des achats, mais n'occupe ici qu'une vignette, et seulement si
-            # le taux qu'elle annonce tient à assez de decks.
+            # le taux qu'elle annonce tient à assez de decks. L'accueil la présente
+            # comme un achat : celle dont un exemplaire est libre n'y est pas.
             "count": len(nouveautes),
             "cards": une_par_carte(ligne for ligne in nouveautes
-                                   if compare_au_repere(ligne, compte.reperes))[:VIGNETTES],
+                                   if compacte(ligne["card_name"]) not in libres
+                                   and compare_au_repere(ligne, compte.reperes))[:VIGNETTES],
             "href": "/collection/buylist?vue=nouveautes"},
         "unused": {
             "count": len(inutilisees),
