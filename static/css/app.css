@@ -32,7 +32,7 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 a { color: inherit; text-decoration: none; }
 /* Dans une phrase, l'or et le gris voisin ont la meme clarte : seul un trait
    distingue le lien pour qui ne percoit pas la teinte. */
-p a:not(.btn), .note a, .checks__item > span a, .card-detail__mine a {
+p a:not(.btn), .note a:not(.btn), .checks__item > span a, .card-detail__mine a {
   text-decoration: underline; text-underline-offset: 0.15em;
 }
 ul, ol { margin: 0; padding: 0; list-style: none; }
