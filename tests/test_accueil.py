@@ -75,13 +75,13 @@ def test_chaque_deck_compte_toutes_les_cartes_de_son_lien():
     # Un même Sol Ring paraît pour chacun : la page des deux decks le propose.
     assert [(deck["name"], deck["count"]) for deck in resultat["decks"]] == [
         ("Drakes", 2), ("Elfes", 1)]
-    assert resultat["decks"][0]["href"] == "/analyse?deck=talrand&own=free&min=20#ajouter"
+    assert resultat["decks"][0]["href"] == "/analyse?deck=talrand&min=20#ajouter"
 
 
 def test_un_identifiant_de_deck_ne_casse_pas_son_lien():
     deck = {**EZURI, "deck_id": "a&b #1"}
     lien = accueil.ameliorations([(deck, "x", 50.0)], {"x": "X"})["decks"][0]["href"]
-    assert lien == "/analyse?deck=a%26b%20%231&own=free&min=20#ajouter"
+    assert lien == "/analyse?deck=a%26b%20%231&min=20#ajouter"
 
 
 def test_une_carte_va_au_deck_ou_elle_est_la_plus_jouee():

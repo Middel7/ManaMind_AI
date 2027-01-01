@@ -619,8 +619,8 @@
         ${head('inutilisees', 'Cartes inutilisées à rejouer', `<a class="btn btn--sm"
           href="${esc(unused.href)}">Voir ${unused.count > 1
             ? `les ${int(unused.count)} cartes` : 'la carte'}</a>`)}
-        <div class="card-grid card-grid--sm">${tiles(unused.cards, (card) =>
-          improveUrl(card, `&own=free&min=${value.thresholds.unused}#ajouter`))}</div>
+        <div class="card-grid card-grid--sm">${tiles(unused.cards, (card) => improveUrl(card,
+          `&min=${value.thresholds.unused}&card=${encodeURIComponent(card.card_name)}#ajouter`))}</div>
       </section>` : '';
 
     // Le nombre est celui de la Buylist, qui compte aussi des commandants

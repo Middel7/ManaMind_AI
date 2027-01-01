@@ -236,6 +236,9 @@ avant de les changer.
 - La réponse s'arrête aux 250 premières cartes (`AJOUTS_MAX`), sans jamais écarter
   une carte jouée par 20 % des decks ni une carte que le joueur possède ou suppose
   posséder : le filtre « Disponibles » n'en oublie donc aucune.
+- **La liste s'ouvre sur toutes les cartes**, possédées ou non, d'où que l'on vienne.
+  Seule l'entrée « Améliorer avec ma collection », dans le menu d'un deck, la limite à
+  « Mes cartes ». Une carte inutilisée dont on suit le lien (`card=`) passe en tête.
 
 ### Cartes à retirer
 
@@ -359,7 +362,7 @@ pour les comptes) avec `Cache-Control: no-cache, no-store, must-revalidate`.
 | `/decks/{deck_id}` | `deck_detail.html` | Fiche d'un deck : cartes, jetons, bracket, combos, manquantes |
 | `/decks/deplacements` | `deck_moves.html` | Cartes mieux placées dans un autre deck |
 | `/decks/commandant`, `/decks/commandant/detail` | `deck_swap.html`, `deck_swap_detail.html` | Trouver un commandant depuis un deck |
-| `/analyse` | `improve.html` | Améliorer : `#analyse`, `#ajouter`, `#retirer`, `#nouveautes` (`?deck=&own=&min=&max=&role=&hide=&sort=`) |
+| `/analyse` | `improve.html` | Améliorer : `#analyse`, `#ajouter`, `#retirer`, `#nouveautes` (`?deck=&own=&min=&max=&role=&hide=&sort=&card=`) |
 | `/profil` | `profile.html` | Profil, préférences, avis, soutien |
 | `/admin` | `admin.html` | Administration ; `#catalogue`, `#comptes`, `#avis` |
 | `/login`, `/register`, `/mot-de-passe`, `/mentions-legales` | `login.html`, `register.html`, `password.html`, `legal.html` | Comptes et pages légales |
@@ -394,7 +397,8 @@ Toute route vérifie la session ; une route d'administration vérifie en plus le
 | GET/PUT | `/api/profile/card-zoom` | Taille des vignettes |
 | GET/POST | `/api/profile/recent-searches` | Dernières recherches de cartes |
 
-Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** : `accueil.py` appelle
+Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** (pour une amélioration
+sans achat, celui de la pastille « Disponibles ») : `accueil.py` appelle
 les mêmes fonctions qu'elles. Seuils : une carte libre compte comme amélioration à
 partir de 20 % des decks du commandant, une carte inutilisée comme utile à partir de 10 %.
 
@@ -1139,6 +1143,8 @@ ruff format src/
 - **Ma collection** reprend ce que cet encadré rappelait : les éditions à préciser, et
   une collection où rien n'est entré depuis un mois.
 - **Buylist** : la page « Mes achats » reprend ce nom partout, à la même adresse.
+- **Cartes à ajouter** : la liste s'ouvre sur toutes les cartes. Les liens de l'accueil
+  et des cartes inutilisées y posaient « Disponibles ».
 - **Vignettes** : plus de mention de disponibilité sous les cartes. L'illustration ne
   signale que ce qui est à vérifier et, là où l'on compose un deck, ce que l'on ne
   possède pas.

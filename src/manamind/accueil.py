@@ -101,7 +101,8 @@ def ameliorations(couples: Iterable[tuple[dict, str, float]], noms: dict[str, st
     """Les decks que des cartes libres amélioreraient, le plus fourni d'abord.
 
     Un exemplaire libre que deux decks réclament paraît dans les deux : chacun
-    compte toutes ses cartes, celles qu'ouvre son lien.
+    compte toutes ses cartes. Le lien ouvre « Cartes à ajouter » sur toutes les
+    cartes, possédées ou non ; la pastille « Disponibles » y porte ce nombre.
     """
     lots: dict[str, tuple[dict, list[dict]]] = {}
     for deck, cle, part in couples:
@@ -111,7 +112,7 @@ def ameliorations(couples: Iterable[tuple[dict, str, float]], noms: dict[str, st
     return {"decks": [{
         **deck, "count": len(cartes), "cards": cartes[:CARTES_PAR_DECK],
         "href": f"/analyse?deck={quote(deck['deck_id'], safe='')}"
-                f"&own=free&min={SEUIL_AMELIORATION:g}#ajouter",
+                f"&min={SEUIL_AMELIORATION:g}#ajouter",
     } for deck, cartes in classes]}
 
 

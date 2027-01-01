@@ -199,6 +199,10 @@
   ['csv', 'algo', 'run', 'collection'].forEach((key) => address.searchParams.delete(key));
   if (address.href !== location.href) history.replaceState(null, '', address);
 
+  // La carte d'ou l'on vient ouvre la liste du deck que designe le meme lien.
+  const from = { deck: address.searchParams.get('deck'),
+    card: MM.cardKey(address.searchParams.get('card')) };
+
   const user = await MM.boot({ title: 'Améliorer un deck', nav: 'improve', sub: view });
   if (!user) return;
 
@@ -564,6 +568,10 @@
     const cards = source.filter((card) => passes(card));
     if (view === 'ajouter' && state.sort === 'rate') {
       cards.sort((a, b) => b.inclusion_rate - a.inclusion_rate);
+    } else if (view === 'ajouter' && from.deck === deck.deck_id) {
+      // Par pertinence, elle tombait en deuxieme ou troisieme page.
+      const at = cards.findIndex((card) => MM.cardKey(card.card_name) === from.card);
+      if (at > 0) cards.unshift(...cards.splice(at, 1));
     }
     results = cards.length;
     filters.refresh();
