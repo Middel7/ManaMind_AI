@@ -104,6 +104,9 @@ qu'une action dominante ; les autres vont dans son menu.
   et ses mots dans `MM.availability`. Aucun écran ne refait le calcul. Une carte
   supposée (extension ouverte) n'est jamais présentée comme possédée, et une
   collection vide se dit « non renseignée », pas « absente ».
+- **Rien n'est écrit sous une carte que l'on a**, libre ou déjà utilisée :
+  l'illustration ne signale que ce qui est à vérifier et, là où l'on compose un
+  deck, ce que l'on ne possède pas.
 - **Un nombre annoncé est celui de la page qu'il ouvre.**
 - **Aucune fausse précision** : pas de note sur cent, pas de statistique inventée,
   et une donnée absente se dit. La moyenne des autres decks situe, elle ne prescrit pas.
