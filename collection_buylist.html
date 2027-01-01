@@ -239,6 +239,9 @@
   const forget = (...views) => views.forEach((view) =>
     Object.assign(sources[view], { reading: null, fresh: false }));
 
+  /** La vue se relit en ce moment : sa reponse ignorera le geste qui commence. */
+  const rereading = (view) => Boolean(sources[view].reading) && !sources[view].fresh;
+
   const noCount = (view) => els('[data-count]')
     .filter((badge) => sources[badge.dataset.count] === sources[view])
     .forEach((badge) => { badge.textContent = '—'; });
@@ -378,17 +381,21 @@
 
   /* ── Vignettes ────────────────────────────────────────────────────────── */
 
+  /** Qui reclame un deck : son commandant, ou le deck quand on l'ignore. */
+  const claimant = (deck) => deck.commander || deck.name;
+
   /** Les commandants qui reclament la carte, chacun a son taux s'il est connu.
    *  Deux decks du meme commandant ne font qu'une ligne, et trois lignes
    *  suffisent a juger : les suivantes se deplient. */
   function wantedBy(wanting) {
     const byCommander = new Map();
-    wanting.forEach(({ commander, name, inclusion_rate: rate }) => {
-      if (!byCommander.has(commander)) byCommander.set(commander, { rate, names: [] });
-      byCommander.get(commander).names.push(name);
+    wanting.forEach((deck) => {
+      const who = claimant(deck);
+      if (!byCommander.has(who)) byCommander.set(who, { rate: deck.inclusion_rate, names: [] });
+      byCommander.get(who).names.push(deck.name);
     });
-    const lines = [...byCommander].map(([commander, { rate, names }]) => `
-      <span class="buy-line" title="${esc(names.join(' · '))}">${esc(commander)}${
+    const lines = [...byCommander].map(([who, { rate, names }]) => `
+      <span class="buy-line" title="${esc(names.join(' · '))}">${esc(who)}${
         rate == null ? '' : ` <b>${fmt.pct(rate, 0)}</b>`}${
         names.length > 1 ? ` (${fmt.int(names.length)} decks)` : ''}</span>`);
     const rest = lines.splice(3);
@@ -436,6 +443,7 @@
       note: `${wantedBy(card.decks)}${MM.deckEyebrow(card.commander, card.deck_name)
         ? `<span class="buy-line dim">${esc(card.deck_name)}</span>` : ''}`,
       menu: ['buy', CHOOSE_DECKS],
+      deck: { deck_id: card.deck_id, name: card.deck_name },
       data: { index: card.index },
     });
 
@@ -786,13 +794,14 @@
     export: exportTxt,
 
     hide: (card, tile) => once(tile, async () => {
+      const late = rereading('liste');
       await MM.api.post('/api/v2/buylist/hidden', {
         card_name: card.card_name, deck_ids: card.decks.map((deck) => deck.deck_id) });
       // La carte suivante de chaque commandant n'apparaitra qu'au prochain
       // affichage, pour ne pas faire sauter la grille a chaque appui.
       forget('liste', 'masquees');
       drop(card, tile);
-      if (state.vue === 'liste') readOthers(); else reread();
+      if (state.vue === 'liste' && !late) readOthers(); else reread();
       MM.toast.ok(`${card.card_name} ne sera plus proposée pour ${fmt.plural(card.decks.length, 'deck')}.`);
     }),
 
@@ -807,6 +816,7 @@
 
     pin: (card, tile) => once(tile, async () => {
       const { card_name, deck_id, deck_name } = card;
+      const late = rereading('nouveautes');
       if (card.pinned) {
         // Une carte ajoutee sans deck vaut pour tous : la retirer d'ici la
         // laisse aux autres decks qui la montrent encore ajoutee.
@@ -824,7 +834,7 @@
       if (!tile.isConnected && state.vue === 'nouveautes') render();
       MM.toast.ok(`${card_name} est ${card.pinned ? 'ajoutée à' : 'retirée de'} votre buylist `
         + `pour « ${deck_name} ».`);
-      forget('liste');
+      forget('liste', ...(late ? ['nouveautes'] : []));
       recount();
     }),
 
@@ -852,12 +862,18 @@
     act(host && sources[state.vue].data.cards[host.dataset.index], host);
   });
 
-  // Une carte rangee dans la collection n'est plus a acheter, ou moins : la
-  // liste se recalcule derriere la fiche ouverte.
+  // Une carte rangee dans la collection n'est plus a acheter, ou moins : la liste se
+  // recalcule derriere la fiche ouverte.
   const recalculate = MM.debounce(() => draw({ quiet: true }), 600);
   document.addEventListener('mm:card-change', () => {
     forget('liste', 'nouveautes');
     recalculate();
+  });
+  // Ajoutee a la main depuis sa fiche, elle change d'onglet. Un seul geste, sans
+  // autres a attendre : la liste est juste quand la fiche se referme.
+  document.addEventListener('mm:buylist-change', () => {
+    forget('liste', 'nouveautes');
+    draw({ quiet: true });
   });
 
   /**
@@ -879,7 +895,7 @@
     // Une carte sans deck le dit aussi : sans ligne a elle, elle se lisait sous le
     // commandant de la precedente.
     cards.forEach((card) => lines.push(
-      `// ${card.decks.map((deck) => deck.commander).join(' · ') || 'sans deck précis'}`,
+      `// ${card.decks.map(claimant).join(' · ') || 'sans deck précis'}`,
       `${card.to_buy} ${card.card_name}`));
     // Fins de ligne Windows : le Bloc-notes et Cardmarket les lisent toutes.
     const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });

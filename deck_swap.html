@@ -209,6 +209,8 @@
   function show(data) {
     const { candidates, deck_name: name } = data;
     found = candidates.length;
+    // Cible des reglages « Ce deck », comme dans le detail d'un candidat.
+    MM.deckContext = { deck_id: data.deck_id, commander: data.commander };
     MM.setTitle(`Remplacer le commandant de ${name}`);
     MM.announce(found ? fmt.plural(found, 'commandant proposé', 'commandants proposés')
       : 'Aucun commandant');

@@ -259,37 +259,43 @@ def set_excluded(user_id: int, deck_ids: list[str]) -> int:
 
 
 def _pinned(session, user_id: int) -> list[dict]:
-    """Cartes ajoutées à la main, la dernière d'abord, et les decks pour lesquels
-    elles l'ont été. Une carte ajoutée sans deck vaut pour tous."""
-    decks: dict[str, list[str]] = {}
+    """Cartes ajoutées à la main, la dernière d'abord, et {deck: son nom} de ceux pour
+    lesquels elles l'ont été. Une carte ajoutée sans deck vaut pour tous ; un deck
+    supprimé depuis n'attend plus rien."""
+    decks: dict[str, dict[str, str]] = {}
     for r in session.execute(text("""
-        SELECT card_key, deck_id FROM user_buylist_pinned_decks WHERE user_id = :uid
+        SELECT p.card_key, d.deck_id, COALESCE(d.name, d.commander, '') AS name
+        FROM user_buylist_pinned_decks p
+        JOIN user_moxfield_decks d ON d.user_id = p.user_id AND d.deck_id = p.deck_id
+        WHERE p.user_id = :uid
     """), {"uid": user_id}):
-        decks.setdefault(r.card_key, []).append(r.deck_id)
+        decks.setdefault(r.card_key, {})[r.deck_id] = r.name
     rows = session.execute(text("""
         SELECT card_key, card_name FROM user_buylist_pinned
         WHERE user_id = :uid ORDER BY added_at DESC
     """), {"uid": user_id}).fetchall()
-    return [{"key": r.card_key, "card_name": r.card_name, "decks": decks.get(r.card_key, [])}
+    return [{"key": r.card_key, "card_name": r.card_name, "decks": decks.get(r.card_key, {})}
             for r in rows]
 
 
-def list_pinned(user_id: int, deck_id: str | None = None) -> list[str]:
-    """Noms des cartes ajoutées à la main, pour qu'un écran sache lesquelles
-    il présente déjà comme étant dans la buylist.
-
-    Avec `deck_id`, seules celles qui ont été ajoutées pour ce deck.
-    """
+def list_pinned(user_id: int) -> dict[str, list[str]]:
+    """{nom: decks pour lesquels elle l'a été} des cartes ajoutées à la main, pour
+    qu'un écran sache lesquelles sont déjà dans la buylist."""
     with SessionLocal() as session:
-        if deck_id is None:
-            return [entry["card_name"] for entry in _pinned(session, user_id)]
-        return session.execute(text("""
-            SELECT p.card_name FROM user_buylist_pinned p
-            JOIN user_buylist_pinned_decks d
-              ON d.user_id = p.user_id AND d.card_key = p.card_key
-            WHERE p.user_id = :uid AND d.deck_id = :did
-            ORDER BY d.added_at DESC
-        """), {"uid": user_id, "did": deck_id}).scalars().all()
+        return {pin["card_name"]: list(pin["decks"]) for pin in _pinned(session, user_id)}
+
+
+def _waiting(session, user_id: int, key: str) -> list[str] | None:
+    """`pinned_decks`, dans la transaction en cours."""
+    return next((list(pin["decks"]) for pin in _pinned(session, user_id) if pin["key"] == key),
+                None)
+
+
+def pinned_decks(user_id: int, card_name: str) -> list[str] | None:
+    """Les decks pour lesquels une carte a été ajoutée à la main : aucun si elle
+    vaut pour tous, None si elle n'est pas dans la buylist."""
+    with SessionLocal() as session:
+        return _waiting(session, user_id, _key(card_name))
 
 
 def pin_card(user_id: int, card_name: str, deck_id: str | None = None) -> str | None:
@@ -337,40 +343,26 @@ def unpin_card(user_id: int, card_name: str, deck_id: str | None = None,
     """
     key = _key(card_name)
     with SessionLocal() as session:
-        if deck_id and keep_for:
-            attached = session.execute(text("""
-                SELECT count(*) FROM user_buylist_pinned_decks
-                WHERE user_id = :uid AND card_key = :key
-            """), {"uid": user_id, "key": key}).scalar()
-            pinned = session.execute(text("""
-                SELECT count(*) FROM user_buylist_pinned
-                WHERE user_id = :uid AND card_key = :key
-            """), {"uid": user_id, "key": key}).scalar()
-            if pinned and not attached:
-                for other in dict.fromkeys(keep_for):
-                    if other != deck_id:
-                        session.execute(text("""
-                            INSERT INTO user_buylist_pinned_decks (user_id, card_key, deck_id)
-                            VALUES (:uid, :key, :did)
-                            ON CONFLICT DO NOTHING
-                        """), {"uid": user_id, "key": key, "did": other})
+        if deck_id and keep_for and _waiting(session, user_id, key) == []:
+            for other in dict.fromkeys(keep_for):
+                if other != deck_id:
+                    session.execute(text("""
+                        INSERT INTO user_buylist_pinned_decks (user_id, card_key, deck_id)
+                        VALUES (:uid, :key, :did)
+                        ON CONFLICT DO NOTHING
+                    """), {"uid": user_id, "key": key, "did": other})
         if deck_id:
             session.execute(text("""
                 DELETE FROM user_buylist_pinned_decks
                 WHERE user_id = :uid AND card_key = :key AND deck_id = :did
             """), {"uid": user_id, "key": key, "did": deck_id})
-            remaining = session.execute(text("""
-                SELECT count(*) FROM user_buylist_pinned_decks
-                WHERE user_id = :uid AND card_key = :key
-            """), {"uid": user_id, "key": key}).scalar()
-            if remaining:
+            if _waiting(session, user_id, key):
                 session.commit()
                 return 0
-        else:
-            session.execute(text("""
-                DELETE FROM user_buylist_pinned_decks
-                WHERE user_id = :uid AND card_key = :key
-            """), {"uid": user_id, "key": key})
+        session.execute(text("""
+            DELETE FROM user_buylist_pinned_decks
+            WHERE user_id = :uid AND card_key = :key
+        """), {"uid": user_id, "key": key})
         result = session.execute(text("""
             DELETE FROM user_buylist_pinned WHERE user_id = :uid AND card_key = :key
         """), {"uid": user_id, "key": key})
@@ -520,17 +512,17 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
         line = lines.get(key, {"decks": [], "popularity": None, "to_buy": 0})
         waiting = {deck["deck_id"]: deck for deck in line["decks"]}
         # Le deck pour lequel elle a été mise de côté l'attend, même si l'analyse
-        # ne la lui propose pas. Un deck supprimé depuis n'attend plus rien.
-        kept_for = [d for d in pin["decks"] if d in known or d in deck_cards]
-        added = [d for d in kept_for if d not in waiting]
-        for deck in (known[d] for d in added if d in known):
+        # ne la lui propose pas, ou ne le connaît pas, faute de commandant.
+        added = [d for d in pin["decks"] if d not in waiting]
+        for d in added:
+            deck = known.get(d, {"deck_id": d, "name": pin["decks"][d], "commander": ""})
             rate = rates.get(deck["commander"], {}).get(compacte(key))
-            waiting[deck["deck_id"]] = {**deck, "inclusion_rate": rate and round(rate, 1)}
+            waiting[d] = {**deck, "inclusion_rate": rate and round(rate, 1)}
         pins.append({
             "card_name": pin["card_name"],
             # Un exemplaire par deck qui l'attend. Ceux restés libres ne servent
             # qu'aux decks de l'analyse : la carte a été voulue pour les autres.
-            "to_buy": max(1, len(kept_for), line["to_buy"] + len(added)),
+            "to_buy": max(1, len(pin["decks"]), line["to_buy"] + len(added)),
             "owned": owned.get(key, 0),
             "popularity": line["popularity"] and round(line["popularity"], 1),
             "decks": sorted(waiting.values(),

@@ -236,7 +236,7 @@
     const buyCode = edition.buy_set_code
       ? editionCode(edition.buy_set_code, edition.buy_collector_number) : code;
     return `
-      <article class="mtg-card" data-name="${esc(card.name)}">
+      <article class="mtg-card" data-name="${esc(card.name)}" data-index="${esc(code)}">
         <div class="mtg-card__frame" title="Ouvrir la fiche de ${esc(card.name)}">
           ${MM.img.frame({ card_name: card.name, scryfall_id: edition.scryfall_id,
                            image_normal: edition.image_normal, image_small: edition.image_small,
@@ -564,14 +564,7 @@
           { set_code: set, collector_number: num, owned: true });
         MM.toast.ok(`${name}, ${editionCode(set, num)} : comptée comme possédée.`);
       }, load);
-    } else if (buy) {
-      act(button, async () => {
-        if (pinned.has(buy.toLowerCase())) {
-          await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: buy }));
-          MM.toast.ok(`${buy} : retirée de votre buylist.`);
-        } else await addToBuylist([buy]);
-      }, async () => { await loadPinned(); renderList(); });
-    }
+    } else if (buy) act(button, () => MM.toggleBuylist(buy, pinned.has(buy.toLowerCase())), () => {});
   });
 
   async function addToBuylist(names) {
@@ -589,6 +582,11 @@
   // Une edition ajoutee ou corrigee depuis la fiche d'une carte change ce qui
   // est possede : la collection se recompte.
   document.addEventListener('mm:card-change', () => load());
+  // Ajoutee ou retiree ici ou depuis sa fiche, le bouton de toutes ses editions le dit.
+  document.addEventListener('mm:buylist-change', ({ detail }) => {
+    pinned[detail.decks ? 'add' : 'delete'](detail.card_name.toLowerCase());
+    if (data && !data.error) MM.keepFocus(renderList);
+  });
 
   load();
 })();

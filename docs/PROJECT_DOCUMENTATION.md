@@ -424,7 +424,7 @@ statistiques : une collecte qui les change le périme.
 | POST | `/api/v2/collection/adjust` | Un exemplaire de plus ou de moins, par nom (boutons + et −) ; `line`, la ligne touchée au geste précédent, est reprise d'abord, une ligne annotée en dernier |
 | GET | `/api/v2/cards/suggest?q=` | Complétion : tolère accents, apostrophes, ligatures, noms français |
 | POST | `/api/v2/cards/resolve` | Résout un lot de noms : image, prix, possession, statut |
-| GET | `/api/v2/cards/{nom}/detail` | Fiche d'une carte ; `can_lead` : peut mener un deck |
+| GET | `/api/v2/cards/{nom}/detail` | Fiche d'une carte ; `can_lead` : peut mener un deck ; `buylist` : les decks pour lesquels elle a été ajoutée à la Buylist, `null` si elle n'y est pas |
 | POST/DELETE | `/api/v2/cards/{nom}/printing` | Édition préférée d'une carte |
 | GET | `/api/v2/sets`, `/api/v2/sets/{code}/cards` | Extensions, et leurs cartes avec disponibilité |
 | GET/POST | `/api/opened-sets` | Extensions que l'utilisateur dit avoir ouvertes |
@@ -498,6 +498,14 @@ sert deux onglets : « Ma liste » montre les suggestions, « Ajoutées manuelle
 cartes marquées `pinned`, et aucune ne paraît dans les deux. Une carte ajoutée nomme les
 decks pour lesquels elle l'a été, même si l'analyse ne la leur propose pas, et compte un
 exemplaire par deck qui l'attend.
+
+La fiche d'une carte, la même sur tous les écrans, l'ajoute ou la retire, comme le menu des
+vignettes dans Améliorer et parmi les Game Changers d'un deck, et le bouton des collections
+à thème. `MM.toggleBuylist` fait l'appel et l'annonce, puis émet `mm:buylist-change` : un
+écran qui montre la Buylist l'écoute. Depuis un deck, ou une carte proposée pour un deck
+(option `deck` d'une vignette), le geste ne vaut que pour lui ; ailleurs, ou pour une carte
+ajoutée sans deck (`decks` vide), il vaut pour tous. Un deck supprimé n'attend plus rien :
+une carte ajoutée pour lui seul vaut alors pour tous.
 
 Le total de « Ma liste » compte ses 100 premières cartes, à l'édition la moins chère ;
 une carte sans prix n'y entre pas, et la page le dit. `decks_unknown` compte les decks
@@ -603,6 +611,7 @@ Cinq destinations (Accueil, Ma collection, Mes decks, Améliorer, Buylist), puis
 - **Un Game Changer porte une pastille « GC »**, au coin de l'illustration, sous le bandeau du nom. `MM.img.frame` la pose dès que la carte a `game_changer` : toute route qui rend des cartes à dessiner donne ce champ. Quand l'image est trop petite (vue en liste de la collection, suggestions de saisie, « Cette session », lignes d'un import, deck en création, combos, remplacements du moteur), elle suit le nom, par `MM.gameChanger`. Seul le choix d'une édition s'en passe : la carte y est déjà nommée au-dessus.
 - Le réglage nomme toujours sa destination, à l'écran et pour les lecteurs d'écran (« Ajouter un exemplaire de Sol Ring à ma collection »).
 - Une seule écoute, dans le socle, fait l'appel, met à jour toutes les vignettes de la carte et émet `mm:card-change`. Une page n'applique jamais elle-même la différence.
+- Sur une page qui propose des cartes pour plusieurs decks (accueil, nouveautés, cartes inutilisées), l'option `deck` dit pour lequel : la fiche s'ouvre pour lui.
 - `MM.cardTile` lève une erreur si la variante manque : une vignette sans variante perdrait ses boutons en silence.
 
 ### Disponibilité
@@ -1159,6 +1168,8 @@ ruff format src/
   se montre. Écrite en doré sur sombre au bas de l'image, elle passait inaperçue ; elle
   manquait aux cartes cherchées par leur nom, à celles d'un commandant, aux collections à
   thème et aux lignes d'un import.
+- **Fiche d'une carte** : « Ajouter à ma buylist », devant « Acheter », sur tous les écrans.
+  Depuis un deck, la carte n'est ajoutée que pour lui, et la Buylist le nomme.
 
 **Retours sur l'interface** — après une première utilisation de la refonte.
 

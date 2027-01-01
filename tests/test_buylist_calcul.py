@@ -17,6 +17,7 @@ from sqlalchemy.pool import StaticPool
 from manamind import buylist, collection_advisor
 from manamind.nouveautes import compacte
 from manamind.recommandations import Commandant, parties
+from manamind.routers import decks_v2
 
 MOI = 1
 EZURI = "Ezuri, Renegade Leader"
@@ -350,7 +351,64 @@ def test_une_carte_ajoutee_prend_le_nom_du_catalogue(compte):
     assert buylist.pin_card(MOI, "bilbo, luckwearer") == RECTO_VERSO
     assert buylist.pin_card(MOI, RECTO_VERSO) == RECTO_VERSO
     assert buylist.pin_card(MOI, "Carte inventée") is None
-    assert buylist.list_pinned(MOI) == [RECTO_VERSO]
+    assert buylist.list_pinned(MOI) == {RECTO_VERSO: []}
+
+
+def test_une_carte_ajoutee_nomme_aussi_un_deck_sans_commandant(compte):
+    """Rangée « Sans deck précis », elle semblait avoir perdu le deck où on l'a ajoutée."""
+    compte.taux[EZURI] = {"Sol Ring": 80.0}
+    compte.deck("a", EZURI)
+    compte.deck("libre", "Unknown")
+    compte.ajoute("Sol Ring", "libre")
+    carte = compte.cartes()["Sol Ring"]
+    assert carte["to_buy"] == 2
+    assert carte["decks"] == [
+        {"deck_id": "a", "name": "Deck a", "commander": EZURI, "inclusion_rate": 80.0},
+        {"deck_id": "libre", "name": "Deck libre", "commander": "", "inclusion_rate": None}]
+
+
+def test_on_sait_pour_quels_decks_une_carte_a_ete_ajoutee(compte):
+    """La fiche d'une carte propose de l'ajouter pour le deck à l'écran, même si un
+    autre l'attend déjà."""
+    compte.deck("a", EZURI)
+    compte.deck("b", TALRAND)
+    compte.ajoute("Brainstorm")
+    compte.ajoute(RECTO_VERSO, "a", "b")
+    assert buylist.list_pinned(MOI) == {RECTO_VERSO: ["a", "b"], "Brainstorm": []}
+    assert buylist.pinned_decks(MOI, "Bilbo, Luckwearer") == ["a", "b"]
+    assert buylist.pinned_decks(MOI, "brainstorm") == []
+    assert buylist.pinned_decks(MOI, "Sol Ring") is None
+
+
+def test_ajouter_ou_retirer_repond_les_decks_qui_attendent_la_carte(compte, client, monkeypatch):
+    """Le bouton de la fiche s'écrit d'après cette réponse : sans elle, il proposait encore
+    d'ajouter la carte qui venait de l'être, et l'annonce disait partie une carte qu'un autre
+    deck attend."""
+    monkeypatch.setattr(decks_v2, "_user", lambda _request: {"id": MOI})
+    compte.deck("a", EZURI)
+    compte.deck("b", TALRAND)
+    adresse = "/api/v2/buylist/pinned"
+
+    def ajoute(deck_id):
+        return client.post(adresse, json={"card_name": RECTO_VERSO, "deck_id": deck_id}).json()
+
+    def retire(**cible):
+        return client.delete(adresse, params={"card_name": RECTO_VERSO, **cible}).json()
+
+    assert ajoute("a") == {"ok": True, "card_name": RECTO_VERSO, "decks": ["a"]}
+    assert ajoute("b")["decks"] == ["a", "b"]
+    assert client.get(adresse).json() == {"cards": [RECTO_VERSO], "decks": {RECTO_VERSO: ["a", "b"]}}
+    assert retire(deck_id="a") == {"ok": True, "removed": 0, "decks": ["b"]}
+    assert retire(deck_id="b") == {"ok": True, "removed": 1, "decks": None}
+    # Retirée sans deck, elle part pour tous, et n'en retrouve aucun en revenant.
+    assert [ajoute(deck)["decks"] for deck in ("a", "b")][-1] == ["a", "b"]
+    assert retire() == {"ok": True, "removed": 1, "decks": None}
+    assert ajoute(None)["decks"] == []
+    # Ajoutée sans deck, elle vaut pour tous : la retirer depuis l'un d'eux la retire,
+    # sauf pour ceux que l'écran dit garder.
+    assert retire(deck_id="a")["decks"] is None
+    ajoute(None)
+    assert retire(deck_id="a", keep_for="a,b")["decks"] == ["b"]
 
 
 # ── Les statistiques lues ────────────────────────────────────────────────────

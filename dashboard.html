@@ -605,6 +605,7 @@
       reason: `Jouée dans ${rate(card.inclusion_rate)} ${MM.fmt.of(shortName(card.commander))}`,
       primary: { label: 'Voir le deck', href: deckLink(card) },
       menu: ['commander'],
+      deck: { deck_id: card.deck_id, name: card.deck_name },
     })).join('');
   }
 
@@ -713,6 +714,8 @@
     const { value } = home.dashboard;
     if (value && hasDoors(value)) await show('shopping');
   }
+  // La fiche d'une carte y ajoute aussi : la case garde le nombre de sa page.
+  document.addEventListener('mm:buylist-change', buy);
 
   Promise.allSettled([show('dashboard', first.dashboard), show('actions', first.actions), booted])
     .then(() => {

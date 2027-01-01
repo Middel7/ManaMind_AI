@@ -34,6 +34,15 @@ def buylist(monkeypatch):
                 added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (user_id, card_key, deck_id))
         """))
+        conn.execute(text("""
+            CREATE TABLE user_moxfield_decks (
+                user_id INTEGER, deck_id TEXT, name TEXT, commander TEXT)
+        """))
+        conn.execute(text("""
+            INSERT INTO user_moxfield_decks (user_id, deck_id, name)
+            VALUES (1, 'deck-a', 'A'), (1, 'deck-b', 'B'), (1, 'deck-c', 'C'),
+                   (2, 'deck-d', 'D')
+        """))
         # Ajoutée sans deck : une ligne, aucun rattachement.
         conn.execute(text("""
             INSERT INTO user_buylist_pinned (user_id, card_key, card_name)
@@ -82,3 +91,19 @@ def test_une_carte_deja_rattachee_garde_ses_decks(buylist):
     # Rattachée à A et C : B n'y est pas ajouté, seul A part.
     module.unpin_card(1, CARTE, "deck-a", keep_for=["deck-b"])
     assert _etat(engine, module) == (1, {"deck-c"})
+
+
+@pytest.mark.parametrize("garde, reste", [
+    (None, (0, set())), (["deck-b"], (1, {"deck-b", "deck-d"}))])
+def test_un_deck_supprime_ne_retient_plus_la_carte(buylist, garde, reste):
+    """Ajoutée pour un deck supprimé depuis, elle vaut pour tous : la retirer d'un autre ne
+    la sortait jamais de la buylist. Le deck D n'existe que pour un autre compte."""
+    module, engine = buylist
+    with engine.begin() as conn:
+        conn.execute(text("""
+            INSERT INTO user_buylist_pinned_decks (user_id, card_key, deck_id)
+            VALUES (1, :k, 'deck-d')
+        """), {"k": module._key(CARTE)})
+    assert module.pinned_decks(1, CARTE) == []
+    module.unpin_card(1, CARTE, "deck-a", keep_for=garde)
+    assert _etat(engine, module) == reste

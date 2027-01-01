@@ -222,13 +222,19 @@
   const list = el('#list');
   const place = MM.place(() => ({ count: shown }));
 
-  // Cartes deja dans la Buylist. null tant qu'on l'ignore : l'action n'est
-  // alors pas proposee, plutot que de l'etre a l'envers.
+  // Cartes deja dans la Buylist, et les decks pour lesquels elles y sont. null tant
+  // qu'on l'ignore : l'action n'est alors pas proposee, plutot que de l'etre a l'envers.
   let pinned = null;
   MM.api.get('/api/v2/buylist/pinned')
-    .then((data) => { pinned = new Set(data.cards.map(MM.cardKey)); refreshPinned(); })
+    .then(({ decks }) => {
+      pinned = new Map(Object.entries(decks).map(([name, ids]) => [MM.cardKey(name), ids]));
+      refreshPinned();
+    })
     .catch(() => {});
-  const isPinned = (name) => (pinned ? pinned.has(MM.cardKey(name)) : null);
+  const isPinned = (name) => (pinned ? MM.inBuylist(pinned.get(MM.cardKey(name))) : null);
+  document.addEventListener('mm:buylist-change', ({ detail }) => {
+    if (pinned) pinned.set(MM.cardKey(detail.card_name), detail.decks);
+  });
   function refreshPinned() {
     els('[data-tile][data-pinnable]').forEach((tile) =>
       MM.updateTile(tile, { options: { buylist: isPinned(tile.dataset.name) } }));
@@ -812,27 +818,12 @@
     } else if (act === 'why') {
       const tileNode = button.closest('[data-tile]');
       openWhy(LISTS[view].source()[Number(tileNode.dataset.index)]);
-    } else if (act === 'buylist') togglePinned(button, name);
-  });
-
-  // Ajout a la Buylist, et retrait au second geste : une carte ajoutee par erreur
-  // se reprend sans quitter l'analyse.
-  async function togglePinned(button, name) {
-    const listed = isPinned(name);
-    try {
-      if (listed) {
-        await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: name }));
-        pinned.delete(MM.cardKey(name));
-      } else {
-        await MM.api.post('/api/v2/buylist/pinned', { card_name: name });
-        pinned.add(MM.cardKey(name));
-      }
-      MM.updateTile(button, { options: { buylist: !listed } });
-      MM.toast.ok(listed ? `${name} retirée de votre buylist.` : `${name} ajoutée à votre buylist.`);
-    } catch (error) {
-      MM.toast.error(error.message);
+    } else if (act === 'buylist') {
+      // Un second geste la retire : une carte ajoutee par erreur se reprend sans
+      // quitter l'analyse.
+      MM.toggleBuylist(name, isPinned(name)).catch((error) => MM.toast.error(error.message));
     }
-  }
+  });
 
   /* ── « Pourquoi cette carte ? » ───────────────────────────────────────── */
 

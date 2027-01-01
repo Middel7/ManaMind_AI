@@ -190,6 +190,7 @@
         href: `/analyse?deck=${encodeURIComponent(card.best.deck_id)}&min=${fitMin}&card=${
           encodeURIComponent(card.card_name)}#ajouter` },
       menu: ['commander'],
+      deck: { deck_id: card.best.deck_id, name: card.best.deck_name },
     };
     return MM.cardTile(card, {
       variant: 'discover', reason: reason(card),
