@@ -137,7 +137,7 @@ def test_un_ajout_porte_son_nom_officiel_un_retrait_celui_du_deck():
     officielle = _carte("Wear // Tear")
     propose = _deck([], {"Wear //Tear": 60.0}, fiches=[officielle])
     assert list(_ajouts(propose)) == ["Wear // Tear"]
-    joue = _deck({"Wear / Tear": 1}, {"Wear //Tear": 60.0}, fiches=[officielle])
+    joue = _deck({"Wear / Tear": 1}, {"Wear //Tear": 2.0}, fiches=[officielle])
     assert [carte["card_name"] for carte in retraits(joue)] == ["Wear / Tear"]
 
 
@@ -446,23 +446,29 @@ def test_une_carte_recente_ne_passe_pas_pour_une_signature():
 def test_une_ligne_de_vignette_reste_courte():
     long = "Nom interminable d’une carte qui déborde de sa vignette"
     noms = [f"{long} {i}" for i in range(12)]
-    deck = _deck([*noms, INTRUSE], dict.fromkeys(noms, 60.0) | {"Ajout": 10.0, INTRUSE: 1.0},
-                 voisines=[(a, nom) for a in ("Ajout", INTRUSE) for nom in noms[:5]],
-                 combos={compacte(noms[0]): [(noms[1], True)]})
+    deck = _deck([*noms, INTRUSE, "Moitié de combo"],
+                 dict.fromkeys(noms, 60.0) | {"Ajout": 10.0, INTRUSE: 1.0, "Moitié de combo": 1.0},
+                 voisines=[(a, nom) for a in ("Ajout", INTRUSE) for nom in noms[:3]],
+                 combos={compacte("Moitié de combo"): [(noms[1], False)]})
     lignes = [carte["reason"] for carte in [*_ajouts(deck).values(), *retraits(deck)]]
     # Le nom ne tient pas sur la vignette : l'ajout comme le retrait s'en passent.
-    assert lignes.count("Liée à 5 cartes de votre deck.") == 2
-    assert "Forme un combo avec une autre carte de votre deck." in lignes
+    assert sorted(lignes) == [
+        "Liée à 3 cartes de votre deck.",
+        "Peu jouée avec ce commandant, mais liée à 3 cartes de votre deck.",
+        "Peut former un combo avec une autre carte de votre deck."]
     assert max(map(len, lignes)) <= LIGNE_MAX
 
 
 # ── Les retraits ─────────────────────────────────────────────────────────────
 
 def _examiner(cartes=(*SOUTIENS, INTRUSE), taux=None, terrains=MARAIS, **reste):
-    """L'intruse, telle que la jugent les retraits d'un deck par ailleurs ordinaire."""
+    """L'intruse, telle que la jugent les retraits d'un deck par ailleurs ordinaire.
+
+    None si elle y tient sa place : elle n'est alors pas dans la liste.
+    """
     deck = _deck(dict.fromkeys(cartes, 1) | terrains,
                  dict.fromkeys(SOUTIENS, 60.0) | {INTRUSE: 1.0} if taux is None else taux, **reste)
-    return next(carte for carte in retraits(deck) if carte["card_name"] == INTRUSE)
+    return next((carte for carte in retraits(deck) if carte["card_name"] == INTRUSE), None)
 
 
 def test_plusieurs_indices_font_une_candidate():
@@ -482,36 +488,48 @@ def test_plusieurs_indices_font_une_candidate():
 
 ELFES = [_carte(nom, porte={"elf"}) for nom in SOUTIENS]
 PIOCHES = [f"Pioche {i}" for i in range(12)]
-# {cas: (ce qui change, son verdict, sa première raison de rester)}
+# {cas: (ce qui change, sa première raison de rester)}
 PROTEGEES = {
-    "liste en chantier": ({"terrains": {}}, "uncertain", None),
-    "carte récente": ({"recentes": [INTRUSE]}, "uncertain", "recent"),
-    "moins de vingt decks": ({"decks": 19}, "uncertain", None),
+    "liste en chantier": ({"terrains": {}}, None),
+    "carte récente": ({"recentes": [INTRUSE]}, "recent"),
+    "moins de vingt decks": ({"decks": 19}, None),
     "deux voisines dans le deck": (
-        {"voisines": [(INTRUSE, SOUTIENS[0]), (SOUTIENS[1], INTRUSE)]}, "uncertain", "partners"),
-    "quatre voisines dans le deck": (
-        {"voisines": [(INTRUSE, nom) for nom in SOUTIENS[:4]]}, "keep", "partners"),
-    "combo présent": ({"combos": {compacte(INTRUSE): [(SOUTIENS[3], True)]}}, "keep", "combo"),
-    "combo possible": (
-        {"combos": {compacte(INTRUSE): [(SOUTIENS[3], False)]}}, "uncertain", "combo"),
-    "thème du deck": (
-        {"fiches": [*ELFES, _carte(INTRUSE, recompense={"elf"})]}, "uncertain", "theme"),
-    "stratégie peu commune": (
-        {"taux": dict.fromkeys(SOUTIENS, 2.0) | {INTRUSE: 1.0}}, "uncertain", None),
+        {"voisines": [(INTRUSE, SOUTIENS[0]), (SOUTIENS[1], INTRUSE)]}, "partners"),
+    "combo possible": ({"combos": {compacte(INTRUSE): [(SOUTIENS[3], False)]}}, "combo"),
+    "thème du deck": ({"fiches": [*ELFES, _carte(INTRUSE, recompense={"elf"})]}, "theme"),
+    "stratégie peu commune": ({"taux": dict.fromkeys(SOUTIENS, 2.0) | {INTRUSE: 1.0}}, None),
     "jouée par un deck sur douze": (
-        {"taux": dict.fromkeys(SOUTIENS, 60.0) | {INTRUSE: 8.0}}, "uncertain", None),
+        {"taux": dict.fromkeys(SOUTIENS, 60.0) | {INTRUSE: 8.0}}, None),
     "rôle qui manque au deck": (
         {"taux": dict.fromkeys([*SOUTIENS, *PIOCHES], 60.0) | {INTRUSE: 1.0},
-         "fiches": [_carte(nom, "pioche") for nom in (INTRUSE, *PIOCHES)]}, "uncertain", "need"),
+         "fiches": [_carte(nom, "pioche") for nom in (INTRUSE, *PIOCHES)]}, "need"),
 }
 
 
 @pytest.mark.parametrize("cas", PROTEGEES)
 def test_jamais_candidate(cas):
-    options, verdict, raison = PROTEGEES[cas]
+    options, raison = PROTEGEES[cas]
     carte = _examiner(**options)
-    assert carte["verdict"] == verdict
+    assert carte["verdict"] == "uncertain"
     assert _codes(carte["keep_reasons"])[:1] == ([raison] if raison else [])
+
+
+SOLIDES = {
+    "quatre voisines dans le deck": {"voisines": [(INTRUSE, nom) for nom in SOUTIENS[:4]]},
+    "combo présent": {"combos": {compacte(INTRUSE): [(SOUTIENS[5], False), (SOUTIENS[3], True)]}},
+    "jouée par un deck sur cinq": {"taux": dict.fromkeys(SOUTIENS, 60.0) | {INTRUSE: 20.0}},
+}
+
+
+@pytest.mark.parametrize("cas", SOLIDES)
+def test_une_carte_solide_n_est_ni_montree_ni_expliquee(cas, monkeypatch):
+    expliquees = []
+    for raisons in ("_raisons_de_retirer", "_raisons_de_garder"):
+        monkeypatch.setattr(recommandations, raisons,
+                            lambda deck, cle, *_: expliquees.append(cle) or [])
+    assert _examiner(**SOLIDES[cas]) is None
+    # Les douze cartes qui portent le deck non plus : rien ne se calcule pour elles.
+    assert expliquees == []
 
 
 def test_on_ne_dit_isolee_que_ce_que_l_on_sait():
@@ -533,28 +551,26 @@ def test_un_nom_inconnu_se_verifie_avant_de_se_juger():
 
 
 def test_un_combo_nomme_l_autre_carte():
-    complet = _examiner(combos={compacte(INTRUSE): [(SOUTIENS[3], True)]})
+    # Un combo complet retiendrait la carte, si le format ne l'interdisait pas.
+    complet = _examiner(fiches=[_carte(INTRUSE, legale=False)], combos={
+        compacte(INTRUSE): [(SOUTIENS[5], False), (SOUTIENS[3], True)]})
+    # Celui qui ne demande rien d'autre passe devant une simple possibilité.
     assert complet["keep_reasons"][0] == {
         "code": "combo", "text": "Forme un combo avec Soutien 3, aussi dans votre deck.",
-        "cards": ["Soutien 3"]}
-    # Celui qui ne demande rien d'autre passe devant une simple possibilité.
-    deux = _examiner(combos={compacte(INTRUSE): [(SOUTIENS[5], False), (SOUTIENS[3], True)]})
-    assert deux["keep_reasons"][0]["cards"] == ["Soutien 3", "Soutien 5"]
+        "cards": ["Soutien 3", "Soutien 5"]}
     possible = _examiner(combos={compacte(INTRUSE): [("Heliod, Sun-Crowned", False)]})
     assert possible["keep_reasons"][0]["text"] == (
         "Peut former un combo avec «\u00a0Heliod, Sun-Crowned\u00a0», aussi dans votre deck.")
     assert possible["reason"] == "Peut former un combo avec «\u00a0Heliod, Sun-Crowned\u00a0»."
 
 
-def test_l_ordre_va_de_la_plus_facile_a_retirer_a_la_plus_solide():
+def test_la_liste_commence_par_la_plus_facile_a_retirer():
     cartes = {**dict.fromkeys(SOUTIENS, 1), **MARAIS, "Isolée": 1, "Liée": 1, "Discrète": 2}
     taux = dict.fromkeys(SOUTIENS, 60.0) | {"Isolée": 3.0, "Liée": 3.0, "Discrète": 8.0}
     deck = _deck(cartes, taux, voisines=[("Liée", nom) for nom in SOUTIENS[:2]])
-    lignes = retraits(deck)
-    assert [ligne["card_name"] for ligne in lignes[:3]] == ["Isolée", "Discrète", "Liée"]
-    assert [ligne["verdict"] for ligne in lignes[:4]] == [
-        "candidate", "uncertain", "uncertain", "keep"]
-    assert lignes[1]["quantity"] == 2
+    lignes = [(ligne["card_name"], ligne["verdict"], ligne["quantity"]) for ligne in retraits(deck)]
+    assert lignes == [
+        ("Isolée", "candidate", 1), ("Discrète", "uncertain", 2), ("Liée", "uncertain", 1)]
 
 
 def test_un_role_en_surplus_nomme_les_autres_cartes_qui_le_tiennent():
@@ -619,7 +635,7 @@ def test_une_carte_interdite_passe_avant_tout_indice():
 
 def test_ni_commandant_ni_terrain_de_base_dans_les_retraits():
     deck = _deck({MENEUSE: 1, "Forest": 12, "Snow-Covered Swamp": 3, "Wastes": 1, "Sol Ring": 1},
-                 {"Sol Ring": 90.0})
+                 {"Sol Ring": 2.0})
     assert [ligne["card_name"] for ligne in retraits(deck)] == ["Sol Ring"]
     assert deck.taille == 18
 
@@ -653,6 +669,8 @@ CATALOGUE = [
     ("Sol Ring", "Artifact", 1, "", 1, ("mana rock",)),
     ("Primeval Titan", "Creature — Giant", 6, "G", 0, ()),
     ("Forest", "Basic Land — Forest", 0, "G", 1, ()),
+    ("Naturalize", "Instant", 2, "G", 1, ()),
+    ("Llanowar Elves", "Creature — Elf Druid", 1, "G", 1, ()),
     # Un jeton et une carte d'art portent parfois le nom d'une vraie carte.
     ("Sol Ring", "Token Artifact", 0, "", 0, ()),
     ("Regrowth // Regrowth", "Card // Card", 0, "", 0, ()),
@@ -662,11 +680,12 @@ STATISTIQUES = [
     ("CULTIVATE", 5, 1.0), ("Regrowth", 175, 35.0), ("Sol Ring", 400, 80.0),
     ("Primeval Titan", 250, 50.0), ("Forest", 450, 90.0), ("Esika, God of the Tree", 10, 2.0),
     ("Jardin suspendu", 225, 45.0),     # un titre de deck, pris pour une carte
+    ("Naturalize", 4, 0.8), ("Llanowar Elves", 3, 0.6),     # trop rares pour être proposées
 ]
 DECKS = {
     (1, "jardin", "Jardin des dieux"): {
         ESIKA: 1, "Bala Ged Recovery // Bala Ged Sanctuary": 1, "Summon: Fenrir": 1, "Cultivate": 1,
-        "Forest": 10, "Faute de frape": 1},
+        "Forest": 8, "Faute de frape": 1, "Naturalize": 1, "Llanowar Elves": 1},
     (1, "verger", "Le verger"): {"Regrowth": 1, "Sol Ring": 1, "Forest": 9},
     (2, "voisin", "Chez le voisin"): {"Cultivate": 1},
 }
@@ -721,8 +740,8 @@ def base(monkeypatch):
     monkeypatch.setattr(nouveautes, "_decks_par_identite",
                         lambda _session: {frozenset("WUBRG"): 100_000})
     monkeypatch.setattr(recommandations, "deck_combos", lambda _session, _uid, deck_id: {deck_id: {
-        "detected": [{"cards": ["Cultivate", "Summon: Fenrir"]}] if deck_id == "jardin" else [],
-        "potential": []}})
+        "detected": [{"cards": ["Cultivate", "Llanowar Elves"]}] if deck_id == "jardin" else [],
+        "potential": [{"cards": ["Naturalize", "Summon: Fenrir"]}] if deck_id == "jardin" else []}})
     monkeypatch.setattr(disponibilite, "_extensions", {})
     for module in (routes, routes_collection, user_decks):
         monkeypatch.setattr(module, "SessionLocal", ouvrir)
@@ -767,17 +786,27 @@ def test_les_ajouts_lus_en_base(jardin):
 
 
 def test_les_retraits_lus_en_base(jardin):
-    cartes = {carte["card_name"]: carte for carte in jardin["cuts"]}
-    assert cartes.keys() == {"Bala Ged Recovery // Bala Ged Sanctuary", "Summon: Fenrir",
-                             "Cultivate", "Faute de frape"}
-    # La carte citée sous deux écritures garde son meilleur taux.
-    assert (cartes["Cultivate"]["inclusion_rate"], cartes["Cultivate"]["decks"]) == (60.0, 300)
-    assert cartes["Cultivate"]["keep_reasons"][0] == {
-        "code": "combo", "text": "Forme un combo avec Summon: Fenrir, aussi dans votre deck.",
-        "cards": ["Summon: Fenrir"]}
-    assert cartes["Faute de frape"]["in_stats"] is False
-    assert _texte(cartes["Faute de frape"]["reasons"], "unknown") == (
+    # Trois cartes sont jouées par 30 % des decks au moins, et un combo complet retient
+    # Llanowar Elves, que presque personne ne joue.
+    faute, rare = jardin["cuts"]
+    assert (faute["card_name"], faute["in_stats"]) == ("Faute de frape", False)
+    assert _texte(faute["reasons"], "unknown") == (
         "Le catalogue ne connaît pas cette carte : vérifiez son nom.")
+    assert (rare["card_name"], rare["in_stats"], rare["inclusion_rate"], rare["decks"]) == (
+        "Naturalize", True, .8, 4)
+    assert rare["keep_reasons"][0] == {
+        "code": "combo", "text": "Peut former un combo avec Summon: Fenrir, aussi dans votre deck.",
+        "cards": ["Summon: Fenrir"]}
+    assert rare.keys() >= {
+        "quantity", "verdict", "reason", "reasons", "roles", "land", "status", "deck_quantity"}
+
+
+def test_chaque_carte_du_deck_a_son_taux(jardin):
+    # L'analyse les cite toutes, pas seulement celles à examiner. La carte écrite de
+    # deux façons garde son meilleur taux ; un nom inconnu n'en a pas.
+    assert jardin["rates"] == {
+        "Bala Ged Recovery // Bala Ged Sanctuary": 40.0, "Summon: Fenrir": 30.0, "Cultivate": 60.0,
+        "Faute de frape": None, "Naturalize": .8, "Llanowar Elves": .6}
 
 
 def test_deux_decks_du_meme_commandant_ne_se_melangent_pas(base):
@@ -785,7 +814,7 @@ def test_deux_decks_du_meme_commandant_ne_se_melangent_pas(base):
         verger = recommander(session, 1, "verger")
     assert [carte["card_name"] for carte in verger["additions"]] == [
         "Cultivate", "Bala Ged Recovery // Bala Ged Sanctuary", "Summon: Fenrir"]
-    assert {carte["card_name"] for carte in verger["cuts"]} == {"Sol Ring", "Regrowth"}
+    assert verger["rates"] == {"Sol Ring": 80.0, "Regrowth": 35.0}
 
 
 def test_le_deck_d_un_autre_compte_n_existe_pas(base):
@@ -898,7 +927,7 @@ def test_la_route_d_analyse(connecter):
     reponse = client.get(ANALYSE.format("jardin"))
     assert reponse.status_code == 200
     assert reponse.json().keys() == {"deck", "reference", "collection_known", "additions", "cuts",
-                                     "roles", "diagnostic"}
+                                     "rates", "roles", "diagnostic"}
     # Ni la source des statistiques, ni une note : seulement ce qu'elles permettent de dire.
     assert "edhrec" not in reponse.text.lower()
     assert not re.search(r'"(score|note_\w+|weights|components)"', reponse.text)
@@ -911,9 +940,11 @@ def test_alleger_suit_le_meme_classement(connecter, jardin):
     reponse = client.get("/api/deck-trim?deck=jardin").json()
     assert [carte["card_name"] for carte in reponse["results"]] == [
         carte["card_name"] for carte in jardin["cuts"]]
-    assert reponse["results"][-1] == {
-        "rank": 4, "card_name": "Cultivate", "quantity": 1, "inclusion_rate": 60.0,
-        "decks_with_card": 300, "in_stats": True, "total_decks": 500}
+    assert reponse["results"] == [
+        {"rank": 1, "card_name": "Faute de frape", "quantity": 1, "inclusion_rate": None,
+         "decks_with_card": 0, "in_stats": False, "total_decks": 500},
+        {"rank": 2, "card_name": "Naturalize", "quantity": 1, "inclusion_rate": .8,
+         "decks_with_card": 4, "in_stats": True, "total_decks": 500}]
     assert (reponse["commander"], reponse["total_decks"], reponse["error"]) == (ESIKA, 500, None)
     # Faute d'identifiant, le commandant désigne le plus ancien de ses decks.
     assert client.get("/api/deck-trim", params={"commander": ESIKA}).json() == reponse

@@ -429,10 +429,10 @@ def api_deck_trim(
     commander: str = Query(default="", description="Son commandant, faute d'identifiant"),
 ) -> JSONResponse:
     """
-    Retourne les cartes d'un deck, de la plus facile à retirer à la plus solide.
+    Retourne les cartes d'un deck à examiner, en commençant par la plus facile à retirer.
 
-    L'ordre est celui de /api/v2/decks/{deck_id}/recommendations, qui le justifie
-    carte par carte. Sans deck public auquel comparer, la liste est vide et
+    La liste est celle de /api/v2/decks/{deck_id}/recommendations, qui la justifie
+    carte par carte. Sans deck public auquel comparer, elle est vide et
     `error` dit pourquoi.
     """
     from manamind.recommandations import analyser, retraits

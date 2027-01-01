@@ -435,8 +435,8 @@
 
     /** Les cartes du deck qui passent `test`, de la moins a la plus jouee. */
     const fromDeck = (test) => {
-      const known = new Map(analysis.cuts.map((card) =>
-        [MM.cardKey(card.card_name), card.inclusion_rate]));
+      const known = new Map(Object.entries(analysis.rates)
+        .map(([name, rate]) => [MM.cardKey(name), rate]));
       return mana.cards.filter(test)
         .map((card) => ({ card_name: card.card_name, rate: known.get(MM.cardKey(card.card_name)) }))
         .sort((a, b) => (a.rate ?? 101) - (b.rate ?? 101));
