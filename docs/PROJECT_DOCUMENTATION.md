@@ -398,7 +398,7 @@ Toute route vérifie la session ; une route d'administration vérifie en plus le
 | GET/POST | `/api/profile/recent-searches` | Dernières recherches de cartes |
 
 Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** (pour une amélioration
-sans achat, celui de la pastille « Disponibles ») : `accueil.py` appelle
+sans achat, celui des cartes disponibles de la liste ouverte) : `accueil.py` appelle
 les mêmes fonctions qu'elles. Seuils : une carte libre compte comme amélioration à
 partir de 20 % des decks du commandant, une carte inutilisée comme utile à partir de 10 %.
 
@@ -1143,8 +1143,8 @@ ruff format src/
 - **Ma collection** reprend ce que cet encadré rappelait : les éditions à préciser, et
   une collection où rien n'est entré depuis un mois.
 - **Buylist** : la page « Mes achats » reprend ce nom partout, à la même adresse.
-- **Cartes à ajouter** : la liste s'ouvre sur toutes les cartes. Les liens de l'accueil
-  et des cartes inutilisées y posaient « Disponibles ».
+- **Cartes à ajouter** : la liste s'ouvre sur toutes les cartes et dit combien sont
+  disponibles. Les liens de l'accueil et des cartes inutilisées y posaient « Disponibles ».
 - **Vignettes** : plus de mention de disponibilité sous les cartes. L'illustration ne
   signale que ce qui est à vérifier et, là où l'on compose un deck, ce que l'on ne
   possède pas.

@@ -199,10 +199,6 @@
   ['csv', 'algo', 'run', 'collection'].forEach((key) => address.searchParams.delete(key));
   if (address.href !== location.href) history.replaceState(null, '', address);
 
-  // La carte d'ou l'on vient ouvre la liste du deck que designe le meme lien.
-  const from = { deck: address.searchParams.get('deck'),
-    card: MM.cardKey(address.searchParams.get('card')) };
-
   const user = await MM.boot({ title: 'Améliorer un deck', nav: 'improve', sub: view });
   if (!user) return;
 
@@ -568,9 +564,11 @@
     const cards = source.filter((card) => passes(card));
     if (view === 'ajouter' && state.sort === 'rate') {
       cards.sort((a, b) => b.inclusion_rate - a.inclusion_rate);
-    } else if (view === 'ajouter' && from.deck === deck.deck_id) {
-      // Par pertinence, elle tombait en deuxieme ou troisieme page.
-      const at = cards.findIndex((card) => MM.cardKey(card.card_name) === from.card);
+    } else if (view === 'ajouter') {
+      // La carte d'ou l'on vient, que porte l'adresse, ouvre la liste : par
+      // pertinence, elle tombait en deuxieme ou troisieme page.
+      const lead = MM.cardKey(new URLSearchParams(location.search).get('card'));
+      const at = cards.findIndex((card) => MM.cardKey(card.card_name) === lead);
       if (at > 0) cards.unshift(...cards.splice(at, 1));
     }
     results = cards.length;
@@ -590,7 +588,7 @@
     MM.keepFocus(() => {
       list.innerHTML = !cards.length ? nothing(source) : `
         <div class="stack-6">
-          <p class="small muted">${countLine(cards.length)}</p>
+          <p class="small muted">${countLine(cards)}</p>
           ${note}
           ${view === 'retirer' ? cutsHtml(cards) : grid(page)}
           ${left > 0 ? `<div class="improve-more"><button class="btn" type="button" data-act="more">
@@ -612,11 +610,19 @@
         host.innerHTML = grid(group);
       });
     }
-    if (announce) MM.announce(countLine(cards.length));
+    if (announce) MM.announce(countLine(cards));
   }
 
-  const countLine = (count) => `${fmt.plural(count, 'carte')}${
-    activeFilters().length ? ` avec ${activeFilters().length > 1 ? 'ces filtres' : 'ce filtre'}` : ''}.`;
+  /** Au telephone, les pastilles de disponibilite sont dans la feuille des filtres :
+   *  le nombre de cartes libres, celui qu'annonce l'accueil, se lit aussi ici. */
+  const countLine = (cards) => {
+    const active = activeFilters().length;
+    const free = view === 'ajouter' && !OWN[state.own]
+      ? cards.filter((card) => card.status === 'free').length : 0;
+    return `${fmt.plural(cards.length, 'carte')}${
+      active ? ` avec ${active > 1 ? 'ces filtres' : 'ce filtre'}` : ''}${
+      free ? `, dont ${fmt.plural(free, 'disponible')}` : ''}.`;
+  };
   const skeletons = () => `<div class="card-grid" aria-busy="true">${MM.cardSkeletons(8)}</div>`;
 
   /* ── Nouveautes ───────────────────────────────────────────────────────── */
@@ -929,6 +935,12 @@
   const decks = await MM.deckPicker(picker, (chosen) => {
     deck = chosen;
     MM.deckContext = chosen;   // cible des reglages « Ce deck »
+    // La carte d'ou l'on vient ne vaut que pour le deck du meme lien.
+    if (chosen.deck_id !== requested) {
+      const url = new URL(location.href);
+      url.searchParams.delete('card');
+      history.replaceState(history.state, '', url);
+    }
     load();
   }, { label: 'Deck à améliorer' });
 
