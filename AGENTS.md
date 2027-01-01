@@ -13,12 +13,13 @@ Ce fichier-ci ne la résume pas — il fixe les règles à tenir en écrivant du
 
 ```powershell
 .venv\Scripts\python.exe start.py        # serveur sur 127.0.0.1:8080
-.venv\Scripts\python.exe -m pytest       # 1 328 tests, ~6 s
+.venv\Scripts\python.exe -m pytest       # plus de 1 300 tests, moins de 10 s
 ```
 
 - **Jamais `uv run`** : numba 0.53.1 (via umap-learn) casse la résolution en 3.12.
-- **Jamais `pip install`** : `uv add` / `uv remove` / `uv sync`, et `pyproject.toml`
-  et `uv.lock` se committent ensemble.
+- **Jamais `pip install`** : `uv add --no-sync` / `uv remove --no-sync`, puis
+  `uv sync --inexact --no-group ml`. Nu, `uv sync` remplace les bibliothèques du poste.
+  `pyproject.toml` et `uv.lock` se committent ensemble.
 - **`127.0.0.1`, pas `localhost`** : sur cette machine, `localhost` coûte ~2 s de
   pénalité de résolution IPv6 par connexion. Toute mesure de performance faite
   sur `localhost` est fausse.
@@ -57,10 +58,11 @@ Trois fichiers portent tout le front. Les lire avant d'écrire une ligne d'UI.
 |---|---|
 | `static/css/tokens.css` | Les jetons : couleurs, typo, espacements, rayons, durées |
 | `static/css/app.css` | 2 800 lignes de composants |
-| `static/js/mm.js` | 4 000 lignes : client API, session, navigation, vignettes, filtres, fenêtres, icônes |
+| `static/js/mm.js` | 4 300 lignes : client API, session, navigation, vignettes, filtres, fenêtres, icônes |
 
-Quatre fichiers servent plusieurs pages d'un même sujet : `analyse.js` et
-`moteur-ia.js` (Améliorer), `commandants.js` (Trouver un commandant), `themes.js`.
+Quatre fichiers portent chacun un sujet : `analyse.js` et `moteur-ia.js` (Améliorer),
+`commandants.js` (les pages de commandants, la création d'un deck), `themes.js`.
+`sw.js`, le service worker, permet l'installation sur téléphone et ne met aucune page en cache.
 Les pages de compte, hors de la coquille, ont `compte.js` et `compte.css`.
 
 Une page se réduit à un `<div id="page">` et un appel à `MM.boot()`, qui
@@ -186,8 +188,9 @@ sur leurs enfants pour cette raison.
   par `routers/erreurs.py` : en français, `{ "error": … }`.
 - Une fonction d'administration vérifie le rôle **dans sa route**
   (`Depends(require_admin)`) : masquer son lien ne protège rien.
-- Afficher une page n'appelle aucun service externe. Les données tierces (combos,
-  préconstruits) sont copiées en base depuis l'administration.
+- Pour afficher une page, le serveur n'appelle aucun service externe : seul le
+  navigateur charge les images (Scryfall) et les polices. Les données tierces
+  (combos, préconstruits) sont copiées en base depuis l'administration.
 - `torch`, `pandas`, `scikit-learn` n'ont rien à faire dans un import de module
   servi en production : ces groupes restent sur le poste de travail, sauf
   `analyze` dont dépend le moteur de deck.
@@ -196,11 +199,12 @@ sur leurs enfants pour cette raison.
 
 ## Base de données
 
-- La base de production `relictrade` (Render) est **partagée avec le projet
-  RELIC**. ManaMind la réplique, il ne la possède pas.
+- Le catalogue vient de la base `relictrade` (Render), **partagée avec le projet
+  RELIC**. ManaMind le copie dans sa propre base, il ne le possède pas et n'y écrit jamais.
 - Les tables `scryfall_*`, `cardmarket_*` et `user_deck_cards` appartiennent au
-  rôle `postgres` : **`CREATE INDEX` y est impossible** depuis nos migrations.
-  Une migration Alembic qui les touche échouera en ligne.
+  rôle `postgres` sur le poste : **`CREATE INDEX` y est impossible** depuis nos
+  migrations. En ligne, chaque copie du catalogue recrée les siennes : une
+  migration Alembic n'y touche pas (`tests/test_migrations.py`).
 - Les jointures sur les noms de cartes passent par `mm_normalize_name()`, avec
   repli sur la face avant. Appeler cette fonction **des deux côtés** d'une
   jointure produit une boucle imbriquée quadratique : pré-agréger les noms
@@ -227,6 +231,19 @@ fix(alembic): les migrations ne touchent plus au catalogue partage
 `feat/*`, `fix/*` ou `design/*` depuis `main`, commit, `git push -u`, puis
 `gh pr create` vers `main`. Le merge revient au propriétaire du dépôt ; il
 déclenche la mise en ligne, migrations comprises.
+
+---
+
+## Deux vitesses
+
+**Une petite demande se livre en PR en quelques minutes** : un texte, un filtre, une
+place, un défaut d'un seul écran. Le code, un test s'il y a une règle à tenir, toute la
+suite, un coup d'œil dans le navigateur sur ordinateur et au format téléphone, la PR.
+Ni relecture par plusieurs agents, ni campagne d'essais : ce qui n'a pas été essayé se
+dit en une ligne.
+
+Les contrôles poussés se réservent aux données, aux comptes, aux migrations, à la mise
+en ligne et aux changements qui touchent plusieurs écrans.
 
 ---
 

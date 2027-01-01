@@ -1,29 +1,33 @@
 # moxfield_scraper
 
-Scrape moxfield.com et alimente la base. Remplace la chaîne externe
-« Mox scrapper → CSV sur le Bureau → `scripts/import_deck_cards.py` » :
-le HTML transite en mémoire, il n'y a plus aucun fichier intermédiaire.
+Collecte les decks Commander publics de moxfield.com et les écrit en base. Le HTML
+transite en mémoire, sans fichier intermédiaire. Il tourne sur le poste de travail :
+Playwright n'est pas dans l'image du site en ligne.
 
-## Zone autonome — ne touche à rien d'existant
+## Ce qu'il écrit
 
-Le package écrit dans **ses propres tables**, préfixées `mox_` :
+Deux tables de ManaMind, gérées par Alembic :
 
 | Table | Contenu |
 |---|---|
-| `mox_decks` | un deck : commander, deck_type, bracket, price, dates, `scraped_at` |
-| `mox_deck_cards` | une carte par ligne : `(deck_id, card_name)`, quantity, is_commander |
-| `mox_commanders` | liste ordonnée + état de reprise (`last_scraped_at`, `decks_extracted`) |
+| `deck_cards` | une ligne par carte et par deck : `deck_id`, `commander`, `card_name`, `is_commander`, `quantity`, plus les données du deck répétées sur chaque ligne (`bracket`, `price`, `currency`, `deck_type`, dates) |
+| `commanders` | commandants suivis + état de reprise (`rank`, `color_identity`, `decks_extracted`, `first_extracted_at`, `last_scraped_at`) |
 
-Elles vivent dans un `MetaData` séparé de `mtgdb.db.base.Base`, et ne peuvent
-donc **pas** écraser la table `deck_cards` de ManaMind (schéma différent : pas de
-quantité, `commander` porté par chaque ligne). L'intégration aux tables ManaMind,
-si tu la veux, se fait en réécrivant `db.upsert_decks()` — le reste du package
-n'a pas à bouger, parce que `parse_deck_html()` retourne un `Deck` (dataclass
-neutre) et pas des lignes SQL.
+Les anciennes tables `mox_*` n'existent plus (migration `20260713_refactor_deck_cards_drop_mox`).
+
+Le `bracket` enregistré est celui que calcule l'application (`manamind.deck_bracket`), pas
+celui qu'affiche Moxfield. Après un changement de règles, `scripts/recalc_brackets.py`
+recalcule ceux déjà en base.
 
 ## Utilisation
 
-Commandes à lancer avec le venv activé (`.venv/Scripts/activate`).
+Le plus simple est l'onglet « Collecte » de la page Administration, serveur lancé sur le
+poste : decks récents, commandants les moins récemment collectés ou les moins fournis, ou un
+commandant nommé. Une collecte par commandant recalcule ses taux d'inclusion ; chaque
+collecte ramène ensuite les commandants à 1 000 decks au plus.
+
+En ligne de commande, avec le venv activé (`.venv/Scripts/activate`) et le schéma créé
+(`alembic upgrade head`).
 
 Note : `uv run` échoue sur ce projet, indépendamment du scraper — `umap-learn`
 tire `numba` 0.53.1, qui ne compile pas sur Python 3.12. Utiliser le python du
@@ -32,55 +36,48 @@ venv directement (`.venv\Scripts\python.exe`).
 ```bash
 playwright install chromium        # une fois par machine — le navigateur
 
-python scripts/scrape_moxfield.py init-db
 python scripts/scrape_moxfield.py import-commanders data/TOPCOMMANDER.csv
-python scripts/scrape_moxfield.py top --limit 200          # N decks par commandant
+python scripts/scrape_moxfield.py top --limit 200          # N decks par commandant, par rang
 python scripts/scrape_moxfield.py commander "The Ur-Dragon" --limit 500
 python scripts/scrape_moxfield.py recent --limit 1000      # tous commandants
 ```
 
-`DATABASE_URL` est lue dans le `.env` du projet. `--db` permet de la surcharger
-(pratique pour un essai sur `sqlite:///test.db` sans toucher au Postgres).
+`DATABASE_URL` est lue dans le `.env` du projet ; `--db` la remplace. Il faut une base
+PostgreSQL : les requêtes en emploient la syntaxe.
+
+`top` ne parcourt que les commandants qui ont un rang : lancer `import-commanders` avant.
+Le CSV (colonnes `Rank`, `Name`, `Colors`) est dans `data/`, ignoré par git.
+
+`commander` et `top` recalculent les statistiques d'inclusion des commandants collectés,
+`recent` et `reparse` non : lancer ensuite `scripts/mox_to_stats.py`. Dans tous les cas, finir
+par `scripts/compute_commander_tfidf.py`, ou par le réentraînement de la page Administration.
 
 Depuis du code :
 
 ```python
-from manamind.moxfield_scraper import init_schema, make_engine, scrape
+import os
+
+from manamind.moxfield_scraper import make_engine, scrape
 
 engine = make_engine(os.environ["DATABASE_URL"])
-init_schema(engine)
 stats = scrape(engine, commander="The Ur-Dragon", limit=500)
 ```
 
 ## La base porte l'état
 
-Il n'y a pas de fichier de reprise. Un `Ctrl-C` puis un relancement reprend où
-le run s'était arrêté : `pending_commanders()` interroge `last_scraped_at`, et
-`known_deck_ids()` filtre les decks déjà présents. Rien à nettoyer entre deux runs.
+Il n'y a pas de fichier de reprise. Un `Ctrl-C` pendant `top` puis un relancement reprend
+au commandant interrompu : `pending_commanders()` ne rend que ceux dont `last_scraped_at` est
+vide, et `known_deck_ids()` filtre les decks déjà présents. Rien à nettoyer entre deux runs.
+L'administration, elle, retélécharge les decks déjà connus.
 
 `upsert_decks()` **remplace** la decklist d'un deck (delete + insert) au lieu de
 la fusionner : un deck modifié sur Moxfield reflète sa nouvelle liste, pas l'union
-des deux versions.
+des deux versions. `first_scraped_at` est conservé.
 
-## ⚠ Alembic
+## Alembic
 
-`alembic/env.py` utilise `target_metadata = Base.metadata`. Les tables `mox_*`
-n'y sont **pas** — un `alembic revision --autogenerate` proposera donc de les
-**supprimer**. Avant le premier autogenerate, ajouter ce filtre dans `env.py` :
-
-```python
-def include_object(object, name, type_, reflected, compare_to):
-    if type_ == "table" and name.startswith("mox_"):
-        return False        # tables gérées par moxfield_scraper.init_schema()
-    return True
-```
-
-puis le passer à `context.configure(..., include_object=include_object)` dans les
-deux fonctions (`run_migrations_offline` et `run_migrations_online`).
-
-L'alternative, si tu veux que les `mox_*` soient versionnées par Alembic comme le
-reste : rattacher les `Table(...)` de `db.py` à `Base.metadata` au lieu du
-`MetaData()` local, et générer une migration.
+`deck_cards` et `commanders` n'ont pas de modèle SQLAlchemy : leurs migrations s'écrivent à la
+main. L'autogenerate les ignore (`include_object`, dans `alembic/env.py`).
 
 ## Architecture
 
@@ -88,26 +85,30 @@ reste : rattacher les `Table(...)` de `db.py` à `Base.metadata` au lieu du
 links.py    collect_deck_ids()   -> [deck_id]        Playwright sync, pilote la liste publique
 fetch.py    stream_deck_html()   -> (deck_id, html)  Playwright async, N pages en parallèle
 parser.py   parse_deck_html()    -> Deck | None      fonction PURE : ni réseau, ni disque
-db.py       upsert_decks()                           SQLAlchemy Core, upsert selon le dialecte
+db.py       upsert_decks()                           SQL PostgreSQL, remplace le deck entier
 pipeline.py scrape()                                 le seul module qui fait le lien
 cli.py                                               argparse ; appelé par scripts/scrape_moxfield.py
 ```
 
 `parser.py` ne connaît pas la base, `db.py` ne connaît pas Moxfield. C'est ce qui
-permet de tester le parser sur des fixtures HTML sans rien lancer :
+permet de tester le parser sur du HTML d'exemple sans rien lancer :
 
 ```bash
-pytest tests/moxfield_scraper -q
+python -m pytest tests/moxfield_scraper -q
 ```
+
+`test_db.py` demande PostgreSQL : il travaille dans un schéma jetable, créé puis supprimé.
 
 ## Quand Moxfield change son HTML
 
-C'est le seul point de rupture prévisible : `parser.py` dépend de classes CSS
-obfusquées générées à leur build (`XIi4jFys2lGhYwseGpBo`). Le jour où
-`tests/moxfield_scraper/test_parser.py` casse, tout est concentré dans ce fichier.
+C'est le point de rupture le plus probable. `parser.py` dépend du markup de la page d'un deck
+(classes `decklist-card`, `table-deck-row-link`…), `links.py` et `fetch.py` de la liste
+publique, de ses filtres et de la bannière de consentement. Les tests rejouent du HTML
+d'exemple : ils ne voient pas un changement du site. Le signe, c'est une collecte où presque
+tous les decks sont « incomplets » (moins de 70 cartes différentes lues).
 
-Filet de sécurité : lancer les gros runs avec `--html-cache data/moxfield_html`.
-Les pages brutes sont conservées, et après correction du parser :
+Filet de sécurité : lancer les gros runs avec `--html-cache data/moxfield_html`, placé
+avant la sous-commande. Les pages brutes sont conservées, et après correction du parser :
 
 ```bash
 python scripts/scrape_moxfield.py reparse data/moxfield_html
@@ -116,6 +117,8 @@ python scripts/scrape_moxfield.py reparse data/moxfield_html
 reconstruit la base **sans re-scraper**.
 
 ## Réglages
+
+Les trois premières options se placent avant la sous-commande, `--refresh` et `--start` après.
 
 | Option | Défaut | Effet |
 |---|---|---|
