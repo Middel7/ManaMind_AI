@@ -257,6 +257,34 @@ def _deck_usage(session: Any, user_id: int) -> dict[str, list[str]]:
 
 # ── Lecture ───────────────────────────────────────────────────────────────────
 
+def _filtres_de_carte(colors: list[str] | None, types: list[str] | None,
+                      params: dict[str, Any]) -> list[str]:
+    """Les conditions qui ne portent que sur la carte `sc` : ses couleurs, ses types."""
+    conditions = []
+    if colors:
+        # "C" = incolore : identite de couleur vide
+        wanted = [c.upper() for c in colors if c.upper() in ("W", "U", "B", "R", "G", "C")]
+        clauses = []
+        if any(c != "C" for c in wanted):
+            # Les deux côtés en text[] : la colonne est un varchar[], et
+            # PostgreSQL ne sait pas la croiser avec un tableau de textes. Sans
+            # conversion, filtrer par couleur répondait en erreur.
+            clauses.append("CAST(sc.color_identity AS text[]) && CAST(:colors AS text[])")
+            params["colors"] = [c for c in wanted if c != "C"]
+        if "C" in wanted:
+            clauses.append("(sc.color_identity IS NULL OR cardinality(sc.color_identity) = 0)")
+        if clauses:
+            conditions.append("(" + " OR ".join(clauses) + ")")
+    if types:
+        type_clauses = []
+        for idx, type_name in enumerate(types):
+            key = f"type{idx}"
+            type_clauses.append(f"sc.type_line ILIKE :{key}")
+            params[key] = f"%{type_name}%"
+        conditions.append("(" + " OR ".join(type_clauses) + ")")
+    return conditions
+
+
 def list_items(
     user_id: int,
     *,
@@ -328,28 +356,7 @@ def list_items(
     if rarities:
         where.append("COALESCE(pd.rarity, pf.rarity) = ANY(:rarities)")
         params["rarities"] = [r.lower() for r in rarities]
-    if colors:
-        # "C" = incolore : identite de couleur vide
-        wanted = [c.upper() for c in colors if c.upper() in ("W", "U", "B", "R", "G", "C")]
-        clauses = []
-        if any(c != "C" for c in wanted):
-            # Les deux côtés en text[] : la colonne est un varchar[], et
-            # PostgreSQL ne sait pas la croiser avec un tableau de textes. Sans
-            # conversion, filtrer par couleur répondait en erreur.
-            clauses.append("CAST(sc.color_identity AS text[]) && CAST(:colors AS text[])")
-            params["colors"] = [c for c in wanted if c != "C"]
-        if "C" in wanted:
-            clauses.append("(sc.color_identity IS NULL OR cardinality(sc.color_identity) = 0)")
-        if clauses:
-            where.append("(" + " OR ".join(clauses) + ")")
-    if types:
-        type_clauses = []
-        for idx, type_name in enumerate(types):
-            key = f"type{idx}"
-            type_clauses.append(f"sc.type_line ILIKE :{key}")
-            params[key] = f"%{type_name}%"
-        if type_clauses:
-            where.append("(" + " OR ".join(type_clauses) + ")")
+    where += _filtres_de_carte(colors, types, params)
 
     order = SORTS.get(sort, SORTS["name"])
     where_sql = " AND ".join(where)
@@ -400,6 +407,96 @@ def list_items(
         items.append(item)
 
     return {"items": items, "total": total, "limit": params["limit"], "offset": params["offset"]}
+
+
+def missing_game_changers(
+    user_id: int,
+    *,
+    nom: str = "",
+    motif: str = "",
+    colors: list[str] | None = None,
+    types: list[str] | None = None,
+    rarities: list[str] | None = None,
+    sets: list[str] | None = None,
+    finishes: list[str] | None = None,
+    in_deck: str = "",
+    edition: str = "",
+    sort: str = "name",
+) -> list[dict]:
+    """Les Game Changers que l'on n'a pas, sous les mêmes filtres que la liste.
+
+    L'extension et la rareté désignent aussi l'édition montrée : sous « Dominaria
+    Remastered », une carte se voit dans cette extension.
+    """
+    # Une finition, une édition à préciser, un exemplaire libre ou pris : ces filtres
+    # décrivent ce que l'on a, aucune autre carte n'y répond.
+    if finishes or edition == "unknown" or in_deck in (LIBRE, UTILISEE):
+        return []
+
+    params: dict[str, Any] = {"uid": user_id}
+    where = ["sc.game_changer", *_filtres_de_carte(colors, types, params)]
+    if nom:
+        where.append("""(strpos(sc.normalized_name, :nom) > 0 OR EXISTS (
+            SELECT 1 FROM scryfall_card_printings tr
+            WHERE tr.card_id = sc.id AND tr.printed_name ~* :motif))""")
+        params.update(nom=nom, motif=motif)
+    editions = ["p.card_id = sc.id", "p.lang = 'en'", "p.digital IS NOT TRUE"]
+    if sets:
+        editions.append("UPPER(p.set_code) = ANY(:sets)")
+        params["sets"] = [s.upper() for s in sets]
+    if rarities:
+        editions.append("p.rarity = ANY(:rarities)")
+        params["rarities"] = [r.lower() for r in rarities]
+    # Ni date d'ajout ni quantité : à ces tris, une carte que l'on n'a pas suit son nom.
+    order = SORTS["name"] if sort in ("recent", "oldest", "quantity") else SORTS.get(
+        sort, SORTS["name"])
+
+    query = f"""
+        SELECT sc.name AS card_name, sc.mana_value, p.scryfall_id, p.set_code,
+               p.image_small, p.image_normal, p.rarity_rank,
+               -- Ce que coûte une carte à acquérir : sa cote la plus basse.
+               cm.price AS unit_price
+        FROM scryfall_cards sc
+        JOIN LATERAL (
+            SELECT p.scryfall_id, UPPER(p.set_code) AS set_code, p.image_small, p.image_normal,
+                   array_position(ARRAY['common', 'uncommon', 'rare', 'mythic'],
+                                  p.rarity::text) AS rarity_rank
+            FROM scryfall_card_printings p
+            LEFT JOIN scryfall_mtg_sets ms ON LOWER(ms.code) = LOWER(p.set_code)
+            LEFT JOIN user_preferred_printings choix
+                   ON choix.user_id = :uid AND choix.scryfall_id = p.scryfall_id
+            WHERE {" AND ".join(editions)}
+            -- L'édition que l'utilisateur a choisie, puis le même défaut que sur
+            -- toutes les vignettes.
+            ORDER BY (choix.scryfall_id IS NOT NULL) DESC,
+                     (p.set_code NOT ILIKE 'sl%'
+                      AND LOWER(p.set_code) NOT IN ('mar', 'lmar', 'pza', 'tle')) DESC,
+                     (p.image_normal IS NOT NULL) DESC,
+                     (p.promo IS NOT TRUE) DESC,
+                     (COALESCE(ms.set_type, '') NOT IN ('promo', 'memorabilia')) DESC,
+                     p.released_at DESC NULLS LAST
+            LIMIT 1
+        ) p ON TRUE
+        LEFT JOIN card_min_price cm ON cm.card_id = sc.id
+        WHERE {" AND ".join(where)}
+        ORDER BY {order}
+    """
+    with SessionLocal() as session:
+        rows = session.execute(text(query), params).fetchall()
+        inventaire = Inventaire.charger(session, user_id)
+    cards = [{
+        "card_name": row.card_name,
+        "scryfall_id": row.scryfall_id,
+        "set_code": row.set_code,
+        "image_small": row.image_small,
+        "image_normal": row.image_normal,
+        "game_changer": True,
+        "unit_price": float(row.unit_price) if row.unit_price is not None else None,
+        **inventaire.champs(row.card_name),
+    } for row in rows]
+    # Un deck peut citer une carte que l'on n'a pas.
+    return [card for card in cards if not card["owned"]
+            and (in_deck not in ("yes", "no") or (card["deck_count"] > 0) is (in_deck == "yes"))]
 
 
 def facets(user_id: int) -> dict:

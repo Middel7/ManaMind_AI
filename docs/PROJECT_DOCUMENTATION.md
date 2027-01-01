@@ -352,7 +352,7 @@ pour les comptes) avec `Cache-Control: no-cache, no-store, must-revalidate`.
 | Route | Fichier servi | Rôle |
 |---|---|---|
 | `/` | `dashboard.html` | Accueil : la collection, les decks et la Buylist en trois cases, decks récents, ce qu'il y a à faire |
-| `/collection` | `collection.html` | Collection : recherche, filtres, édition des exemplaires (`?edition=unknown` : éditions à préciser, `?game_changer=yes` : Game Changers) |
+| `/collection` | `collection.html` | Collection : recherche, filtres, édition des exemplaires (`?edition=unknown` : éditions à préciser, `?game_changer=yes` : Game Changers, puis ceux que l'on n'a pas) |
 | `/collection/ajout` | `collection_add.html` | Ajout par recherche illustrée (`?q=`) |
 | `/collection/import` | `collection_import.html` | Import : déposer, vérifier, confirmer (`?type=deck` : vers un deck) |
 | `/collection/boosters` | `collection_boosters.html` | Extensions ouvertes, cartes d'une extension (`?q=&scope=`) |
@@ -416,7 +416,7 @@ statistiques : une collecte qui les change le périme.
 
 | Méthode | Route | Description |
 |---|---|---|
-| GET/DELETE | `/api/v2/collection` | Exemplaires paginés et filtrés ; vider la collection |
+| GET/DELETE | `/api/v2/collection` | Exemplaires paginés et filtrés ; avec `game_changer=yes`, la première page donne aussi dans `missing` les Game Changers que l'on n'a pas. Vider la collection |
 | GET | `/api/v2/collection/facets` | Valeurs de filtres avec effectifs |
 | GET | `/api/v2/collection/unused` | Cartes qu'aucun deck ne cite, la part des decks qui les jouent, et le deck que chacune pourrait rejoindre |
 | POST | `/api/v2/collection/items` | Ajout d'un exemplaire ou d'un lot (`entries`) |
@@ -651,7 +651,7 @@ Cible : WCAG 2.2 AA, sans conformité revendiquée. Ce que le socle garantit, et
 
 - **Première visite** : trois entrées (« J'ai déjà des decks », « J'ai une collection », « Je cherche une idée »), chacune avec ses étapes, qui se passent et se reprennent. Tant que la collection est vide, l'application dit « Collection non renseignée » et n'affirme jamais qu'une carte manque.
 - **Accueil** : la collection, les decks et la Buylist en trois cases, les decks récents, puis ce qu'il y a à faire. Chaque nombre est celui de la page qu'il ouvre ; une section vide disparaît. Tant qu'il manque des cartes ou des decks, une invitation tient la place des trois cases.
-- **Ma collection** : sous le nombre d'exemplaires, celui des éditions à préciser ouvre leur liste ; passé trente jours sans ajout, un rappel propose d'ajouter des cartes ou de confirmer qu'elle est à jour. Parmi les filtres, « Game Changers » ne garde que les cartes à pastille « GC ».
+- **Ma collection** : sous le nombre d'exemplaires, celui des éditions à préciser ouvre leur liste ; passé trente jours sans ajout, un rappel propose d'ajouter des cartes ou de confirmer qu'elle est à jour. Parmi les filtres, « Game Changers » ne garde que les cartes à pastille « GC » ; sous la dernière, ceux que l'on n'a pas se montrent grisés, et leur « + » les ajoute. Les autres filtres, la recherche et le tri valent pour les deux ; une finition, « À préciser », « Disponible » ou « Déjà utilisée » ne décrivent que ce que l'on a.
 - **Améliorer** : Analyse, Cartes à ajouter, Cartes à retirer, Nouveautés, Optimiser entre mes decks. Une carte à la fois, jamais d'échange automatique ni de validation en lot.
 - **Trouver un commandant** : avec ma collection, depuis une carte, depuis un deck.
 - **Terminer le deck** (`/decks/nouveau?deck=`) : « Vos cartes » (un exemplaire est libre), « À vérifier » (supposées par une extension ouverte), « Dans vos decks », « À acheter ». Une carte déjà dans le deck n'est dans aucune.
@@ -1148,6 +1148,14 @@ ruff format src/
 ---
 
 ## 16. Historique des changements majeurs
+
+### 2027-01-02
+
+**Les Game Changers que l'on n'a pas** — sous le filtre « Game Changers » de « Ma
+collection », la liste reste la même ; dessous, ceux qui manquent se montrent grisés, avec
+leur nombre. Le « + » leur rend leurs couleurs sur place ; un Game Changer retiré de la liste
+les rejoint. En vue « Liste », les cartes que l'on n'a pas se lisent en lignes, comme les
+autres, y compris sous une recherche.
 
 ### 2027-01-01
 
