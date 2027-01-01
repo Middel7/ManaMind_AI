@@ -269,6 +269,7 @@ def list_items(
     finishes: list[str] | None = None,
     in_deck: str = "",
     edition: str = "",
+    game_changer: bool = False,
     sort: str = "name",
     limit: int = 60,
     offset: int = 0,
@@ -281,7 +282,7 @@ def list_items(
     in_deck : "yes" ou "no" selon que la carte figure dans un deck, "free"
     quand il en reste un exemplaire libre, "taken" quand ils sont tous pris.
     edition="unknown" ne garde que les exemplaires dont l'edition reste a
-    preciser.
+    preciser, game_changer que ceux qui portent la pastille « GC ».
     """
     where = ["uc.user_id = :uid"]
     params: dict[str, Any] = {"uid": user_id}
@@ -302,6 +303,8 @@ def list_items(
                           else inventaire.cles_en_deck(in_deck == "yes"))
     if edition == "unknown":
         where.append("uc.printing_id IS NULL")
+    if game_changer:
+        where.append("sc.game_changer")
 
     if nom:
         # Le nom stocke est l'anglais : sans la seconde branche, chercher
@@ -449,6 +452,12 @@ def facets(user_id: int) -> dict:
             WHERE user_id = :uid AND printing_id IS NULL
         """), {"uid": user_id}).scalar()
 
+        changers = session.execute(text("""
+            SELECT COUNT(*) FROM user_collection uc
+            JOIN scryfall_cards sc ON sc.id = uc.card_id
+            WHERE uc.user_id = :uid AND sc.game_changer
+        """), {"uid": user_id}).scalar()
+
         colors = session.execute(text(enriched + """
             SELECT c.color, COUNT(*) AS n
             FROM enriched e
@@ -479,6 +488,7 @@ def facets(user_id: int) -> dict:
         "colors": [{"value": r.color, "count": r.n} for r in colors],
         "types": [{"value": r.label, "count": r.n} for r in types],
         "unknown_printing": unknown or 0,
+        "game_changers": changers or 0,
     }
 
 

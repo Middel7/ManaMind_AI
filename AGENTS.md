@@ -13,7 +13,7 @@ Ce fichier-ci ne la résume pas — il fixe les règles à tenir en écrivant du
 
 ```powershell
 .venv\Scripts\python.exe start.py        # serveur sur 127.0.0.1:8080
-.venv\Scripts\python.exe -m pytest       # 1 280 tests, ~6 s
+.venv\Scripts\python.exe -m pytest       # 1 307 tests, ~6 s
 ```
 
 - **Jamais `uv run`** : numba 0.53.1 (via umap-learn) casse la résolution en 3.12.
@@ -104,6 +104,12 @@ qu'une action dominante ; les autres vont dans son menu.
   et ses mots dans `MM.availability`. Aucun écran ne refait le calcul. Une carte
   supposée (extension ouverte) n'est jamais présentée comme possédée, et une
   collection vide se dit « non renseignée », pas « absente ».
+- **Rien n'est écrit sous une carte que l'on a**, libre ou déjà utilisée :
+  l'illustration ne signale que ce qui est à vérifier et, là où l'on compose un
+  deck, ce que l'on ne possède pas.
+- **Un Game Changer porte sa pastille « GC »** partout où sa carte se montre :
+  `MM.img.frame` la pose d'après `game_changer`, que donne toute route qui rend des
+  cartes à dessiner.
 - **Un nombre annoncé est celui de la page qu'il ouvre.**
 - **Aucune fausse précision** : pas de note sur cent, pas de statistique inventée,
   et une donnée absente se dit. La moyenne des autres decks situe, elle ne prescrit pas.

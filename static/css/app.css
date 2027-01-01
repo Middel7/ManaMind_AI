@@ -2202,7 +2202,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .switch__track::after { background: ButtonText; }
   .switch input:checked + .switch__track { forced-color-adjust: none; background: Highlight; }
   .switch input:checked + .switch__track::after { background: HighlightText; }
-  .pip, .mana-token, .progress__bar, .curve__fill, .gap-row__deck { forced-color-adjust: none; }
+  .pip, .mana-token, .badge--gc, .progress__bar, .curve__fill, .gap-row__deck { forced-color-adjust: none; }
 }
 
 /* ═══ Ecran de depart d'un outil ═════════════════════════════════════════ */

@@ -352,7 +352,7 @@ pour les comptes) avec `Cache-Control: no-cache, no-store, must-revalidate`.
 | Route | Fichier servi | Rôle |
 |---|---|---|
 | `/` | `dashboard.html` | Accueil : la collection, les decks et la Buylist en trois cases, decks récents, ce qu'il y a à faire |
-| `/collection` | `collection.html` | Collection : recherche, filtres, édition des exemplaires (`?edition=unknown` : éditions à préciser) |
+| `/collection` | `collection.html` | Collection : recherche, filtres, édition des exemplaires (`?edition=unknown` : éditions à préciser, `?game_changer=yes` : Game Changers) |
 | `/collection/ajout` | `collection_add.html` | Ajout par recherche illustrée (`?q=`) |
 | `/collection/import` | `collection_import.html` | Import : déposer, vérifier, confirmer (`?type=deck` : vers un deck) |
 | `/collection/boosters` | `collection_boosters.html` | Extensions ouvertes, cartes d'une extension (`?q=&scope=`) |
@@ -651,7 +651,7 @@ Cible : WCAG 2.2 AA, sans conformité revendiquée. Ce que le socle garantit, et
 
 - **Première visite** : trois entrées (« J'ai déjà des decks », « J'ai une collection », « Je cherche une idée »), chacune avec ses étapes, qui se passent et se reprennent. Tant que la collection est vide, l'application dit « Collection non renseignée » et n'affirme jamais qu'une carte manque.
 - **Accueil** : la collection, les decks et la Buylist en trois cases, les decks récents, puis ce qu'il y a à faire. Chaque nombre est celui de la page qu'il ouvre ; une section vide disparaît. Tant qu'il manque des cartes ou des decks, une invitation tient la place des trois cases.
-- **Ma collection** : sous le nombre d'exemplaires, celui des éditions à préciser ouvre leur liste ; passé trente jours sans ajout, un rappel propose d'ajouter des cartes ou de confirmer qu'elle est à jour.
+- **Ma collection** : sous le nombre d'exemplaires, celui des éditions à préciser ouvre leur liste ; passé trente jours sans ajout, un rappel propose d'ajouter des cartes ou de confirmer qu'elle est à jour. Parmi les filtres, « Game Changers » ne garde que les cartes à pastille « GC ».
 - **Améliorer** : Analyse, Cartes à ajouter, Cartes à retirer, Nouveautés, Optimiser entre mes decks. Une carte à la fois, jamais d'échange automatique ni de validation en lot.
 - **Trouver un commandant** : avec ma collection, depuis une carte, depuis un deck.
 - **Terminer le deck** (`/decks/nouveau?deck=`) : « Vos cartes » (un exemplaire est libre), « À vérifier » (supposées par une extension ouverte), « Dans vos decks », « À acheter ». Une carte déjà dans le deck n'est dans aucune.
@@ -1167,7 +1167,8 @@ ruff format src/
 - **Game Changers** : une pastille « GC » dorée sous le nom de la carte, partout où elle
   se montre. Écrite en doré sur sombre au bas de l'image, elle passait inaperçue ; elle
   manquait aux cartes cherchées par leur nom, à celles d'un commandant, aux collections à
-  thème et aux lignes d'un import.
+  thème et aux lignes d'un import. Un filtre de « Ma collection » ne garde qu'eux, et dit
+  combien il y en a.
 - **Fiche d'une carte** : « Ajouter à ma buylist », devant « Acheter », sur tous les écrans.
   Depuis un deck, la carte n'est ajoutée que pour lui, et la Buylist le nomme.
 
