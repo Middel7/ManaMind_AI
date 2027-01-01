@@ -2,8 +2,8 @@
 
 Le tableau de bord est la page d'accueil. Elle se remplit en trois lectures, de
 la plus utile à la plus lente : les decks récents et les chiffres, les gestes
-possibles (`accueil.actions`), puis le résumé des achats. Chacune peut échouer
-sans emporter les autres.
+possibles (`accueil.actions`), puis la Buylist. Chacune peut échouer sans
+emporter les autres.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from manamind.db.engine import SessionLocal
 from manamind.deck_bracket import BRACKET_NAMES, deck_brackets
 
 from ._shared import _json_response
-from .collection_v2 import OUVRABLE_SQL
+from .collection_v2 import OUVRABLE_SQL, _resoudre
 from .decks_v2 import _ART_SQL, _LEAD_SQL
 
 router = APIRouter()
@@ -276,7 +276,7 @@ def api_dashboard(request: Request) -> Response:
 
 @router.get("/api/dashboard/actions")
 def api_actions(request: Request) -> Response:
-    """Ce qu'il y a à faire : améliorations, nouveautés, cartes inutilisées, vérifications."""
+    """Ce qu'il y a à faire : améliorations, nouveautés, cartes inutilisées."""
     user = _user(request)
     with SessionLocal() as session:
         return _json_response(accueil.actions(session, user["id"]))
@@ -284,8 +284,12 @@ def api_actions(request: Request) -> Response:
 
 @router.get("/api/dashboard/shopping")
 def api_shopping(request: Request) -> Response:
-    """Le résumé de la liste d'achats, aux mêmes nombres que sa page."""
-    return _json_response(accueil.achats(_user(request)["id"]))
+    """Combien de cartes compte la Buylist, et l'illustration de la première."""
+    user = _user(request)
+    resume = accueil.achats(user["id"])
+    premiere = resume.pop("first")
+    carte = _resoudre(user["id"], [premiere], None)[premiere] if premiere else {}
+    return _json_response({**resume, "scryfall_id": carte.get("scryfall_id")})
 
 
 # ── Profil ────────────────────────────────────────────────────────────────────

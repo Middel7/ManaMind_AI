@@ -6,7 +6,6 @@ Python ; le catalogue et les statistiques sont remplacés par un jeu d'essai.
 """
 from __future__ import annotations
 
-from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -68,14 +67,12 @@ def test_un_deck_sans_repere_ne_propose_rien():
     assert accueil.rapprocher([EZURI], {}, {}, _cles("Sol Ring"), 0) == []
 
 
-def test_un_seul_exemplaire_libre_n_ameliore_qu_un_deck():
+def test_chaque_deck_compte_toutes_les_cartes_de_son_lien():
     noms = {"solring": "Sol Ring", "arcanesignet": "Arcane Signet"}
     resultat = accueil.ameliorations(
         [(EZURI, "solring", 80.0), (TALRAND, "solring", 70.0), (TALRAND, "arcanesignet", 60.0)],
-        {"solring": 1, "arcanesignet": 5}, noms)
-    # Deux ajouts réalisables ensemble, pour trois possibles.
-    assert (resultat["count"], resultat["cards"]) == (2, 2)
-    # Chaque deck garde pourtant toutes ses cartes, celles que montre son lien.
+        noms)
+    # Un même Sol Ring paraît pour chacun : la page des deux decks le propose.
     assert [(deck["name"], deck["count"]) for deck in resultat["decks"]] == [
         ("Drakes", 2), ("Elfes", 1)]
     assert resultat["decks"][0]["href"] == "/analyse?deck=talrand&own=free&min=20#ajouter"
@@ -83,7 +80,7 @@ def test_un_seul_exemplaire_libre_n_ameliore_qu_un_deck():
 
 def test_un_identifiant_de_deck_ne_casse_pas_son_lien():
     deck = {**EZURI, "deck_id": "a&b #1"}
-    lien = accueil.ameliorations([(deck, "x", 50.0)], {"x": 1}, {"x": "X"})["decks"][0]["href"]
+    lien = accueil.ameliorations([(deck, "x", 50.0)], {"x": "X"})["decks"][0]["href"]
     assert lien == "/analyse?deck=a%26b%20%231&own=free&min=20#ajouter"
 
 
@@ -94,13 +91,6 @@ def test_une_carte_va_au_deck_ou_elle_est_la_plus_jouee():
          for deck in (EZURI, TALRAND)})
     assert [(c["card_name"], c["deck_name"], c["inclusion_rate"]) for c in lignes] == [
         ("B", "Elfes", 40.0), ("A", "Drakes", 35.0)]
-
-
-def test_une_carte_supposee_dans_deux_decks_compte_une_fois():
-    nombre, decks = accueil.supposees_par_deck(
-        [EZURI, TALRAND], {"ezuri": {"a", "b", "z"}, "talrand": {"b"}}, {"a", "b", "c"})
-    assert nombre == 2
-    assert [(deck["name"], deck["count"]) for deck in decks] == [("Elfes", 2), ("Drakes", 1)]
 
 
 # ── Un compte entier ─────────────────────────────────────────────────────────
@@ -185,10 +175,6 @@ def compte(monkeypatch):
         yield essai
 
 
-def _points(resultat):
-    return {point["key"]: point for point in resultat["checks"]}
-
-
 def test_seule_une_carte_possedee_et_libre_est_une_amelioration(compte):
     compte.possede("Sol Ring", "Bastion Protector", "Swords to Plowshares")
     compte.ouvre("lci", "Captivating Vampire")
@@ -199,9 +185,8 @@ def test_seule_une_carte_possedee_et_libre_est_une_amelioration(compte):
         ("Captivating Vampire", 80.0),      # supposée : à vérifier, pas disponible
         ("Path to Exile", 70.0),            # absente
         ("Sol Ring", 60.0), ("Bastion Protector", 15.0)]}
-    resultat = compte.actions()
-    assert resultat["upgrades"]["count"] == 1
-    assert [c["card_name"] for c in resultat["upgrades"]["decks"][0]["cards"]] == ["Sol Ring"]
+    deck, = compte.actions()["upgrades"]["decks"]
+    assert [c["card_name"] for c in deck["cards"]] == ["Sol Ring"]
 
 
 @pytest.mark.parametrize("commandant, cite", [
@@ -242,8 +227,9 @@ def test_un_commandant_que_presque_personne_ne_joue_n_annonce_rien(compte):
     compte.publics = {EZURI["commander"]: 4}
     resultat = compte.actions()
     # « Trop peu pour comparer le vôtre », dit la page où mèneraient ces cartes.
-    assert resultat["upgrades"]["count"] == resultat["unused"]["count"] == 0
-    # Celle des achats compte la nouveauté : le nombre reste, sans le taux de quatre decks.
+    assert resultat["upgrades"]["decks"] == []
+    assert resultat["unused"]["count"] == 0
+    # La Buylist compte la nouveauté : le nombre reste, sans le taux de quatre decks.
     assert (resultat["news"]["count"], resultat["news"]["cards"]) == (1, [])
 
 
@@ -309,7 +295,7 @@ def test_une_carte_jouee_ailleurs_n_est_pas_inutilisee(compte):
     compte.deck(TALRAND, "Sol Ring")
     compte.taux = {EZURI["commander"]: [("Sol Ring", 60.0)]}
     resultat = compte.actions()
-    assert resultat["upgrades"]["count"] == 1
+    assert [deck["name"] for deck in resultat["upgrades"]["decks"]] == ["Elfes"]
     assert resultat["unused"]["count"] == 0
 
 
@@ -320,7 +306,7 @@ def test_les_vignettes_de_nouveautes_sont_les_plus_jouees(compte):
     compte.taux = {EZURI["commander"]: [("Alpha", 30.0), ("Beta", 20.0)],
                    TALRAND["commander"]: [("Alpha", 10.0)]}
     nouveautes = compte.actions()["news"]
-    # Une ligne par deck, comme sur la page des achats ; une vignette par carte.
+    # Une ligne par deck, comme dans la Buylist ; une vignette par carte.
     assert nouveautes["count"] == 3
     assert [(c["card_name"], c["deck_name"]) for c in nouveautes["cards"]] == [
         ("Alpha", "Elfes"), ("Beta", "Elfes")]
@@ -335,11 +321,11 @@ def test_une_nouveaute_libre_dans_la_collection_n_est_pas_a_acheter(compte):
     nouveautes = compte.actions()["news"]
     # Alpha attend dans la collection ; l'exemplaire de Beta est pris par les Drakes.
     assert [c["card_name"] for c in nouveautes["cards"]] == ["Beta", "Gamma"]
-    # Le nombre, lui, est celui de la page des achats, qui montre aussi Alpha.
+    # Le nombre, lui, est celui de la Buylist, qui montre aussi Alpha.
     assert nouveautes["count"] == 3
 
 
-def test_un_deck_ecarte_des_achats_n_annonce_pas_de_nouveautes(compte):
+def test_un_deck_ecarte_de_la_buylist_n_annonce_pas_de_nouveautes(compte):
     compte.deck(EZURI)
     compte.recentes = {"alpha": ("Alpha", set())}
     compte.taux = {EZURI["commander"]: [("Alpha", 30.0)]}
@@ -352,57 +338,41 @@ def test_une_collection_vide_n_annonce_ni_manque_ni_disponibilite(compte):
     compte.taux = {EZURI["commander"]: [("Bastion Protector", 60.0)]}
     resultat = compte.actions()
     assert resultat["collection_known"] is False
-    assert resultat["upgrades"]["count"] == resultat["unused"]["count"] == 0
-    assert resultat["checks"] == []
+    assert resultat["upgrades"]["decks"] == []
+    assert resultat["unused"]["count"] == 0
 
 
 def test_un_compte_neuf_n_a_rien_a_faire(compte):
     resultat = compte.actions()
-    assert [resultat[cle]["count"] for cle in ("upgrades", "news", "unused")] == [0, 0, 0]
-    assert resultat["checks"] == []
+    assert resultat["upgrades"]["decks"] == []
+    assert [resultat[cle]["count"] for cle in ("news", "unused")] == [0, 0]
 
 
-def test_un_deck_sans_commandant_se_signale(compte):
+def test_un_deck_sans_commandant_ne_se_compare_a_rien(compte):
     compte.possede("Sol Ring")
-    compte.deck({"deck_id": "x", "name": "Vrac", "commander": "Unknown"}, "Sol Ring")
+    compte.deck({"deck_id": "x", "name": "Vrac", "commander": "Unknown"})
     compte.deck({"deck_id": "y", "name": "", "commander": None})
-    point = _points(compte.actions())["no_commander"]
-    assert [deck["name"] for deck in point["decks"]] == ["Deck sans nom", "Vrac"]
+    compte.recentes = {"alpha": ("Alpha", set())}
+    compte.taux = {"Unknown": [("Sol Ring", 60.0), ("Alpha", 30.0)], "": [("Sol Ring", 60.0)]}
+    resultat = compte.actions()
+    assert resultat["upgrades"]["decks"] == []
+    assert resultat["news"]["count"] == 0
 
 
-def test_les_editions_a_preciser_se_comptent_en_lignes_et_en_exemplaires(compte):
-    compte.possede("Sol Ring", quantite=3, edition=None)
-    compte.possede("Arcane Signet")
-    point = _points(compte.actions())["editions"]
-    assert (point["count"], point["copies"]) == (1, 3)
-    assert point["href"] == "/collection?edition=unknown"
+# ── Buylist ──────────────────────────────────────────────────────────────────
 
-
-def test_une_carte_supposee_se_verifie_tant_qu_elle_n_est_pas_enregistree(compte):
-    compte.possede("Sol Ring", "Guardian of Faith")
-    compte.ouvre("afr", "Celestial Unicorn", "Guardian of Faith")
-    compte.deck(EZURI, "Celestial Unicorn", "Guardian of Faith", "Path to Exile")
-    point = _points(compte.actions())["assumed"]
-    assert point["count"] == 1
-    assert point["decks"] == [
-        {"deck_id": "ezuri", "name": "Elfes", "count": 1, "href": "/decks/ezuri"}]
-
-
-# ── Achats ───────────────────────────────────────────────────────────────────
-
-def test_les_cartes_ajoutees_a_la_main_se_comptent_a_part(monkeypatch):
-    cartes = [{"card_name": nom, "to_buy": 2, "pinned": nom == "Island"}
-              for nom in ("Island", "Sol Ring", "Brainstorm")]
-    monkeypatch.setattr(accueil, "compute_buylist",
-                        lambda _user_id: {"total": 41, "cards": cartes})
-    monkeypatch.setattr(accueil, "SessionLocal", nullcontext)
-    monkeypatch.setattr(accueil, "_prix", lambda _session, _noms: {"Sol Ring": 1.5})
-    resume = accueil.achats(1)
-    # « Les 2 plus jouées des 40 cartes qui manquent à vos decks », dit « Ma liste ».
-    assert (resume["total"], resume["capped"]) == (40, True)
-    assert (resume["cards"], resume["copies"], resume["total_eur"], resume["unpriced"]) == (
-        2, 4, 3.0, 1)
-    assert resume["added"] == {"cards": 1, "href": "/collection/buylist?vue=ajoutees"}
+@pytest.mark.parametrize("cartes, attendu", [
+    # « Ma liste » ne montre que les suggestions : le nombre annoncé est le sien.
+    ([("Island", True), ("Sol Ring", False), ("Brainstorm", False)],
+     {"cards": 2, "first": "Sol Ring", "added": False, "href": "/collection/buylist"}),
+    ([("Island", True)],
+     {"cards": 1, "first": "Island", "added": True, "href": "/collection/buylist?vue=ajoutees"}),
+    ([], {"cards": 0, "first": None, "added": False, "href": "/collection/buylist"}),
+], ids=["suggestions", "ajoutees seulement", "vide"])
+def test_la_buylist_s_annonce_au_nombre_de_l_onglet_qu_elle_ouvre(monkeypatch, cartes, attendu):
+    monkeypatch.setattr(accueil, "compute_buylist", lambda _user_id: {"cards": [
+        {"card_name": nom, "pinned": ajoutee} for nom, ajoutee in cartes]})
+    assert accueil.achats(1) == attendu
 
 
 # ── Installation ─────────────────────────────────────────────────────────────
@@ -481,6 +451,17 @@ def profil(client: TestClient, monkeypatch):
     monkeypatch.setattr(dashboard, "SessionLocal", sessionmaker(bind=engine))
     monkeypatch.setattr(dashboard, "_user", lambda _request: {"id": 1})
     return client
+
+
+@pytest.mark.parametrize("premiere, illustration", [("Sol Ring", "abc"), (None, None)])
+def test_l_accueil_illustre_la_buylist_sans_en_donner_le_prix(
+        profil: TestClient, monkeypatch, premiere, illustration):
+    resume = {"cards": 1, "added": False, "href": "/collection/buylist"}
+    monkeypatch.setattr(accueil, "achats", lambda _user_id: {**resume, "first": premiere})
+    monkeypatch.setattr(dashboard, "_resoudre", lambda _user_id, noms, _deck_id: {
+        nom: {"scryfall_id": "abc", "price": 12.5} for nom in noms})
+    assert profil.get("/api/dashboard/shopping").json() == {
+        **resume, "scryfall_id": illustration}
 
 
 @pytest.mark.parametrize("envoye, garde", [(True, True), (False, False), (None, False)])
