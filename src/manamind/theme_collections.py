@@ -208,7 +208,7 @@ def _editions(session, definition: dict) -> list[dict]:
           AND LOWER(p.set_code) NOT IN {_ALT_SETS!r}"""
     rows = session.execute(text(f"""
         SELECT p.id AS printing_id, p.scryfall_id::text AS scryfall_id, p.cardmarket_id,
-               c.id AS card_id, c.name, UPPER(p.set_code) AS set_code,
+               c.id AS card_id, c.name, c.game_changer, UPPER(p.set_code) AS set_code,
                p.collector_number, p.rarity, p.released_at,
                COALESCE(loc.image_small, p.image_small) AS image_small,
                COALESCE(loc.image_normal, p.image_normal) AS image_normal,
@@ -363,6 +363,7 @@ def evaluate(session, user_id: int, definition: dict, collection_id: int | None 
         copies = owned_copies.get((e["set_code"], e["collector_number"]), 0)
         card = cards.setdefault(e["card_id"], {
             "card_id": e["card_id"], "name": e["name"],
+            "game_changer": bool(e["game_changer"]),
             "marked": e["card_id"] in marked, "editions": []})
         card["editions"].append({
             "scryfall_id": e["scryfall_id"], "set_code": e["set_code"],
@@ -456,7 +457,8 @@ def list_collections(user_id: int) -> list[dict]:
 def preview(user_id: int, definition: dict) -> dict:
     with SessionLocal() as session:
         data = evaluate(session, user_id, definition)
-    sample = [card["editions"][0] | {"name": card["name"]} for card in data["cards"][:12]]
+    sample = [card["editions"][0] | {"name": card["name"], "game_changer": card["game_changer"]}
+              for card in data["cards"][:12]]
     return {"stats": data["stats"], "sample": sample}
 
 

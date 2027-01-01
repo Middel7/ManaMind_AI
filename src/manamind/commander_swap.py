@@ -319,6 +319,7 @@ def _detail(session, user_id: int, ref: Referentiel, retenu: Candidat,
         rangees = [{
             "card_name": c.nom, "low_price": c.carte.prix, "image_url": images.get(c.carte.nom),
             "inclusion_rate": round(taux.get(c.position, 0.0), 1),
+            "game_changer": c.carte.game_changer,
             **inventaire.champs(c.nom, deck_id),
         } for c in cartes]
         return sorted(rangees, key=lambda r: (-(r["low_price"] or 0), r["card_name"]))

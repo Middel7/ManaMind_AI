@@ -77,6 +77,7 @@ class Carte(NamedTuple):
     frequence: float = 0.0              # % des decks qui pourraient la jouer
     terrain_de_base: bool = False
     au_catalogue: bool = True
+    game_changer: bool = False
 
     def courante(self, seuil: float) -> bool:
         """Jouée partout : elle ne distingue aucun commandant."""
@@ -92,6 +93,7 @@ class Commandant:
     cite: str                           # tel que l'écrivent les statistiques
     decks: int
     cartes: tuple[str, ...]             # une, ou deux pour une paire
+    game_changers: tuple[bool, ...]     # ceux d'entre elles, dans le même ordre
     siennes: frozenset[int]             # leurs positions dans `Referentiel.cartes`
     couleurs: frozenset[str]
     positions: array                    # ses cartes, de la plus à la moins jouée
@@ -136,6 +138,7 @@ class Referentiel:
             nom=ligne.name, couleurs=frozenset(ligne.color_identity or ()),
             prix=float(ligne.price) if ligne.price else None,
             terrain_de_base=(ligne.type_line or "").startswith("Basic "),
+            game_changer=bool(ligne.game_changer),
         ) for ligne in catalogue]
 
         self._citees: dict[str, int] = {}
@@ -177,6 +180,7 @@ class Referentiel:
             self.commandants[cle_commandant(nom)] = Commandant(
                 cle=cle_commandant(nom), nom=nom, cite=ligne.commander, decks=decks,
                 cartes=tuple(c.nom for c in cartes),
+                game_changers=tuple(c.game_changer for c in cartes),
                 siennes=frozenset(self.position(c.nom) for c in cartes),
                 couleurs=frozenset().union(*(c.couleurs for c in cartes)),
                 positions=array("i", jouees), taux=array("f", jouees.values()))
@@ -230,7 +234,7 @@ class Referentiel:
 
 
 _CATALOGUE_SQL = text("""
-    SELECT c.name, c.normalized_name, c.type_line, c.color_identity, p.price
+    SELECT c.name, c.normalized_name, c.type_line, c.color_identity, c.game_changer, p.price
     FROM scryfall_cards c
     LEFT JOIN card_min_price p ON p.card_id = c.id
     -- Cartes d'art (« Card // Card ») : hors du projet.
@@ -395,6 +399,7 @@ def fiche(commandant: Commandant, images: dict[str, str],
         "commander_cards": list(commandant.cartes),
         "commander_image": next(filter(None, visuels), None),
         "commander_images": visuels,            # une par carte, None sans illustration
+        "commander_game_changers": list(commandant.game_changers),      # un par carte
         "color_identity": [c for c in COULEURS if c in commandant.couleurs],
         "total_decks": commandant.decks,
         "decks": mes_decks.get(commandant.cle, []),
@@ -588,7 +593,7 @@ def composition(session, user_id: int, commander: str, mode: str = "available",
             continue
         faits = inventaire.champs(portee.get(position, carte.nom))
         ligne = {"card_name": carte.nom, "inclusion_rate": round(taux, 1),
-                 "low_price": carte.prix, **faits}
+                 "low_price": carte.prix, "game_changer": carte.game_changer, **faits}
         if position in portee:
             owned.append(ligne)
         elif faits["owned"] or faits["status"] == SUPPOSEE:

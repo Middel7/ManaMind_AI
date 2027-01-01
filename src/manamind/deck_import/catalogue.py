@@ -58,6 +58,7 @@ class Card:
     oracle_id: str
     name: str
     rank: int | None = None
+    game_changer: bool = False
 
 
 @dataclass(frozen=True)
@@ -82,13 +83,14 @@ class Reading:
     exact: bool = True      # à la casse et à l'apostrophe près, accents compris
 
 
-_CARD = "c.id AS card_id, c.oracle_id, c.name, c.edhrec_rank"
+_CARD = "c.id AS card_id, c.oracle_id, c.name, c.edhrec_rank, c.game_changer"
 _PRINTING = f"""p.id, p.scryfall_id, p.set_code, p.collector_number, p.lang, p.digital,
        p.promo, p.cardmarket_id, {_CARD}"""
 
 
 def _card(row) -> Card:
-    return Card(row.card_id, str(row.oracle_id), row.name, row.edhrec_rank)
+    return Card(row.card_id, str(row.oracle_id), row.name, row.edhrec_rank,
+                bool(row.game_changer))
 
 
 def _printing(row) -> Printing:

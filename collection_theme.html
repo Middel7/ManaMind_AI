@@ -239,7 +239,8 @@
       <article class="mtg-card" data-name="${esc(card.name)}">
         <div class="mtg-card__frame" title="Ouvrir la fiche de ${esc(card.name)}">
           ${MM.img.frame({ card_name: card.name, scryfall_id: edition.scryfall_id,
-                           image_normal: edition.image_normal, image_small: edition.image_small })}
+                           image_normal: edition.image_normal, image_small: edition.image_small,
+                           game_changer: card.game_changer })}
         </div>
         <div class="mtg-card__foot">
           <div class="mtg-card__head">

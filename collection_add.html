@@ -387,7 +387,7 @@
         collector_number: printing ? printing.collector_number : null,
       });
       state.added.unshift({
-        id: item.id, name: card.name, quantity: count,
+        id: item.id, name: card.name, quantity: count, game_changer: card.game_changer,
         image: (printing || card).image_small,
         what: [`×${count}`, printing ? codeOf(printing) : 'Édition à préciser',
                MM.fmt.finish(item.finish)].filter(Boolean).join(' · '),
@@ -507,7 +507,7 @@
         ${entry.image ? `<img class="row__thumb" src="${esc(entry.image)}" alt="" loading="lazy">`
           : '<span class="row__thumb"></span>'}
         <div class="row__main">
-          <p class="row__title">${esc(entry.name)}</p>
+          <p class="row__title">${esc(entry.name)} ${MM.gameChanger(entry)}</p>
           <p class="row__sub">${esc(entry.what)}</p>
         </div>
         <button class="btn btn--ghost btn--sm btn--icon" type="button" data-undo="${index}"

@@ -132,7 +132,7 @@
       const side = (name) => `
         <span class="engine-swap__side">${thumb(name)}
           <button class="truncate small" type="button" data-card-detail="${esc(name)}">${
-            esc(name)}</button></span>`;
+            esc(name)}</button>${MM.gameChanger(card(name))}</span>`;
       const block = (title, count, body) => (count ? `
         <section class="stack-2"><h3 class="h4">${title} <span class="badge">${fmt.int(count)}</span></h3>
           ${body}</section>` : '');

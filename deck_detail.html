@@ -668,7 +668,8 @@
     return `<button class="deck-combo__card" type="button" data-card-detail="${esc(name)}"
               title="Ouvrir la fiche de ${esc(name)}"
         ><img class="row__thumb" src="${esc(MM.img.card(card, 'small'))}" alt=""
-              data-card="${esc(name)}" loading="lazy"><span>${esc(name)}</span></button>`;
+              data-card="${esc(name)}" loading="lazy"><span>${esc(name)}</span>${
+          MM.gameChanger(card)}</button>`;
   }
 
   function comboItem(combo) {

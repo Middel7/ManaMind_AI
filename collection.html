@@ -65,6 +65,11 @@
   .list-view .mtg-card__badges { display: none; }
   .list-view .mtg-card__foot { flex-direction: row; align-items: center; gap: var(--sp-4); }
   .list-view .mtg-card__head { flex: 1; min-width: 0; align-items: center; }
+  /* Sur une miniature de 42 px, la pastille d'un Game Changer cacherait la moitie
+     de la carte : elle passe a cote du nom. */
+  .list-view .mtg-card__frame > .badge--gc { display: none; }
+  .list-view .mtg-card__name { display: flex; align-items: center; gap: var(--sp-2); }
+  .list-view .mtg-card__name > .badge--gc { display: inline-flex; }
   .list-view .mtg-card__more { margin: 0; }
   .list-view .mtg-card__meta { flex: 0 0 200px; }
   .list-view .mtg-card__control { flex: 0 0 210px; margin: 0; padding: 0; }

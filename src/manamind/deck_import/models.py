@@ -77,6 +77,7 @@ class CanonicalEntry:
     alternatives: list[dict] = field(default_factory=list)
     # Édition citée par le fichier mais absente du catalogue, ou sans papier
     edition_rejected: bool = False
+    game_changer: bool = False
 
     @property
     def review_state(self) -> str:
@@ -120,6 +121,7 @@ class CanonicalEntry:
             "confidence": self.confidence,
             "warnings": self.warnings,
             "alternatives": self.alternatives,
+            "game_changer": self.game_changer,
             "review_state": self.review_state,
             "edition_state": self.edition_state,
         }
