@@ -2420,9 +2420,12 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .cmd-card .stepper { flex: none; }
 
 /* La tuile entiere mene ou mene son bouton. L'illustration et le menu, poses
-   au-dessus, gardent leur geste. */
+   au-dessus, gardent leur geste. Au doigt, le navigateur colorait le bouton
+   seul, meme touche ailleurs : la bordure de la tuile repond a sa place. */
+.cmd-card__open { -webkit-tap-highlight-color: transparent; }
 .cmd-card__open::after { content: ""; position: absolute; inset: 0; }
-.cmd-card:has(.cmd-card__open):hover { border-color: var(--line-accent); }
+.cmd-card:has(.cmd-card__open):hover,
+.cmd-card:has(.cmd-card__open:active) { border-color: var(--line-accent); }
 /* Enfonce, un bouton descend d'un pixel ; ce deplacement ramenait la zone
    sensible a sa propre taille, et le clic se perdait. */
 .cmd-card .cmd-card__open:active { transform: none; }

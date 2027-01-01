@@ -1046,6 +1046,9 @@
     if (!page) throw new Error('MM.boot : #page introuvable');
 
     watchBrokenCardImages();
+    // Safari n'applique `:active` au doigt que si la page ecoute le toucher :
+    // sans cela, une tuile que l'on touche n'y repondait pas.
+    document.body.addEventListener('touchstart', () => {}, { passive: true });
 
     // Des l'entree, avant toute requete : le numero de version doit s'afficher
     // meme si la session ou les donnees echouent — c'est souvent la qu'on veut

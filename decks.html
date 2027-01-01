@@ -71,6 +71,11 @@
   /* Toute la tuile ouvre le deck. Le nom, le menu et le bouton passent au-dessus
      de ce calque : chacun garde son geste. */
   .deck-tile__link::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-lg); }
+  /* Au doigt, le navigateur colorait le lien, donc le seul nom du deck, juste
+     avant de l'ouvrir. C'est toute la tuile qui repond a l'appui. */
+  .deck-tile__link { -webkit-tap-highlight-color: transparent; }
+  .deck-tile:has(.deck-tile__link:active) { border-color: var(--line-accent); }
+  .deck-tile:has(.deck-tile__link:active) .deck-tile__art { opacity: 0.6; }
   .deck-tile__link:focus-visible { outline: none; }
   .deck-tile__link:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
   .deck-tile__name, .deck-tile .mtg-card__more, .deck-tile .btn { position: relative; z-index: 1; }
