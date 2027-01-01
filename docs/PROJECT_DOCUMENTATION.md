@@ -396,15 +396,15 @@ Toute route vérifie la session ; une route d'administration vérifie en plus le
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/api/dashboard` | Decks récents, chiffres, étapes de l'installation, `collection_known`, `ready_decks` (ceux qui peuvent s'analyser) |
-| GET | `/api/dashboard/actions` | Améliorations possibles, nouveautés, cartes inutilisées |
+| GET | `/api/dashboard/actions` | Suggestions avec la collection, nouveautés, cartes inutilisées |
 | GET | `/api/dashboard/shopping` | Nombre de cartes de la Buylist et illustration de la première ; `added` quand elle ne tient que des cartes ajoutées à la main, et `href` ouvre alors leur onglet |
 | GET/PUT/DELETE | `/api/profile` | Profil (dont `onboarding_dismissed`), modification, suppression du compte |
 | POST | `/api/profile/collection-checked` | Déclare la collection à jour |
 | GET/PUT | `/api/profile/card-zoom` | Taille des vignettes |
 | GET/POST | `/api/profile/recent-searches` | Dernières recherches de cartes |
 
-Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** (pour une amélioration
-sans achat, celui des cartes disponibles de la liste ouverte) : `accueil.py` appelle
+Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** (pour « Suggestions avec
+votre collection », celui des cartes disponibles de la liste ouverte) : `accueil.py` appelle
 les mêmes fonctions qu'elles. Seuils : une carte libre compte comme amélioration à
 partir de 20 % des decks du commandant, une carte inutilisée comme utile à partir de 10 %.
 
@@ -1182,8 +1182,9 @@ ruff format src/
   lesquels elle l'a été.
 - **Cartes à retirer** : la partie « Solides dans ce deck » est retirée. Les raisons de
   garder ces cartes ne sont plus calculées ni envoyées ; la réponse pèse 13 % de moins.
-- **Accueil** : les cartes inutilisées à rejouer passent avant les « Nouvelles cartes qui
-  renforceraient vos decks ».
+- **Accueil** : « Améliorations sans achat » devient « Suggestions avec votre collection » ;
+  les cartes inutilisées à rejouer passent avant les « Nouvelles cartes qui renforceraient
+  vos decks ».
 - **Mes decks** au téléphone : la tuile entière répond à l'appui, au lieu du seul titre.
 - **Menu** : « Trouver un commandant pour une carte ».
 - **Coin haut droit** : le numéro de version, qui valait toujours 0 en ligne, est retiré
