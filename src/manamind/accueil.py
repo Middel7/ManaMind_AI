@@ -291,10 +291,12 @@ def actions(session, user_id: int) -> dict:
         "news": {
             # Une carte jouée par deux commandants compte deux fois, comme sur la
             # page des achats, mais n'occupe ici qu'une vignette, et seulement si
-            # le taux qu'elle annonce tient à assez de decks.
+            # le taux qu'elle annonce tient à assez de decks. L'accueil la présente
+            # comme un achat : celle dont un exemplaire est libre n'y est pas.
             "count": len(nouveautes),
             "cards": une_par_carte(ligne for ligne in nouveautes
-                                   if compare_au_repere(ligne, compte.reperes))[:VIGNETTES],
+                                   if compacte(ligne["card_name"]) not in libres
+                                   and compare_au_repere(ligne, compte.reperes))[:VIGNETTES],
             "href": "/collection/buylist?vue=nouveautes"},
         "unused": {
             "count": len(inutilisees),
@@ -337,9 +339,14 @@ def _a_verifier(session, user_id: int, compte: _Compte) -> list[dict]:
 
 
 def achats(user_id: int) -> dict:
-    """Le résumé de la liste d'achats, telle que sa page l'affiche."""
+    """Le résumé de « Ma liste », telle que sa page l'affiche.
+
+    Les cartes ajoutées à la main ont leur onglet : elles se comptent à part.
+    """
     liste = compute_buylist(user_id)
-    cartes = liste["cards"]
+    cartes = [carte for carte in liste["cards"] if not carte["pinned"]]
+    ajoutees = len(liste["cards"]) - len(cartes)
+    total = liste["total"] - ajoutees
     with SessionLocal() as session:
         prix = _prix(session, [carte["card_name"] for carte in cartes])
     return {
@@ -349,10 +356,10 @@ def achats(user_id: int) -> dict:
                                for carte in cartes), 2),
         "unpriced": sum(carte["card_name"] not in prix for carte in cartes),
         # La page s'arrête aux plus jouées : le dire évite de croire la liste complète.
-        # Une carte ajoutée à la main ne manque à aucun deck, elle ne s'y compte pas.
-        "total": liste["total"] - sum(carte["pinned"] for carte in cartes),
-        "capped": liste["total"] > len(cartes),
+        "total": total,
+        "capped": total > len(cartes),
         "href": "/collection/buylist",
+        "added": {"cards": ajoutees, "href": "/collection/buylist?vue=ajoutees"},
     }
 
 

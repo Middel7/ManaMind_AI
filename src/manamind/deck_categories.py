@@ -9,16 +9,17 @@ Une partie des tags ne dit rien du rôle d'une carte : son nom, sa série, sa
 rédaction, ou une capacité trop générale (« activated ability »). Ceux-là
 n'entrent dans aucune catégorie.
 
-L'analyse poussée compare un deck aux decks publics du même commandant : pour
-chaque catégorie, le nombre de cartes du deck et le nombre moyen de cartes par
-deck chez les autres. Une carte compte une fois dans chaque catégorie qu'elle
-touche, quel que soit le nombre de ses tags dans cette catégorie. Les terrains
-de base sont écartés des deux côtés : les statistiques des decks similaires ne
-disent pas en combien d'exemplaires ils sont joués.
+L'analyse compare un deck aux decks publics du même commandant : pour chaque
+catégorie, le nombre de cartes du deck et le nombre moyen de cartes par deck chez
+les autres. Une carte compte une fois dans chaque catégorie qu'elle touche, quel
+que soit le nombre de ses tags dans cette catégorie. Les terrains de base sont
+écartés des deux côtés : les statistiques des decks similaires ne disent pas en
+combien d'exemplaires ils sont joués.
 
 Les decks comparés et la place d'une carte chez eux viennent de
 recommandations.py, que la même page montre : lus chacun de leur côté, les deux
-affichaient la même carte à 62 % ici et 34 % là.
+affichaient la même carte à 62 % ici et 34 % là. Les moyennes suivent de même
+l'échelle des rôles (diagnostic_deck.py), rangés dans le même tableau.
 """
 
 from __future__ import annotations
@@ -29,17 +30,19 @@ from functools import lru_cache
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from manamind.diagnostic_deck import echelle
 from manamind.disponibilite import nom_sql
 from manamind.recommandations import arrondi, cle_de_liste, situer
+from manamind.roles_deck import is_basic_land
 
-# Nombre de catégories montrées par l'analyse poussée.
+# Nombre de catégories montrées par l'analyse.
 TOP = 15
 # Cartes jouées ailleurs et absentes du deck, proposées par catégorie.
 MISSING = 12
-# L'interaction, montrée sous le classement quel que soit son rang : un deck
-# se juge aussi à sa capacité de répondre, même chez un commandant qui en joue
-# peu.
-ALWAYS = ("Destruction ciblée", "Destruction de masse", "Contresorts")
+# L'interaction ne se classe pas : la page la montre sous le classement quel que
+# soit son rang, comptée sur les rôles de roles_deck.py. Ici, Krark, the Thumbless
+# passe pour un contresort.
+INTERACTION = ("Destruction ciblée", "Destruction de masse", "Contresorts")
 
 # Tags qui décrivent la carte plutôt que son rôle : cycles de cartes, conception
 # et règles, univers et curiosités de nom. Testés avant les catégories, faute
@@ -220,13 +223,15 @@ def summarize(
     total_decks: int,
     tags: dict[str, list[str]],
     top: int = TOP,
+    scale: float = 1.0,
 ) -> list[dict]:
     """Les catégories les plus jouées par les decks similaires, face au deck.
 
     `deck` et `population` associent un nom de carte à son nombre d'exemplaires
     — dans le deck, et cumulé sur les `total_decks` decks similaires. Le
     classement suit les decks similaires : c'est leur pratique qui dit ce qui
-    compte pour ce commandant, le deck analysé s'y mesure.
+    compte pour ce commandant, le deck analysé s'y mesure. `scale` ramène leurs
+    moyennes à la taille du deck.
     """
     if total_decks <= 0:
         return []
@@ -242,12 +247,9 @@ def summarize(
 
     similar = per_category(population)
     mine = per_category(deck)
-    # Les catégories d'interaction se lisent toujours, à part : le classement
-    # se fait sans elles, puis elles le suivent, même à zéro.
     ranked = sorted(
-        ((cat, total) for cat, total in similar.items() if cat not in ALWAYS),
+        ((cat, total) for cat, total in similar.items() if cat not in INTERACTION),
         key=lambda item: (-item[1], item[0]))[:top]
-    ranked += [(cat, similar.get(cat, 0.0)) for cat in ALWAYS]
 
     # Le deck et les statistiques n'écrivent pas toujours un nom de la même
     # façon : casse, ou face avant seule d'une carte recto-verso.
@@ -275,10 +277,9 @@ def summarize(
         rows.append({
             "category": cat,
             "deck": int(mine.get(cat, 0)),
-            "similar": round(total / total_decks, 1),
+            "similar": round(scale * total / total_decks, 1),
             "cards": cards,
             "missing": missing,
-            "always": cat in ALWAYS,
         })
     return rows
 
@@ -378,7 +379,7 @@ def curve_rows(
 
 
 def analyze(session: Session, commander: str, deck_cards: list[tuple[str, int]]) -> dict:
-    """L'analyse poussée d'un deck : ses cartes par catégorie, face aux autres.
+    """Les cartes d'un deck par catégorie et par coût, face aux autres.
 
     `deck_cards` est la liste (nom, quantité) du deck ; les commandants et les
     terrains de base en sont écartés ici, comme ils le sont des decks similaires.
@@ -394,13 +395,18 @@ def analyze(session: Session, commander: str, deck_cards: list[tuple[str, int]])
                   if key in catalogue and (key in place.choisies or place.admet(key))}
     hundred = 100 if population else 0
 
+    # Sur ces mêmes taux, et non sur ceux des rôles : ils ne pèsent pas les decks
+    # préconstruits de la même façon.
+    scale = echelle(
+        [fiche for fiche in place.fiches if not is_basic_land(fiche.nom)],
+        ((catalogue.get(_key(name)), rate / 100) for name, rate in population.items()),
+        place.taille)
+
     names = [*deck, *population]
     tags = card_tags(session, names)
     profiles = {name: (card.cout, card.type_line)
                 for name in names if (card := catalogue.get(_key(name)))}
     return {
-        "decks": place.reference.decks if place.stats else 0,
-        "deck_cards": sum(deck.values()),
-        "categories": summarize(deck, population, hundred, tags),
+        "categories": summarize(deck, population, hundred, tags, scale=scale or 1.0),
         "curve": curve_rows(deck, population, hundred, profiles),
     }

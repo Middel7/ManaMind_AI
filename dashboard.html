@@ -35,9 +35,9 @@
   .home h2 { scroll-margin-top: calc(var(--topbar-h) + var(--sp-4)); }
 
   /* L'ordre du document est celui du telephone, donc celui d'un lecteur
-     d'ecran : les decks et leurs cartes, les achats, les cartes inutilisees,
-     puis les chiffres. Au-dela de 1080 px les blocs secondaires passent a
-     droite sans que cet ordre change. */
+     d'ecran : les decks, ce que la collection leur apporte, ce qu'il faudrait
+     acheter, puis les chiffres. Au-dela de 1080 px les blocs secondaires
+     passent a droite sans que cet ordre change. */
   .home-grid { display: grid; gap: var(--sp-8); align-items: start; }
   .home-grid > *, .home-grid__main > * { min-width: 0; }
   .home-grid__main { display: flex; flex-direction: column; gap: var(--sp-8); }
@@ -52,17 +52,16 @@
       grid-template-columns: minmax(0, 1fr) 280px;
       /* La premiere rangee prend la hauteur des achats, la deuxieme absorbe le
          reste : sans elle, un grand vide s'ouvrait sous les achats. */
-      grid-template-rows: auto 1fr auto;
+      grid-template-rows: auto 1fr;
       /* L'ecart des panneaux de la colonne etroite ; les sections de gauche
          gardent le leur. */
       gap: var(--sp-4) var(--sp-6);
     }
-    .home-grid__main   { grid-column: 1; grid-row: 1 / 3; }
-    .home-grid__buy    { grid-column: 2; grid-row: 1; }
-    .home-grid__unused { grid-column: 1; grid-row: 3; margin-top: var(--sp-4); }
-    .home-grid__state  { grid-column: 2; grid-row: 2 / 4; }
+    .home-grid__main  { grid-column: 1; grid-row: 1 / 3; }
+    .home-grid__buy   { grid-column: 2; grid-row: 1; }
+    .home-grid__state { grid-column: 2; grid-row: 2; }
     /* Sans achats, la colonne commence a la hauteur des decks. */
-    .home-grid__buy:empty ~ .home-grid__state { grid-row: 1 / 4; }
+    .home-grid__buy:empty ~ .home-grid__state { grid-row: 1 / 3; }
   }
   @media (min-width: 1401px) {
     .home-grid { grid-template-columns: minmax(0, 1fr) 320px; }
@@ -80,7 +79,7 @@
      decide, et non celle de l'ecran, dont le menu et la colonne de droite
      prennent parfois plus de la moitie. En dessous de 660 px, une vignette
      passait sous 100 px et son statut debordait sur la voisine. */
-  .home-grid__main, .home-grid__unused { container: colonne / inline-size; }
+  .home-grid__main { container: colonne / inline-size; }
   .home .deck-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* La largeur se deduit du conteneur, et le reglage « Zoom » s'y applique
      encore. Le pixel retire absorbe l'arrondi, qui faisait tomber la derniere.
@@ -176,10 +175,10 @@
       </div>
       <div id="start"></div>
       <div id="upgrades"></div>
+      <div id="unused"></div>
       <div id="news"></div>
     </div>
     <div class="home-grid__buy" id="buy"></div>
-    <div class="home-grid__unused" id="unused"></div>
     <div class="home-grid__state" id="state"></div>
   </div>
 </div>
@@ -503,17 +502,6 @@
     const { value } = home.actions;
     const { news, unused } = value || {};
 
-    // Le nombre est celui de la page des achats, qui compte aussi des commandants
-    // trop peu joues pour qu'un taux ait un sens : il peut n'y avoir rien a montrer.
-    el('#news').innerHTML = news && news.cards.length ? `
-      <section class="section">
-        ${head('nouveautes', 'Nouvelles cartes pour vos decks', `<a class="btn btn--sm"
-          href="${esc(news.href)}">Voir ${news.count > 1
-            ? `les ${int(news.count)} nouveautés` : 'la nouveauté'}</a>`)}
-        <div class="card-grid card-grid--sm">${
-          tiles(news.cards, (card) => improveUrl(card, '#nouveautes'))}</div>
-      </section>` : '';
-
     // Celles que les ameliorations citent deja n'y reviennent pas.
     el('#unused').innerHTML = unused && unused.cards.length ? `
       <section class="section">
@@ -522,6 +510,21 @@
             ? `les ${int(unused.count)} cartes` : 'la carte'}</a>`)}
         <div class="card-grid card-grid--sm">${tiles(unused.cards, (card) =>
           improveUrl(card, `&own=free&min=${value.thresholds.unused}#ajouter`))}</div>
+      </section>` : '';
+
+    // Le nombre est celui de la page des achats, qui compte aussi des commandants
+    // trop peu joues pour qu'un taux ait un sens : il peut n'y avoir rien a montrer.
+    el('#news').innerHTML = news && news.cards.length ? `
+      <section class="section">
+        ${head('preconisations', 'Préconisations d’achat pour vos decks', `<a class="btn btn--sm"
+          href="${esc(news.href)}">Voir ${news.count > 1
+            ? `les ${int(news.count)} nouveautés` : 'la nouveauté'}</a>`)}
+        <p class="muted small">Des cartes sorties depuis moins de ${
+          int(value.thresholds.news_months)} mois, que les decks de vos commandants jouent déjà.${
+          value.collection_known ? ''
+            : ' Votre collection n’est pas renseignée\u00a0: vous en possédez peut-être déjà.'}</p>
+        <div class="card-grid card-grid--sm">${
+          tiles(news.cards, (card) => improveUrl(card, '#nouveautes'))}</div>
       </section>` : '';
   }
 
@@ -535,20 +538,23 @@
       return;
     }
     if (!value) return;
-    host.innerHTML = !value.cards ? '' : `
+    const { cards, added } = value;
+    host.innerHTML = !cards && !added.cards ? '' : `
       <section class="panel">
         <div class="panel__head">
           <h2 class="h3" id="achats" tabindex="-1">Mes achats</h2>
-          <a class="btn btn--sm" href="${esc(value.href)}">Voir la liste</a>
+          <a class="btn btn--sm" href="${esc(cards ? value.href : added.href)}">Voir la liste</a>
         </div>
         <div class="panel__body stack-2">
-          <p class="stat__value">${eur(value.total_eur)}</p>
-          <p class="small muted">environ, pour ${plural(value.cards, 'carte')}
-            (${plural(value.copies, 'exemplaire')})</p>
+          ${cards ? `<p class="stat__value">${eur(value.total_eur)}</p>
+          <p class="small muted">environ, pour ${plural(cards, 'carte')}
+            (${plural(value.copies, 'exemplaire')})</p>` : ''}
           ${value.capped ? `<p class="xs dim">Les plus jouées parmi les ${int(value.total)} qui
             manquent à vos decks.</p>` : ''}
           ${value.unpriced ? `<p class="xs dim">Sans compter ${
             plural(value.unpriced, 'carte')} sans prix connu.</p>` : ''}
+          ${added.cards ? `<p class="small">${cards ? 'Et ' : ''}<a href="${esc(added.href)}">${
+            plural(added.cards, 'carte ajoutée', 'cartes ajoutées')} manuellement</a></p>` : ''}
         </div>
       </section>`;
   }
@@ -667,8 +673,8 @@
     const { value } = home.dashboard;
     if (!value || !value.collection_known || !value.stats.decks) return;
     const answer = read('shopping');
-    // Au telephone ce bloc suit les ameliorations : pose avant elles, il
-    // descendait d'un ecran a leur arrivee.
+    // Au telephone ce bloc suit les cartes a rejouer et a acheter : pose avant
+    // elles, il descendait d'un ecran a leur arrivee.
     await first.actions;
     el('#buy').innerHTML = '<div class="skeleton" style="height:230px"></div>';
     await show('shopping', answer);

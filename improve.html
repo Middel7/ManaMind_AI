@@ -123,7 +123,7 @@
 
   <div id="notice" hidden></div>
 
-  <div id="diagnosis" hidden></div>
+  <div id="analysis" hidden></div>
   <div id="engine" hidden></div>
 
   <div class="stack" id="lists" hidden>
@@ -174,7 +174,7 @@
 </div>
 
 <script src="/static/js/mm.js"></script>
-<script src="/static/js/diagnostic.js"></script>
+<script src="/static/js/analyse.js"></script>
 <script>
 (async () => {
   const { el, els, esc, fmt } = MM;
@@ -185,7 +185,7 @@
   const DEFAULTS = { own: '', min: '', max: '', role: '', hide: [], sort: '' };
   const state = MM.urlState.read(DEFAULTS);
 
-  /** La vue demandee par l'ancre. « #poussee » : l'ancien nom du diagnostic. */
+  /** La vue demandee par l'ancre. « #poussee » : l'ancien nom de l'analyse. */
   const viewOfHash = () => {
     const key = location.hash.slice(1);
     return key === 'poussee' ? 'analyse' : (VIEWS.includes(key) ? key : null);
@@ -213,10 +213,11 @@
   let analysis = null;       // reponse du serveur pour ce deck
   let news = null;           // nouveautes, lues a l'ouverture de leur vue
   let stale = false;         // le deck a change depuis l'analyse
+  let changes = 0;           // et combien de fois depuis l'ouverture
   let ticket = 0;            // la reponse d'un deck quitte entre-temps s'ignore
   let drawing = 0;           // meme garde, pour les listes
   let shown = PAGE_SIZE;
-  let drawn = null;          // l'analyse que montre le diagnostic
+  let drawn = null;          // l'analyse que montre la premiere vue
 
   const list = el('#list');
   const place = MM.place(() => ({ count: shown }));
@@ -644,7 +645,7 @@
 
   /* ── Vues ─────────────────────────────────────────────────────────────── */
 
-  const diagnosis = MM.diagnostic(el('#diagnosis'), {
+  const deckAnalysis = MM.deckAnalysis(el('#analysis'), {
     pinned: isPinned,
     onChange: () => refresh(),
   });
@@ -666,7 +667,7 @@
     drawing += 1;
     MM.setSubnav(view);
     const analysing = view === 'analyse';
-    el('#diagnosis').hidden = !analysing;
+    el('#analysis').hidden = !analysing;
     el('#engine').hidden = !analysing || !engine;
     el('#lists').hidden = analysing;
     const notice = el('#notice');
@@ -683,7 +684,7 @@
 
     if (view === 'analyse') {
       if (drawn !== analysis) {
-        diagnosis.show(deck, analysis);
+        deckAnalysis.show(deck, analysis);
         drawn = analysis;
       }
       return undefined;
@@ -746,9 +747,7 @@
     news = null;
     stale = false;
     renderHead();
-    el('#diagnosis').innerHTML = `
-      <div class="panel" aria-busy="true"><div class="panel__body stack">
-        ${'<div class="skeleton skeleton--text" style="height:22px"></div>'.repeat(4)}</div></div>`;
+    el('#analysis').innerHTML = MM.deckAnalysis.waiting;
     list.innerHTML = skeletons();
     renderView();
     if (engine) engine.show(deck);
@@ -760,7 +759,7 @@
       if (mine !== ticket) return;
       el('#headDeck .muted').textContent = 'Analyse indisponible.';
       const failure = MM.failure(error.message);
-      el('#diagnosis').innerHTML = failure;
+      el('#analysis').innerHTML = failure;
       list.innerHTML = failure;
       return;
     }
@@ -773,12 +772,13 @@
   /** Relit l'analyse sans vider l'ecran : le deck vient de changer ici meme. */
   async function refresh() {
     const mine = (ticket += 1);
+    const before = changes;
     try {
       const data = await MM.api.get(endpoint());
       if (mine !== ticket) return;
       analysis = data;
       news = null;
-      stale = false;
+      stale = changes !== before;   // un reglage fait pendant la lecture n'y est pas
       MM.keepFocus(renderHead);
     } catch (error) {
       if (mine !== ticket) return;
@@ -793,6 +793,7 @@
   document.addEventListener('mm:card-change', ({ detail }) => {
     if (detail.scope !== 'deck') return;
     stale = true;
+    changes += 1;
     quantities.set(MM.cardKey(detail.card_name), detail.count);
   });
 
@@ -929,7 +930,7 @@
     notice.append(...picker.childNodes);
     notice.hidden = false;
     el('#head').hidden = true;
-    ['#diagnosis', '#lists', '#engine'].forEach((id) => { el(id).hidden = true; });
+    ['#analysis', '#lists', '#engine'].forEach((id) => { el(id).hidden = true; });
     return;
   }
   if (requested && !decks.some((one) => one.deck_id === requested)) {

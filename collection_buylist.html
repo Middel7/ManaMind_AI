@@ -55,8 +55,11 @@
   }
 
   /* Une carte masquee s'ouvre par toute sa ligne : son nom seul n'offrait que
-     20 px au doigt. */
+     20 px au doigt. La ligne entiere repond a l'appui : le navigateur, lui, ne
+     colorait que le nom. */
   .buy-masked .row__main { position: relative; }
+  .buy-masked .row__title { -webkit-tap-highlight-color: transparent; }
+  .buy-masked .row:has(.row__title:active) { background: var(--surface-2); }
   .buy-masked .row__title::after {
     content: ""; position: absolute; inset: calc(-1 * var(--sp-3)) 0;
   }
@@ -75,21 +78,23 @@
   <div class="between buy-head">
     <div class="stack-2 grow">
       <h1 class="h2">Mes achats</h1>
-      <p class="muted small">Les cartes les plus jouées avec vos commandants et qui manquent
-        à leurs decks, hors terrains.</p>
+      <p class="muted small">Ce qui manque à vos decks, les nouveautés que jouent leurs commandants
+        et vos propres choix.</p>
     </div>
     <div class="cluster-2">
       <button class="btn btn--sm" type="button" data-act="decks"
               title="Choisir les decks dont la liste propose les cartes manquantes"
         >Decks analysés <span class="chip__count" id="decksCount">…</span></button>
       <button class="btn btn--sm btn--primary" type="button" data-act="add"
-              title="Ajouter une carte à la main : elle reste dans la liste jusqu’à ce que vous la retiriez"
+              title="Ajouter une carte à la main : elle reste dans vos achats jusqu’à ce que vous la retiriez"
         >Ajouter une carte</button>
     </div>
   </div>
 
   <!-- Les nouveautes ont leur onglet : elles ne manquent a aucun deck selon
-       l'analyse, mais les decks du meme commandant les adoptent deja. -->
+       l'analyse, mais les decks du meme commandant les adoptent deja. Les
+       cartes choisies a la main aussi : elles se perdaient parmi celles que
+       l'application suggere. -->
   <div class="view-tabs" id="views" aria-label="Vues de mes achats">
     <button class="view-tab" type="button" data-tab="liste"
             title="Les cartes qui manquent à vos decks">
@@ -97,6 +102,11 @@
     <button class="view-tab" type="button" data-tab="nouveautes"
             title="Les cartes sorties récemment que jouent déjà les decks de vos commandants">
       Nouveautés <span class="view-tab__count" data-count="nouveautes">…</span></button>
+    <button class="view-tab" type="button" data-tab="ajoutees"
+            title="Les cartes que vous avez choisies vous-même">
+      <span class="view-tab__long">Ajoutées manuellement</span>
+      <span class="view-tab__short">Ajoutées</span>
+      <span class="view-tab__count" data-count="ajoutees">…</span></button>
   </div>
 
   <div class="stack" id="view">
@@ -193,9 +203,13 @@
     nouveautes: { url: '/api/v2/buylist/new' },
     masquees: { url: '/api/v2/buylist/hidden' },
   };
+  // Une seule lecture pour deux onglets : elle rend les cartes ajoutees a la main
+  // avec les suggestions, et chaque carte n'est que dans l'un des deux.
+  sources.ajoutees = sources.liste;
+  const OWN = { liste: (card) => !card.pinned, ajoutees: (card) => card.pinned };
   if (!sources[state.vue]) state.vue = DEFAULTS.vue;
 
-  const decks = new Map();   // decks cites par les deux listes, pour le filtre
+  const decks = new Map();   // decks cites par les listes, pour le filtre
 
   async function load(view) {
     const data = await MM.api.get(sources[view].url);
@@ -232,11 +246,13 @@
   const forget = (...views) => views.forEach((view) =>
     Object.assign(sources[view], { reading: null, fresh: false }));
 
-  const noCount = (view) => els(`[data-count="${view}"]`)
+  const noCount = (view) => els('[data-count]')
+    .filter((badge) => sources[badge.dataset.count] === sources[view])
     .forEach((badge) => { badge.textContent = '—'; });
 
-  /** Les autres vues, pour leur compte, sans faire attendre celle qu'on lit. */
-  const readOthers = () => Object.keys(sources).filter((view) => view !== state.vue)
+  /** Les autres lectures, pour leur compte, sans faire attendre celle de la vue. */
+  const readOthers = () => ['liste', 'nouveautes', 'masquees']
+    .filter((view) => sources[view] !== sources[state.vue])
     .forEach((view) => read(view).then(renderCounts, () => noCount(view)));
 
   // Les cartes des commandants, en tete de leur groupe : on y relit leurs
@@ -282,10 +298,13 @@
     deck: (card) => !state.deck || card.decks.some((deck) => deck.deck_id === state.deck),
     terrains: (card) => !state.terrains || !isLand(card),
   };
-  // L'analyse ecarte deja les terrains de la liste, pas des nouveautes.
-  const FILTERS = { liste: ['prix', 'deck'], nouveautes: ['prix', 'deck', 'terrains'], masquees: [] };
+  // L'analyse ecarte deja les terrains de la liste, pas des nouveautes. Un
+  // terrain ajoute a la main est voulu.
+  const FILTERS = { liste: ['prix', 'deck'], nouveautes: ['prix', 'deck', 'terrains'],
+    ajoutees: ['prix', 'deck'], masquees: [] };
 
-  const kept = (view) => sources[view].data.cards.filter((card) => !card.gone);
+  const kept = (view) => sources[view].data.cards.filter((card) =>
+    !card.gone && (!OWN[view] || OWN[view](card)));
   const shown = (view, except) => kept(view).filter((card) =>
     FILTERS[view].every((key) => key === except || TESTS[key](card)));
 
@@ -293,7 +312,7 @@
   const leadOf = (deck) => (deck.name.includes(deck.commander) ? '' : deck.commander);
   const deckLabel = (deck) => [deck.name, leadOf(deck)].filter(Boolean).join(' — ');
   const chosenDeck = () => decks.get(state.deck)
-    || { deck_id: state.deck, name: 'Deck sans carte à acheter', commander: '' };
+    || { deck_id: state.deck, name: 'Deck choisi', commander: '' };
 
   el('#prices').innerHTML = [['', { label: 'Tous', hint: 'Tous les prix' }],
     ...Object.entries(BANDS)].map(([key, band]) => `
@@ -366,9 +385,9 @@
 
   /* ── Vignettes ────────────────────────────────────────────────────────── */
 
-  /** Les commandants qui reclament la carte, chacun a son taux. Deux decks du
-   *  meme commandant ne font qu'une ligne, et trois lignes suffisent a juger :
-   *  les suivantes se deplient. */
+  /** Les commandants qui reclament la carte, chacun a son taux s'il est connu.
+   *  Deux decks du meme commandant ne font qu'une ligne, et trois lignes
+   *  suffisent a juger : les suivantes se deplient. */
   function wantedBy(wanting) {
     const byCommander = new Map();
     wanting.forEach(({ commander, name, inclusion_rate: rate }) => {
@@ -376,8 +395,9 @@
       byCommander.get(commander).names.push(name);
     });
     const lines = [...byCommander].map(([commander, { rate, names }]) => `
-      <span class="buy-line" title="${esc(names.join(' · '))}">${esc(commander)} <b>${
-        fmt.pct(rate, 0)}</b>${names.length > 1 ? ` (${fmt.int(names.length)} decks)` : ''}</span>`);
+      <span class="buy-line" title="${esc(names.join(' · '))}">${esc(commander)}${
+        rate == null ? '' : ` <b>${fmt.pct(rate, 0)}</b>`}${
+        names.length > 1 ? ` (${fmt.int(names.length)} decks)` : ''}</span>`);
     const rest = lines.splice(3);
     return lines.join('') + (rest.length ? `<details>
       <summary class="mtg-card__why">et ${fmt.plural(rest.length, 'autre')}</summary>
@@ -400,16 +420,14 @@
       // Les commandants sont nommes sous la carte : en chercher un repeterait
       // ce que l'ecran dit deja.
       without: ['commander'],
-      flag: card.pinned ? 'Ajoutée' : '',
-      flagTitle: 'Ajoutée à la main : elle reste jusqu’à ce que vous la retiriez',
       note: `<b class="buy-line accent">${fmt.int(card.to_buy)} à acheter</b>${
         prefs.compact ? '' : wantedBy(card.decks)}${doubt(card.info)}`,
-      // Une carte ajoutee se retire ; « Masquer » ne viserait que les decks qui
-      // la reclament, et elle resterait affichee.
-      menu: [card.pinned
-        ? { label: 'Retirer de mes achats', icon: 'trash', act: 'unpin' }
-        : { label: 'Masquer', hint: 'ne plus la proposer pour ces decks', icon: 'eye', act: 'hide' },
-      CHOOSE_DECKS],
+      // Une carte ajoutee se retire ; « Masquer » et le choix des decks ne
+      // reglent que les suggestions, et elle resterait affichee.
+      menu: card.pinned
+        ? [{ label: 'Retirer de mes achats', icon: 'trash', act: 'unpin' }]
+        : [{ label: 'Masquer', hint: 'ne plus la proposer pour ces decks', icon: 'eye', act: 'hide' },
+          CHOOSE_DECKS],
       data: { index: card.index },
     });
 
@@ -449,8 +467,8 @@
   const LOOSE = '_loose';
 
   /** Les vignettes, en une grille ou rangees par deck. Une carte parait sous
-   *  chaque deck qui la reclame ; une carte ajoutee a la main que rien ne
-   *  reclame ouvre la liste, dans son propre groupe. */
+   *  chaque deck qui la reclame ; celles qu'on a ajoutees sans penser a un deck
+   *  ouvrent la liste, dans leur propre groupe. */
   function gridHtml(cards, tile) {
     const grid = (tiles) => `<div class="card-grid buy-grid ${
       prefs.compact ? 'card-grid--sm' : ''}">${tiles.join('')}</div>`;
@@ -458,7 +476,7 @@
     const groups = new Map();
     cards.forEach((card) => {
       const owners = card.decks.length ? card.decks
-        : [{ deck_id: LOOSE, name: 'Ajoutées à la main', commander: '' }];
+        : [{ deck_id: LOOSE, name: 'Sans deck précis', commander: '' }];
       owners.filter((deck) => !state.deck || deck.deck_id === state.deck).forEach((deck) => {
         if (!groups.has(deck.deck_id)) groups.set(deck.deck_id, { deck, cards: [] });
         groups.get(deck.deck_id).cards.push(card);
@@ -487,11 +505,19 @@
 
   /* ── Affichage ────────────────────────────────────────────────────────── */
 
-  /** Ce que coute la liste affichee, et ce que ce total couvre. */
-  function totalHtml(cards) {
-    const all = kept('liste');
-    const pinned = all.filter((card) => card.pinned).length;
-    const wanted = sources.liste.data.total - pinned;
+  /** Ce que la liste retient : les plus jouees, et jusqu'ou elle va. */
+  function suggestedHtml(cards) {
+    const all = kept('liste').length;
+    const wanted = sources.liste.data.total - kept('ajoutees').length;
+    return totalHtml(cards, wanted > all
+      ? `${cards.length < all ? 'Parmi les' : 'Les'} ${fmt.int(all)} plus jouées des ${
+        fmt.int(wanted)} cartes qui manquent à vos decks, hors terrains.`
+      : 'Les cartes qui manquent à vos decks parmi les plus jouées avec leurs commandants, '
+        + 'hors terrains.');
+  }
+
+  /** Ce que coutent les cartes affichees, et ce que ce total couvre. */
+  function totalHtml(cards, about) {
     const copies = cards.reduce((sum, card) => sum + card.to_buy, 0);
     const priced = cards.filter((card) => card.info.unit_price != null);
     const cost = priced.reduce((sum, card) => sum + card.info.unit_price * card.to_buy, 0);
@@ -499,8 +525,7 @@
     // montant passerait pour ce que coute ce deck.
     const amount = priced.length > 0 && !state.deck;
     const notes = [
-      wanted > all.length - pinned && `${cards.length < all.length ? 'Parmi les' : 'Les'} ${
-        fmt.int(all.length - pinned)} plus jouées des ${fmt.int(wanted)} cartes qui manquent à vos decks.`,
+      about,
       state.deck && 'Les quantités valent pour tous vos decks.',
       amount && priced.length < cards.length
         && `Sans compter ${fmt.plural(cards.length - priced.length, 'carte')} sans prix connu.`,
@@ -513,7 +538,7 @@
 
   const VIEWS = {
     liste: {
-      summary: totalHtml,
+      summary: suggestedHtml,
       body: (cards) => gridHtml(cards, listTile),
       help: [
         { icon: 'cart', strong: 'À acheter :',
@@ -523,8 +548,6 @@
           text: 'part des decks de ce commandant qui jouent la carte.' },
         { icon: 'eye', strong: 'Masquer, dans le menu « … » :',
           text: 'ne plus proposer la carte pour ces decks. « Masquées » permet de la remettre.' },
-        { icon: 'plus', strong: 'Ajoutée :',
-          text: 'choisie à la main, elle reste en tête jusqu’à ce que vous la retiriez.' },
       ],
     },
     nouveautes: {
@@ -538,8 +561,23 @@
           text: 'part des decks de ce commandant qui jouent la carte. Jouée par deux de vos '
             + 'commandants, elle paraît une fois pour chacun.' },
         { icon: 'plus', strong: 'Ajouter à mes achats :',
-          text: 'pour le deck de ce commandant. Elle rejoint « Ma liste », où elle reste '
-            + 'jusqu’à ce que vous la retiriez.' },
+          text: 'pour le deck de ce commandant. Elle rejoint « Ajoutées manuellement », où elle '
+            + 'reste jusqu’à ce que vous la retiriez.' },
+      ],
+    },
+    ajoutees: {
+      summary: (cards) => totalHtml(cards,
+        'Une carte ajoutée reste ici jusqu’à ce que vous la retiriez.'),
+      body: (cards) => gridHtml(cards, listTile),
+      help: [
+        { icon: 'cart', strong: 'À acheter :',
+          text: 'un exemplaire par deck qui l’attend, et un au moins, même si vous possédez '
+            + 'déjà la carte. Vos exemplaires libres ne sont déduits que pour les decks où nous '
+            + 'la suggérons.' },
+        { icon: 'chart', strong: 'x % :',
+          text: 'part des decks de ce commandant qui jouent la carte, si elle est connue.' },
+        { icon: 'trash', strong: 'Retirer de mes achats, dans le menu « … » :',
+          text: 'si elle manque à l’un de vos decks, la carte peut revenir dans « Ma liste ».' },
       ],
     },
     masquees: {
@@ -561,7 +599,8 @@
     },
   };
 
-  // Rien a en dire tant que la collection est vide.
+  // Rien a en dire tant que la collection est vide. La vue compacte ne montre pas
+  // les cartes deja utilisees : elle n'en parle pas non plus.
   const OWNED_HELP = [
     { icon: 'layers', strong: 'Déjà utilisée :',
       text: 'vous la possédez, mais vos decks utilisent tous vos exemplaires. '
@@ -583,6 +622,12 @@
       return MM.empty({ icon: 'filter', title: 'Aucune carte ne correspond',
         text: 'Élargissez les filtres pour retrouver des cartes.',
         action: { label: 'Effacer les filtres', act: 'reset' } });
+    }
+    if (state.vue === 'ajoutees') {
+      return MM.empty({ icon: 'plus', title: 'Aucune carte ajoutée',
+        text: 'Les cartes que vous ajoutez à vos achats se rangent ici, à part de celles que '
+          + 'nous vous suggérons. Elles y restent jusqu’à ce que vous les retiriez.',
+        action: { label: 'Ajouter une carte', act: 'add' } });
     }
     if (!data.decks_total) {
       return MM.empty({ icon: 'decks', title: 'Aucun deck à compléter',
@@ -611,9 +656,9 @@
       icon: 'sparkle', title: 'Aucune nouveauté à découvrir',
       text: `Aucune carte sortie depuis moins de ${fmt.int(data.months)} mois et jouée par au moins ${
         fmt.pct(data.min_inclusion, 0)} des decks de vos commandants ne manque aux vôtres.${silent}` } : {
-      icon: 'check', title: 'Rien à acheter',
-      text: 'Les cartes les plus jouées avec vos commandants sont déjà dans leurs decks, '
-        + `libres dans votre collection ou masquées.${silent}` });
+      icon: 'check', title: 'Rien à vous suggérer',
+      text: 'Les cartes les plus jouées avec vos commandants sont déjà dans leurs decks, libres '
+        + `dans votre collection, masquées ou ajoutées manuellement.${silent}` });
   }
 
   function renderCounts() {
@@ -633,10 +678,12 @@
     el('#help').hidden = !any || !cards.length;
     if (any) {
       el('#help .fold__body').innerHTML = MM.legend([...VIEWS[vue].help,
-        ...(cards.some((card) => card.info.status !== 'unknown') ? OWNED_HELP : [])]);
+        ...(cards.some((card) => card.info.status !== 'unknown')
+          ? OWNED_HELP.slice(prefs.compact ? 1 : 0) : [])]);
     }
-    // L'export ne concerne que la liste, et la prend entiere.
-    el('#exportBtn').hidden = !any || vue !== 'liste';
+    // On exporte ce qu'on a decide d'acheter, et l'onglet entier : pas les
+    // nouveautes, qui ne sont que proposees.
+    el('#exportBtn').hidden = !any || vue === 'nouveautes';
     renderCounts();
     renderFilters();
     filters.refresh();
@@ -645,8 +692,9 @@
   function render() {
     const cards = shown(state.vue);
     renderFrame();
-    // Sans collection, les quantites ne retranchent rien : la liste le dit.
-    const note = state.vue !== 'masquees'
+    // Sans collection, les quantites ne retranchent rien : la liste le dit. Une
+    // carte ajoutee est voulue, qu'on la possede ou non.
+    const note = ['liste', 'nouveautes'].includes(state.vue)
       && MM.availability.emptyNote(cards.map((card) => card.info));
     MM.keepFocus(() => {
       results.innerHTML = !cards.length ? nothing() : `
@@ -694,10 +742,11 @@
     MM.urlState.write(state, DEFAULTS);
     const masked = view === 'masquees';
     el('#exportBtn').hidden = true;
-    el('#maskedBtn').hidden = view === 'nouveautes';
+    el('#maskedBtn').hidden = !masked && view !== 'liste';
     el('#maskedBtn').innerHTML = masked ? `${MM.icons.back}Retour à mes achats`
       : '<span class="sr-only">Cartes </span>Masquées <span class="chip__count" data-count="masquees">…</span>';
     renderFilters();
+    filters.refresh();
     return draw();
   }
 
@@ -721,6 +770,12 @@
   function drop(card, tile) {
     card.gone = true;
     sources.liste.data.total -= 1;
+    // L'onglet a pu changer avant la reponse : le meme numero y designe une autre
+    // carte, que l'on effacait a sa place.
+    if (!tile.isConnected) {
+      if (sources[state.vue].data) render();
+      return;
+    }
     const all = els('[data-tile]', results);
     const at = all.indexOf(tile);
     all.filter((other) => other.dataset.index === tile.dataset.index).forEach((other) => {
@@ -731,14 +786,17 @@
       if (left) el('.fold__meta', group).textContent = fmt.plural(left, 'carte');
       else group.remove();
     });
-    if (shown('liste').length) renderFrame(); else render();
+    if (shown(state.vue).length) renderFrame(); else render();
     if (document.activeElement !== document.body) return;
     const next = [...all.slice(at), ...all.slice(0, at).reverse()].find((other) => other.isConnected);
     (next ? el('.mtg-card__name', next) : el('#page')).focus({ preventScroll: true });
   }
 
+  /** Relit ce qu'un reglage a perime : la vue affichee aussi, si l'on en a change
+   *  avant la reponse. */
+  const reread = () => (sources[state.vue].fresh ? readOthers() : draw({ quiet: true }));
   // Plusieurs reglages d'affilee ne lancent qu'un calcul.
-  const recount = MM.debounce(readOthers, 600);
+  const recount = MM.debounce(reread, 600);
 
   const ACTS = {
     retry: () => draw(),
@@ -755,7 +813,7 @@
       // affichage, pour ne pas faire sauter la grille a chaque appui.
       forget('liste', 'masquees');
       drop(card, tile);
-      readOthers();
+      if (state.vue === 'liste') readOthers(); else reread();
       MM.toast.ok(`${card.card_name} ne sera plus proposée pour ${fmt.plural(card.decks.length, 'deck')}.`);
     }),
 
@@ -764,7 +822,7 @@
       MM.toast.ok(`${card.card_name} est retirée de vos achats.`);
       forget('liste', 'nouveautes');
       drop(card, tile);
-      // L'analyse peut la reclamer : elle reprend alors sa place.
+      // L'analyse peut la reclamer : elle reprend alors sa place dans la liste.
       draw({ quiet: true });
     }),
 
@@ -782,6 +840,9 @@
       }
       card.pinned = !card.pinned;
       MM.updateTile(tile, { options: newsAction(card) });
+      // Un filtre pose avant la reponse a redessine la vue : la nouvelle vignette
+      // proposait encore d'ajouter la carte, et la retirait.
+      if (!tile.isConnected && state.vue === 'nouveautes') render();
       MM.toast.ok(`${card_name} est ${card.pinned ? 'ajoutée à' : 'retirée de'} vos achats `
         + `pour « ${deck_name} ».`);
       forget('liste');
@@ -793,9 +854,10 @@
     restore: (card, row) => once(results, async () => {
       await MM.api.del('/api/v2/buylist/hidden' + MM.api.qs({ card_name: card.card_name }));
       MM.toast.ok(`${card.card_name} est de nouveau proposée.`);
-      const at = els('.row', results).indexOf(row);
       card.gone = true;
       forget('liste');
+      if (state.vue !== 'masquees') { reread(); return; }
+      const at = els('.row', results).indexOf(row);
       render();
       readOthers();
       const left = els('[data-act="restore"]', results);
@@ -826,24 +888,25 @@
    * seraient lus comme la seconde face d'une carte double.
    */
   function exportTxt() {
-    const cards = kept('liste');
+    const cards = kept(state.vue);
+    const byHand = state.vue === 'ajoutees';
     const today = new Date().toISOString().slice(0, 10);
     const lines = [
-      `// Mes achats ManaMind — ${today}`,
-      `// ${cards.length} cartes, ${cards.reduce((sum, card) => sum + card.to_buy, 0)} exemplaires`,
+      `// Mes achats ManaMind${byHand ? ', cartes ajoutées manuellement' : ''} — ${today}`,
+      `// ${fmt.plural(cards.length, 'carte')}, ${
+        fmt.plural(cards.reduce((sum, card) => sum + card.to_buy, 0), 'exemplaire')}`,
       '',
     ];
-    cards.forEach((card) => {
-      lines.push(card.decks.length
-        ? `// ${card.decks.map((deck) => deck.commander).join(' · ')}`
-        : '// ajoutée à la main');
-      lines.push(`${card.to_buy} ${card.card_name}`);
-    });
+    // Une carte sans deck le dit aussi : sans ligne a elle, elle se lisait sous le
+    // commandant de la precedente.
+    cards.forEach((card) => lines.push(
+      `// ${card.decks.map((deck) => deck.commander).join(' · ') || 'sans deck précis'}`,
+      `${card.to_buy} ${card.card_name}`));
     // Fins de ligne Windows : le Bloc-notes et Cardmarket les lisent toutes.
     const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `achats-${today}.txt`;
+    link.download = `achats-${byHand ? 'ajoutees-' : ''}${today}.txt`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -917,8 +980,8 @@
     const dialog = MM.modal({
       title: 'Ajouter une carte',
       body: `<div class="stack">
-        <p class="small muted">La carte reste en tête de votre liste, un exemplaire,
-          jusqu’à ce que vous la retiriez — même si vous la possédez déjà.</p>
+        <p class="small muted">La carte rejoint « Ajoutées manuellement », pour un exemplaire au
+          moins, même si vous la possédez déjà. Elle y reste jusqu’à ce que vous la retiriez.</p>
         <div class="field">
           <label class="label" for="addInput">Nom de la carte</label>
           <input class="input" id="addInput" data-recall type="text" autocomplete="off"
@@ -935,7 +998,10 @@
         dialog.close();
         MM.toast.ok(`${added.card_name} est ajoutée à vos achats.`);
         forget('liste', 'nouveautes');
-        draw();
+        // On la montre la ou elle vient d'entrer, et un filtre l'y cacherait. Ouverte
+        // depuis l'onglet vide, la fenetre rend la main a un bouton qui disparait.
+        Object.assign(state, { prix: '', deck: '', terrains: '' });
+        tabs.select('ajoutees', { focus: results.contains(document.activeElement) });
       } catch (error) {
         MM.toast.error(error.message);
         input.disabled = false;
@@ -946,8 +1012,9 @@
 
   /* ── Ouverture ────────────────────────────────────────────────────────── */
 
+  // Les cartes masquees n'ont pas d'onglet : elles s'ouvrent depuis la liste.
   const asked = state.vue;
-  tabs.select(asked === 'nouveautes' ? asked : 'liste');
+  tabs.select(asked === 'masquees' ? 'liste' : asked);
   if (asked === 'masquees') show(asked);
 })();
 </script>

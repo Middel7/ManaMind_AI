@@ -326,6 +326,19 @@ def test_les_vignettes_de_nouveautes_sont_les_plus_jouees(compte):
         ("Alpha", "Elfes"), ("Beta", "Elfes")]
 
 
+def test_une_nouveaute_libre_dans_la_collection_n_est_pas_a_acheter(compte):
+    compte.possede("Alpha", "Beta")
+    compte.deck(EZURI)
+    compte.deck(TALRAND, "Beta")
+    compte.recentes = {compacte(nom): (nom, set()) for nom in ("Alpha", "Beta", "Gamma")}
+    compte.taux = {EZURI["commander"]: [("Alpha", 19.0), ("Beta", 18.0), ("Gamma", 17.0)]}
+    nouveautes = compte.actions()["news"]
+    # Alpha attend dans la collection ; l'exemplaire de Beta est pris par les Drakes.
+    assert [c["card_name"] for c in nouveautes["cards"]] == ["Beta", "Gamma"]
+    # Le nombre, lui, est celui de la page des achats, qui montre aussi Alpha.
+    assert nouveautes["count"] == 3
+
+
 def test_un_deck_ecarte_des_achats_n_annonce_pas_de_nouveautes(compte):
     compte.deck(EZURI)
     compte.recentes = {"alpha": ("Alpha", set())}
@@ -377,7 +390,7 @@ def test_une_carte_supposee_se_verifie_tant_qu_elle_n_est_pas_enregistree(compte
 
 # ── Achats ───────────────────────────────────────────────────────────────────
 
-def test_une_carte_ajoutee_a_la_main_ne_manque_a_aucun_deck(monkeypatch):
+def test_les_cartes_ajoutees_a_la_main_se_comptent_a_part(monkeypatch):
     cartes = [{"card_name": nom, "to_buy": 2, "pinned": nom == "Island"}
               for nom in ("Island", "Sol Ring", "Brainstorm")]
     monkeypatch.setattr(accueil, "compute_buylist",
@@ -385,10 +398,11 @@ def test_une_carte_ajoutee_a_la_main_ne_manque_a_aucun_deck(monkeypatch):
     monkeypatch.setattr(accueil, "SessionLocal", nullcontext)
     monkeypatch.setattr(accueil, "_prix", lambda _session, _noms: {"Sol Ring": 1.5})
     resume = accueil.achats(1)
-    # « Les 2 plus jouées des 40 cartes qui manquent à vos decks », dit la page.
+    # « Les 2 plus jouées des 40 cartes qui manquent à vos decks », dit « Ma liste ».
     assert (resume["total"], resume["capped"]) == (40, True)
     assert (resume["cards"], resume["copies"], resume["total_eur"], resume["unpriced"]) == (
-        3, 6, 3.0, 2)
+        2, 4, 3.0, 1)
+    assert resume["added"] == {"cards": 1, "href": "/collection/buylist?vue=ajoutees"}
 
 
 # ── Installation ─────────────────────────────────────────────────────────────

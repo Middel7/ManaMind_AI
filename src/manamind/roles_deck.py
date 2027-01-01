@@ -1,10 +1,10 @@
 """roles_deck.py — Ce que fait une carte dans un deck.
 
-Les recommandations et le diagnostic écrivent des phrases : « Votre deck compte
-4 cartes de pioche ». Les 50 catégories de deck_categories.py ne le permettent
-pas : elles reconnaissent les tags par motif, et rangent Krark, the Thumbless dans
-les contresorts ou Path to Exile dans la recherche de terrains. Sans gravité dans
-un tableau de cinquante lignes, l'erreur saute aux yeux dans une phrase.
+Les recommandations écrivent des phrases : « Votre deck compte 4 cartes de
+pioche ». Les 50 catégories de deck_categories.py ne le permettent pas : elles
+reconnaissent les tags par motif, et rangent Krark, the Thumbless dans les
+contresorts ou Path to Exile dans la recherche de terrains. Sans gravité dans un
+tableau de cinquante lignes, l'erreur saute aux yeux dans une phrase.
 
 Les neuf rôles d'ici reposent donc sur des listes de tags explicites, contrôlées
 sur des cartes connues. Un tag absent de ces listes ne donne aucun rôle : un
@@ -293,7 +293,8 @@ def sources(texte: str | None, type_line: str | None) -> frozenset[str]:
     """
     texte = texte or ""
     vues: set[str] = set()
-    for phrase in re.findall(r"[Aa]dd[^.]*", texte):
+    # Le mot entier : un coût « additional {1}{B} » n'ajoute rien.
+    for phrase in re.findall(r"\b[Aa]dds?\b[^.]*", texte):
         if re.search(r"any (one )?color|any type|chosen color", phrase, re.I):
             vues.add(TOUTES)
         vues |= {c for c in COULEURS if f"{{{c}}}" in phrase}

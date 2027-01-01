@@ -826,7 +826,7 @@
       items: [
         { key: 'build', label: 'Construire avec ma collection',
           href: '/collection/commandants', icon: 'sparkle' },
-        { key: 'commander', label: 'Trouver un commandant',
+        { key: 'commander', label: 'Trouver un commandant pour une carte',
           href: '/cartes/commandant', icon: 'crown' },
         { key: 'unused', label: 'Explorer mes cartes inutilisées',
           href: '/collection/inutilisees', icon: 'compass' },
@@ -857,7 +857,7 @@
     improve: {
       label: 'Améliorer un deck',
       items: [
-        { key: 'analyse', label: 'Diagnostic', href: '/analyse#analyse' },
+        { key: 'analyse', label: 'Analyse', href: '/analyse#analyse' },
         { key: 'ajouter', label: 'Cartes à ajouter', href: '/analyse#ajouter' },
         { key: 'retirer', label: 'Cartes à retirer', href: '/analyse#retirer' },
         { key: 'nouveautes', label: 'Nouveautés', href: '/analyse#nouveautes' },
@@ -1046,6 +1046,9 @@
     if (!page) throw new Error('MM.boot : #page introuvable');
 
     watchBrokenCardImages();
+    // Safari n'applique `:active` au doigt que si la page ecoute le toucher :
+    // sans cela, une tuile que l'on touche n'y repondait pas.
+    document.body.addEventListener('touchstart', () => {}, { passive: true });
 
     // Des l'entree, avant toute requete : le numero de version doit s'afficher
     // meme si la session ou les donnees echouent — c'est souvent la qu'on veut
@@ -3520,8 +3523,9 @@
         const text = card.oracle_text || '';
         const found = new Set();
         // « Add » jusqu'a la fin de la phrase : evite de compter un symbole
-        // mentionne ailleurs dans le texte de la carte.
-        (text.match(/[Aa]dd[^.]*/g) || []).forEach((segment) => {
+        // mentionne ailleurs dans le texte de la carte. Le mot entier : un cout
+        // « additional {1}{B} » n'ajoute rien.
+        (text.match(/\b[Aa]dds?\b[^.]*/g) || []).forEach((segment) => {
           if (/any (one )?color|any type|chosen color/i.test(segment)) found.add('any');
           MM.mana.COLORS.forEach((color) => {
             if (segment.includes(`{${color}}`)) found.add(color);
@@ -3651,7 +3655,7 @@
       if (average === null) return '';
 
       const ref = reference && reference.avg_mana_value ? reference : null;
-      const delta = ref ? average - ref.avg_mana_value : null;
+      const delta = ref ? MM.mana.delta(average, ref.avg_mana_value) : null;
       // Un deck plus cher n'est ni meilleur ni pire : l'ecart se donne sans
       // jugement, d'ou l'absence de couleur.
       const gap = delta === null ? ''
@@ -3682,8 +3686,9 @@
         referenceCache.set(name, MM.api
           .get('/api/v2/stats/mana-curve' + MM.api.qs({ commander: name }))
           .then((data) => (data && data.reference) || null)
-          // La comparaison est un supplement : son echec laisse la courbe.
-          .catch(() => null));
+          // La comparaison est un supplement : son echec laisse la courbe, et la
+          // lecture suivante la redemande.
+          .catch(() => { referenceCache.delete(name); return null; }));
       }
       return referenceCache.get(name);
     },
@@ -3719,7 +3724,7 @@
       const average = MM.mana.average(list, commander);
       if (average === null) return '';
       const ref = reference && reference.avg_mana_value ? reference : null;
-      const delta = ref ? average - ref.avg_mana_value : null;
+      const delta = ref ? MM.mana.delta(average, ref.avg_mana_value) : null;
       const title = ref
         ? `Coût de mana moyen des sorts du deck, hors terrains et commandant, `
           + `comparé à ${MM.fmt.dec(ref.avg_mana_value)} pour ${MM.fmt.int(ref.decks)} `
@@ -3736,6 +3741,14 @@
         </div>`;
     },
 
+    /** L'ecart de deux couts moyens, pris sur les centiemes qui s'affichent :
+     *  « 3,21 contre 3,08 » annoncait sinon 0,14 de plus. toFixed n'arrondit pas
+     *  comme l'affichage une moyenne qui finit par un 5. */
+    delta(mine, other) {
+      const shown = (value) => Number(MM.fmt.dec(value).replace(',', '.'));
+      return shown(mine) - shown(other);
+    },
+
     /** L'ecart a la moyenne dit en toutes lettres : un « (+2,3) » se lisait
      *  comme une addition a la moyenne, pas comme une difference. */
     gap(delta, shown) {
@@ -3745,8 +3758,9 @@
 
     /** Symboles exiges, sources et terrains — la lecture des couleurs.
      *  `average: true` y ajoute le cout moyen, quand la courbe ne le porte
-     *  plus elle-meme. */
-    rows(list, { commander = null, reference = null, average = false } = {}) {
+     *  plus elle-meme. `lands` ({ low, high }) situe les terrains parmi les decks
+     *  de tous les commandants : la moyenne d'un seul oublie ceux de base. */
+    rows(list, { commander = null, reference = null, average = false, lands = null } = {}) {
       const src = MM.mana.sources(list, commander);
       const land = MM.mana.lands(list);
       return `
@@ -3761,6 +3775,10 @@
             ${land.back ? `<span class="xs dim"
               title="Cartes dont seule la face arrière est un terrain"
               >+ ${land.back} au verso</span>` : ''}
+            ${lands ? `<span class="xs dim"
+              title="Huit decks Commander sur dix, à un coût moyen proche du vôtre"
+              >le plus souvent ${lands.low} à ${lands.high} à ce coût moyen, tous commandants
+              confondus</span>` : ''}
           </div>
           ${average ? MM.mana.avgRow(list, commander, reference) : ''}
         </div>`;

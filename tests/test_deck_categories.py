@@ -1,4 +1,4 @@
-"""Tests de l'analyse poussée : catégories de tags et comparaison aux decks similaires."""
+"""Tests des catégories d'un deck : rangement des tags et comparaison aux decks similaires."""
 
 from manamind import deck_categories
 from manamind.deck_categories import (
@@ -90,20 +90,21 @@ def test_resume_classe_selon_les_decks_similaires():
 
     rows = summarize(deck, population, 10, tags)
 
-    # Le classement, puis l'interaction toujours en dessous, même à zéro.
+    # L'interaction ne se classe pas : la page la compte sur les rôles, à part.
     assert [row["category"] for row in rows] == [
-        "Terrains et synergies de terrain", "Production de mana",
-        "Pioche de cartes",
-        "Destruction ciblée", "Destruction de masse", "Contresorts"]
-    assert [row["always"] for row in rows] == [False] * 3 + [True] * 3
-    terrains, mana, pioche, retrait, masse, contresorts = rows
+        "Terrains et synergies de terrain", "Production de mana", "Pioche de cartes"]
+    terrains, mana, pioche = rows
     assert (terrains["deck"], terrains["similar"]) == (30, 25.0)
     # Deux tags de la même catégorie ne comptent la carte qu'une fois.
     assert mana["deck"] == 1 and mana["similar"] == 1.0
     assert pioche["deck"] == 0 and pioche["similar"] == 0.8
-    assert retrait["similar"] == 0.5
-    assert (masse["deck"], masse["similar"], masse["cards"]) == (0, 0.0, [])
-    assert contresorts["similar"] == 0.0
+
+    # À l'échelle d'un deck deux fois plus petit, dans le même ordre.
+    moitie = summarize(deck, population, 10, tags, scale=0.5)
+    assert [(row["category"], row["similar"]) for row in moitie] == [
+        ("Terrains et synergies de terrain", 12.5), ("Production de mana", 0.5),
+        ("Pioche de cartes", 0.4)]
+    assert [row["deck"] for row in moitie] == [row["deck"] for row in rows]
 
 
 def test_cartes_du_deck_et_cartes_manquantes():
@@ -136,12 +137,9 @@ def test_resume_limite_et_sans_decks_similaires():
     tags = {f"Carte {i}": [tag] for i, tag in enumerate(
         ["mana rock", "draw engine", "spot removal", "sweeper"])}
     population = {name: 1 for name in tags}
-    # Les catégories d'interaction ne prennent pas de place dans le top : il
-    # garde ses deux catégories, et les trois suivent.
+    # Les catégories d'interaction ne prennent pas de place dans le classement.
     rows = summarize({}, population, 1, tags, top=2)
-    assert [row["category"] for row in rows] == [
-        "Pioche de cartes", "Production de mana",
-        "Destruction ciblée", "Destruction de masse", "Contresorts"]
+    assert [row["category"] for row in rows] == ["Pioche de cartes", "Production de mana"]
     assert summarize({"Carte 0": 1}, {}, 0, tags) == []
 
 
@@ -217,8 +215,6 @@ def test_analyse_lit_les_decks_et_les_taux_des_recommandations(monkeypatch):
     resultat = deck_categories.analyze(None, "Alesha", [
         ("Alesha", 1), ("fire / ice", 1), ("Dockside Extortionist", 1), ("Mountain", 20)])
 
-    # Ni commandant ni terrain de base.
-    assert (resultat["decks"], resultat["deck_cards"]) == (1000, 2)
     mana = next(row for row in resultat["categories"] if row["category"] == "Production de mana")
     # Une carte infiniment rare n'est pas « dans aucun deck », et une carte
     # interdite que le deck joue garde sa place chez les autres.
@@ -226,6 +222,9 @@ def test_analyse_lit_les_decks_et_les_taux_des_recommandations(monkeypatch):
                              {"card_name": "Dockside Extortionist", "rate": 12.0}]
     # Ni carte d'une autre couleur, ni carte interdite, ni carte déjà là.
     assert mana["missing"] == [{"card_name": "Arcane Signet", "rate": 83.5}]
+    # Ni le commandant ni les terrains de base ne comptent. Ailleurs, moins d'une carte
+    # par deck ; ramené aux deux sorts de celui-ci, deux.
+    assert (mana["deck"], mana["similar"]) == (2, 2.0)
     assert resultat["curve"][2] == {"bucket": 2, "cards": mana["cards"], "missing": mana["missing"]}
 
 
@@ -235,6 +234,6 @@ def test_analyse_d_un_commandant_inconnu(monkeypatch):
 
     resultat = deck_categories.analyze(None, "Alesha", [("Arcane Signet", 1)])
 
-    assert (resultat["decks"], resultat["categories"]) == (0, [])
+    assert resultat["categories"] == []
     assert resultat["curve"][2] == {
         "bucket": 2, "cards": [{"card_name": "Arcane Signet", "rate": None}], "missing": None}

@@ -59,7 +59,7 @@ Trois fichiers portent tout le front. Les lire avant d'écrire une ligne d'UI.
 | `static/css/app.css` | 2 800 lignes de composants |
 | `static/js/mm.js` | 4 000 lignes : client API, session, navigation, vignettes, filtres, fenêtres, icônes |
 
-Quatre fichiers servent plusieurs pages d'un même sujet : `diagnostic.js` et
+Quatre fichiers servent plusieurs pages d'un même sujet : `analyse.js` et
 `moteur-ia.js` (Améliorer), `commandants.js` (Trouver un commandant), `themes.js`.
 Les pages de compte, hors de la coquille, ont `compte.js` et `compte.css`.
 
@@ -122,7 +122,7 @@ qu'une action dominante ; les autres vont dans son menu.
   `.modal`, `.toast`, `.empty`, `.skeleton`, `.spinner`, `.progress`, `.step`,
   `.curve`, `.mana-*`, `.pip`, `.toolbar`, `.intro`, `.walk`, `.checks`, `.legend`,
   `.deck-strip`, `.subnav`, `.avail`, `.qty`, `.menu`, `.filters-*`, `.filter-group`,
-  `.fold`, `.finding`, `.cmd-*`, plus les utilitaires `.stack`, `.cluster`, `.between`, `.grow`,
+  `.fold`, `.cmd-*`, plus les utilitaires `.stack`, `.cluster`, `.between`, `.grow`,
   `.grid-2`, `.grid-3`, `.truncate`, `.sr-only`.
 - **Pas de framework, pas de bundler, pas de `package.json`.** Node.js et Prisma
   ont été écartés explicitement.

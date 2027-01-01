@@ -46,7 +46,7 @@
   results.innerHTML = MMCommanders.heroSkeleton(commander);
 
   const user = await MM.boot({
-    title: commander, nav: 'commander', sub: 'swap',
+    title: commander, nav: 'decks', section: 'commander', sub: 'swap',
     back: MMCommanders.origin('/decks/commandant' + MM.api.qs({
       deck: asked('deck'), sort: asked('sort'), max_colors: asked('max_colors'),
       significant: asked('significant') })),

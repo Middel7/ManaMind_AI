@@ -332,7 +332,7 @@ def test_les_ajouts_suivent_leur_note():
 
 
 @pytest.mark.parametrize("terrains, ailleurs", [
-    ({"Swamp": 59}, "les autres decks de ce commandant en comptent 13 environ"),
+    ({"Swamp": 59}, "les autres decks de ce commandant en comptent 9 environ"),
     # Trop courte ou trop longue, une liste se compare à proportion.
     ({}, "à taille égale, les autres decks de ce commandant en comptent 8 environ"),
     ({"Swamp": 90}, "à taille égale, les autres decks de ce commandant en comptent 8 environ"),
@@ -743,7 +743,7 @@ def test_l_analyse_d_un_deck(jardin):
         "confidence": "good", "text": "Comparé à 500 decks de ce commandant."}
     assert jardin["collection_known"] is True
     assert jardin["diagnostic"]["size"]["cards"] == 15
-    assert jardin["diagnostic"]["average_cost"] == {"deck": 3.0, "reference": 3.2}
+    assert jardin["diagnostic"].keys() == {"size", "scaled", "note", "roles", "lands", "colors"}
 
 
 def test_les_ajouts_lus_en_base(jardin):
