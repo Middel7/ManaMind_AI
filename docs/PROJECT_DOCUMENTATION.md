@@ -2,7 +2,7 @@
 
 > Source unique de vérité pour le projet. Mise à jour obligatoire à chaque changement d'architecture.  
 > Utilisable directement comme contexte pour tout assistant externe (ChatGPT, Claude, etc.).  
-> Dernière mise à jour : 2026-12-31
+> Dernière mise à jour : 2027-01-01
 
 ```powershell
 # Activer le venv, puis lancer le serveur
@@ -33,9 +33,10 @@ des decks Commander, et tirer parti de ce que l'on possède déjà.
   les importer d'un fichier ou d'une liste, retrouver ceux qu'aucun deck n'emploie.
 - **Mes decks** : créer, importer ou choisir un préconstruit ; suivre la courbe de
   mana, les jetons, les cartes manquantes, le bracket et les combos connus.
-- **Améliorer** : diagnostic d'un deck, cartes à ajouter, cartes à retirer,
+- **Améliorer** : analyse d'un deck, cartes à ajouter, cartes à retirer,
   déplacements entre decks.
-- **Mes achats** : ce qu'il reste à acquérir, nouveautés comprises.
+- **Mes achats** : ce qui manque à ses decks, les nouveautés, et les cartes choisies
+  à la main.
 - **Découvrir** : trouver un commandant depuis sa collection, depuis une carte ou
   depuis un deck existant.
 
@@ -74,14 +75,14 @@ ManaMind_AI/
 │                                      thèmes, commandants, achats (collection_buylist.html)
 ├── deck*.html                       ← Decks : liste, création, fiche, préconstruits,
 │                                      déplacements, changement de commandant
-├── improve.html                     ← Améliorer : diagnostic, ajouts, retraits
-├── card_commander.html              ← Trouver un commandant depuis une carte
+├── improve.html                     ← Améliorer : analyse, ajouts, retraits
+├── card_commander.html              ← Trouver un commandant pour une carte
 ├── profile.html, admin.html         ← Profil, administration
 ├── login.html, register.html, password.html, legal.html
 ├── introuvable.html                 ← Page 404
 │
 ├── static/css/                      ← tokens.css, app.css (le socle), compte.css
-├── static/js/                       ← mm.js (le socle), diagnostic.js, moteur-ia.js,
+├── static/js/                       ← mm.js (le socle), analyse.js, moteur-ia.js,
 │                                      commandants.js, themes.js, compte.js, sw.js
 │
 ├── src/manamind/
@@ -94,9 +95,9 @@ ManaMind_AI/
 │   ├── accueil.py                   ← Ce que l'accueil propose de faire
 │   ├── recommandations.py           ← Cartes à ajouter, à retirer, et pourquoi
 │   ├── roles_deck.py                ← Rôle d'une carte (pioche, accélération…)
-│   ├── diagnostic_deck.py           ← Constats chiffrés sur un deck
+│   ├── diagnostic_deck.py           ← Rôles, terrains et sources d'un deck, et leurs repères
 │   ├── deck_bracket.py, combos.py   ← Bracket estimé, combos à deux cartes
-│   ├── deck_categories.py           ← Les cinquante catégories de la fiche d'un deck
+│   ├── deck_categories.py           ← Les cinquante catégories de cartes, pour l'analyse d'un deck
 │   ├── commander_curve.py           ← Courbe de mana de référence par commandant
 │   ├── card_commander_matcher.py    ← Référentiel commun aux trois recherches de commandant
 │   ├── collection_advisor.py        ← Commandants jouables avec sa collection
@@ -249,11 +250,19 @@ aucune carte « à examiner en premier », sauf celle que le format interdit.
 Mesure de contrôle : 2,5 % des cartes choisies par un joueur sont classées « à
 examiner en premier », contre 54,2 % des cartes étrangères glissées dans son deck.
 
-### Diagnostic
+### Analyse
 
-`diagnostic_deck.py` écrit des constats qui portent toujours leur valeur, celle à
-laquelle ils se comparent et l'écart. La moyenne des autres decks **situe**, elle ne
-prescrit pas. Neuf rôles (`roles_deck.py`) : pioche, accélération, interaction (qui
+La première vue d'« Améliorer » montre les chiffres sans les commenter : la courbe de
+mana, les symboles, les sources, les terrains et le coût moyen, puis les quinze
+catégories que jouent le plus les decks du commandant (`deck_categories.py`), chacune
+avec le compte du deck, leur moyenne et ce qui manque. Chaque barre, chaque ligne ouvre
+les cartes qu'elle compte. L'interaction (destruction ciblée, destruction de masse,
+contresorts) se lit à part, quel que soit son rang : un deck qui n'en joue pas n'a pas à
+la chercher.
+
+`diagnostic_deck.py` donne les rôles, les terrains et les sources, avec ce à quoi ils se
+comparent. La moyenne des autres decks **situe**, elle ne prescrit pas : aucune phrase
+ne juge le deck. Neuf rôles (`roles_deck.py`) : pioche, accélération, interaction (qui
 réunit destruction ciblée, destruction de masse et contresorts), protection, tuteurs,
 récupération du cimetière. Ils reposent sur des listes de tags explicites : un tag
 inconnu ne donne aucun rôle.
@@ -261,12 +270,15 @@ inconnu ne donne aucun rôle.
 La moyenne d'un rôle est celle d'un deck de cent cartes, qui joue 64 sorts chez
 presque tous les commandants (`SORTS`). Une liste publique sur cinq dépasse les cent
 cartes : sans cette mise à l'échelle, la moyenne s'écartait de 7 % de celle des listes
-de cent, contre 3 % désormais. Une liste en chantier, ou de plus de 110 cartes, se
-compare à proportion de ses sorts : la réponse porte alors `scaled`, et la page dit
-« à taille égale ». Les catégories de l'analyse complète gardent la moyenne brute.
+de cent, contre 3 % désormais. Elle réduit, mais n'agrandit jamais : les decks d'un
+commandant de terrains jouent moins de 64 sorts. Une liste en chantier, ou de plus de
+110 cartes, se compare à proportion de ses sorts : la réponse porte alors `scaled`, et
+la page le dit. Les catégories suivent la même mise à l'échelle (`echelle`).
 
-Les cinquante catégories de `deck_categories.py` restent affichées, cliquables, au
-niveau détaillé.
+Les repères de terrains et de sources viennent de decks complets de tous les
+commandants (`REPERES_TERRAINS`, `REPERES_SOURCES`), selon le coût moyen des sorts et la
+part de la couleur : les statistiques par commandant ne comptent pas les terrains de
+base. Seule une couleur nettement sous son repère se signale.
 
 ### Bracket et combos
 
@@ -337,10 +349,10 @@ pour les comptes) avec `Cache-Control: no-cache, no-store, must-revalidate`.
 | `/collection/boosters` | `collection_boosters.html` | Extensions ouvertes, cartes d'une extension (`?q=&scope=`) |
 | `/collection/inutilisees` | `collection_unused.html` | Cartes qu'aucun deck ne cite (`?fit=decks` : celles qui iraient à un deck) |
 | `/collection/themes`, `/collection/themes/{id}` | `collection_themes.html`, `collection_theme.html` | Collections à thème |
-| `/collection/buylist` | `collection_buylist.html` | Mes achats (`?vue=liste\|nouveautes\|masquees&prix=&deck=&terrains=`) |
+| `/collection/buylist` | `collection_buylist.html` | Mes achats (`?vue=liste\|nouveautes\|ajoutees\|masquees&prix=&deck=&terrains=`) |
 | `/collection/commandants` | `collection_commanders.html` | Trouver un commandant avec sa collection |
 | `/collection/commandants/{nom}` | `collection_commander_build.html` | Ce qu'un commandant ferait de sa collection |
-| `/cartes/commandant` | `card_commander.html` | Trouver un commandant depuis une carte, ou par son nom |
+| `/cartes/commandant` | `card_commander.html` | Trouver un commandant pour une carte, ou par son nom |
 | `/decks` | `decks.html` | Decks : liste, tri, ajout |
 | `/decks/nouveau` | `deck_new.html` | Création d'un deck, ajout de cartes à un deck (`?deck=&q=&view=`) |
 | `/decks/precons` | `deck_precons.html` | Préconstruits : consulter la liste, puis l'ajouter |
@@ -376,7 +388,7 @@ Toute route vérifie la session ; une route d'administration vérifie en plus le
 |---|---|---|
 | GET | `/api/dashboard` | Decks récents, chiffres, étapes de l'installation, `collection_known`, `ready_decks` (ceux qui peuvent s'analyser) |
 | GET | `/api/dashboard/actions` | Améliorations possibles, nouveautés, cartes inutilisées, éléments à vérifier |
-| GET | `/api/dashboard/shopping` | Résumé des achats, aux mêmes nombres que leur page |
+| GET | `/api/dashboard/shopping` | Résumé des achats, aux mêmes nombres que leur page ; les cartes ajoutées à la main à part (`added`) |
 | GET/PUT/DELETE | `/api/profile` | Profil (dont `onboarding_dismissed`), modification, suppression du compte |
 | POST | `/api/profile/collection-checked` | Déclare la collection à jour |
 | GET/PUT | `/api/profile/card-zoom` | Taille des vignettes |
@@ -442,8 +454,8 @@ choisissaient un mauvais plan.
 |---|---|---|
 | GET/POST | `/api/v2/decks` | Decks avec illustration, valeur, bracket ; création |
 | GET | `/api/v2/decks/{id}` | Cartes d'un deck, disponibilité, bracket détaillé, combos |
-| GET | `/api/v2/decks/{id}/recommendations` | Diagnostic, ajouts, retraits (section 5) |
-| GET | `/api/v2/decks/{id}/categories` | Les cinquante catégories et leurs cartes |
+| GET | `/api/v2/decks/{id}/recommendations` | Rôles, terrains et sources, ajouts, retraits (section 5) |
+| GET | `/api/v2/decks/{id}/categories` | Les quinze catégories les plus jouées, et leurs cartes |
 | GET | `/api/v2/decks/{id}/missing` | Cartes manquantes et coût : `card_name`, `quantity`, `unit_price`, `total_eur` |
 | POST | `/api/v2/decks/{id}/bracket`, `/commander`, `/lead` | Bracket déclaré, commandant, carte illustrant le deck |
 | GET/POST/DELETE | `/api/v2/decks/{id}/tokens…` | Jetons du deck, mis de côté ou manquants |
@@ -471,10 +483,16 @@ seulement supposée n'est pas déduite.
 #### Achats
 
 `/api/v2/buylist` (liste), `/new` (nouveautés), `/decks` (decks retenus), `/hidden` et
-`/pinned` (cartes masquées, ajoutées à la main). Le total compte les 100 premières
-cartes après celles ajoutées à la main, à l'édition la moins chère ; une carte sans prix
-n'y entre pas, et la page le dit. `decks_unknown` compte les decks dont aucun autre deck
-du commandant n'est connu : la page ne prétend pas que rien ne leur manque.
+`/pinned` (cartes masquées, ajoutées à la main). Une seule lecture de `/api/v2/buylist`
+sert deux onglets : « Ma liste » montre les suggestions, « Ajoutées manuellement » les
+cartes marquées `pinned`, et aucune ne paraît dans les deux. Une carte ajoutée nomme les
+decks pour lesquels elle l'a été, même si l'analyse ne la leur propose pas, et compte un
+exemplaire par deck qui l'attend.
+
+Le total de « Ma liste » compte ses 100 premières cartes, à l'édition la moins chère ;
+une carte sans prix n'y entre pas, et la page le dit. `decks_unknown` compte les decks
+dont aucun autre deck du commandant n'est connu : la page ne prétend pas que rien ne
+leur manque.
 
 **Les statistiques écrivent mal près de quatre cents noms** (« Atraxa, Praetors'Voice »,
 « Dusk //Dawn »). `card_commander_matcher.Referentiel.corrections` rend celui du catalogue,
@@ -540,7 +558,7 @@ ou tiré d'un préconstruit. `src/manamind/user_decks.py` en est le seul écriva
 | `static/css/tokens.css` | Jetons de design : couleurs, typographie, espacements, rayons |
 | `static/css/app.css` | Composants : coquille de navigation, vignettes, panneaux, modales |
 | `static/js/mm.js` | Client API, session, navigation, disponibilité, vignettes, filtres, fenêtres |
-| `static/js/diagnostic.js` | Le diagnostic d'un deck, première vue de « Améliorer » |
+| `static/js/analyse.js` | L'analyse d'un deck, première vue de « Améliorer » |
 | `static/js/moteur-ia.js` | L'analyse par le modèle entraîné, réservée aux administrateurs |
 | `static/js/commandants.js` | Les trois façons de trouver un commandant |
 | `static/js/themes.js` | Collections à thème |
@@ -612,7 +630,7 @@ Cible : WCAG 2.2 AA, sans conformité revendiquée. Ce que le socle garantit, et
 
 - **Première visite** : trois entrées (« J'ai déjà des decks », « J'ai une collection », « Je cherche une idée »), chacune avec ses étapes, qui se passent et se reprennent. Tant que la collection est vide, l'application dit « Collection non renseignée » et n'affirme jamais qu'une carte manque.
 - **Accueil** : ce qu'il y a à faire d'abord. Chaque carte d'action ouvre la page filtrée qui montre le même nombre ; une section vide disparaît.
-- **Améliorer** : Diagnostic, Cartes à ajouter, Cartes à retirer, Nouveautés, Optimiser entre mes decks. Une carte à la fois, jamais d'échange automatique ni de validation en lot.
+- **Améliorer** : Analyse, Cartes à ajouter, Cartes à retirer, Nouveautés, Optimiser entre mes decks. Une carte à la fois, jamais d'échange automatique ni de validation en lot.
 - **Trouver un commandant** : avec ma collection, depuis une carte, depuis un deck.
 - **Terminer le deck** (`/decks/nouveau?deck=`) : « Vos cartes » (un exemplaire est libre), « À vérifier » (supposées par une extension ouverte), « Dans vos decks », « À acheter ». Une carte déjà dans le deck n'est dans aucune.
 - **Fiche d'un deck** : la liste des cartes et les jetons qu'elles mettent en jeu. Les jetons vivent dans `user_deck_tokens` et n'entrent ni dans le compte de cartes, ni dans la courbe, ni dans la valeur.
@@ -1108,6 +1126,22 @@ ruff format src/
 ---
 
 ## 16. Historique des changements majeurs
+
+### 2027-01-01
+
+**Retours sur l'interface** — après une première utilisation de la refonte.
+
+- **Améliorer** : la vue « Diagnostic », faite de constats, redevient une vue
+  « Analyse » en chiffres et en barres, dans l'esprit de l'ancienne page : la courbe de
+  mana, les couleurs et les terrains, puis les quinze catégories les plus jouées face à
+  la moyenne des decks du commandant. `diagnostic.js` devient `analyse.js`.
+- **Mes achats** : un troisième onglet, « Ajoutées manuellement », sépare ce que l'on a
+  choisi de ce que l'application suggère. Une carte ajoutée nomme les decks pour
+  lesquels elle l'a été.
+- **Accueil** : les cartes inutilisées à rejouer passent avant les « Préconisations
+  d'achat pour vos decks ».
+- **Mes decks** au téléphone : la tuile entière répond à l'appui, au lieu du seul titre.
+- **Menu** : « Trouver un commandant pour une carte ».
 
 ### 2026-12-31
 
