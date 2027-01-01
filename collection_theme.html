@@ -158,7 +158,7 @@
   if (state.tab !== 'wanted') state.tab = DEFAULTS.tab;
   if (state.sort !== 'name') state.sort = DEFAULTS.sort;
   let data = null;
-  // Cartes deja dans les achats : leur bouton le dit, et un second appui les en
+  // Cartes deja dans la Buylist : leur bouton le dit, et un second appui les en
   // retire.
   let pinned = new Set();
   let setNames = new Map();
@@ -206,7 +206,7 @@
    *  ni achat, ni retour en arriere. */
   function actions(card, edition, buyCode) {
     const bought = pinned.has(card.name.toLowerCase());
-    const buying = bought ? 'Retirer de mes achats' : 'Ajouter à mes achats';
+    const buying = bought ? 'Retirer de ma buylist' : 'Ajouter à ma buylist';
     const { set_code, collector_number, cardmarket_id } = edition;
     return `
       <div class="mtg-card__control theme-actions">
@@ -248,14 +248,13 @@
               ><span class="clamp-2">${esc(name)}</span></button>
           </div>
           <div class="mtg-card__meta">
-            <span title="${esc(MM.fmt.rarity(edition.rarity))}">${esc(code)}</span>
+            <span title="${esc(MM.fmt.rarity(edition.rarity))}">${esc(code)}${
+              edition.copies > 1 ? ` · ×${MM.fmt.int(edition.copies)}` : ''}</span>
             <span class="mtg-card__price ${edition.price == null ? 'dim' : ''}">${
               edition.price == null ? 'sans prix' : MM.fmt.eur(edition.price)}</span>
           </div>
           ${buyCode === code || edition.price == null ? ''
             : `<p class="mtg-card__reason">Prix de ${esc(buyCode)}, l’édition la moins chère de cette illustration</p>`}
-          ${edition.copies ? `<span><span class="badge badge--ok">Possédée ×${
-            MM.fmt.int(edition.copies)}</span></span>` : ''}
           ${edition.owned ? '' : actions(card, edition, buyCode)}
         </div>
       </article>`;
@@ -415,7 +414,7 @@
     const wanted = state.tab === 'wanted';
     el('#wantedTools').hidden = !wanted || !cards.length;
     el('#buyAll').textContent = `Ajouter ${cards.length > 1
-      ? `ces ${MM.fmt.int(cards.length)} cartes` : 'cette carte'} à mes achats`;
+      ? `ces ${MM.fmt.int(cards.length)} cartes` : 'cette carte'} à ma buylist`;
     el('#count').textContent = cards.length
       ? `${MM.fmt.plural(cards.length, 'carte')} · ${MM.fmt.plural(editions, MMThemes.unit(data))}` : '';
     list.innerHTML = !cards.length ? nothing()
@@ -568,7 +567,7 @@
       act(button, async () => {
         if (pinned.has(buy.toLowerCase())) {
           await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: buy }));
-          MM.toast.ok(`${buy} : retirée de vos achats.`);
+          MM.toast.ok(`${buy} : retirée de votre buylist.`);
         } else await addToBuylist([buy]);
       }, async () => { await loadPinned(); renderList(); });
     }
@@ -577,8 +576,8 @@
   async function addToBuylist(names) {
     const { added } = await MM.api.post(`/api/v2/themes/${id}/buylist`, { names });
     // L'envoi groupe compte aussi les cartes qui y etaient deja.
-    MM.toast.ok(names.length === 1 ? `${names[0]} est dans vos achats.`
-      : `${MM.fmt.plural(added, 'carte est', 'cartes sont')} dans vos achats.`);
+    MM.toast.ok(names.length === 1 ? `${names[0]} est dans votre buylist.`
+      : `${MM.fmt.plural(added, 'carte est', 'cartes sont')} dans votre buylist.`);
   }
 
   el('#buyAll').addEventListener('click', (event) => act(event.currentTarget,

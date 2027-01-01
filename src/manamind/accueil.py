@@ -5,13 +5,12 @@ ouvrir l'accueil ne relance aucune analyse.
 
 Un nombre annoncé est celui que montre la page où mène son lien. Chaque règle
 n'est donc écrite qu'une fois : les decks auxquels on en compare un dans
-`recommandations`, les nouvelles cartes dans `nouveautes`, les achats dans
+`recommandations`, les nouvelles cartes dans `nouveautes`, la Buylist dans
 `buylist`, la disponibilité dans `disponibilite`. La page des cartes inutilisées
 appelle `cartes_utiles`, comme l'accueil.
 """
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Container, Iterable, Mapping
 from typing import NamedTuple
 from urllib.parse import quote
@@ -19,7 +18,6 @@ from urllib.parse import quote
 from sqlalchemy import text
 
 from .buylist import SEUIL_NOUVEAUTES, _excluded, compute_buylist
-from .db.engine import SessionLocal
 from .disponibilite import LIBRE, Inventaire
 from .nouveautes import (
     FENETRE_MOIS,
@@ -99,30 +97,23 @@ def rapprocher(decks: Iterable[dict], dans: Mapping[str, set[str]],
     return couples
 
 
-def ameliorations(couples: Iterable[tuple[dict, str, float]], libres: dict[str, int],
-                  noms: dict[str, str]) -> dict:
+def ameliorations(couples: Iterable[tuple[dict, str, float]], noms: dict[str, str]) -> dict:
     """Les decks que des cartes libres amélioreraient, le plus fourni d'abord.
 
-    `count` ne compte que ce qui peut se faire ensemble : un seul exemplaire
-    libre que deux decks réclament n'en améliore qu'un. Chaque deck garde en
-    revanche toutes ses cartes, celles qu'ouvre son lien.
+    Un exemplaire libre que deux decks réclament paraît dans les deux : chacun
+    compte toutes ses cartes. Le lien ouvre « Cartes à ajouter » sur toutes les
+    cartes, possédées ou non ; la pastille « Disponibles » y porte ce nombre.
     """
-    demandeurs: Counter[str] = Counter()
     lots: dict[str, tuple[dict, list[dict]]] = {}
     for deck, cle, part in couples:
-        demandeurs[cle] += 1
         lots.setdefault(deck["deck_id"], (deck, []))[1].append(
-            {"card_name": noms[cle], "inclusion_rate": part, "free": libres[cle]})
+            {"card_name": noms[cle], "inclusion_rate": part})
     classes = sorted(lots.values(), key=lambda lot: (-len(lot[1]), lot[0]["name"].casefold()))
-    return {
-        "count": sum(min(libres[cle], n) for cle, n in demandeurs.items()),
-        "cards": len(demandeurs),
-        "decks": [{
-            **deck, "count": len(cartes), "cards": cartes[:CARTES_PAR_DECK],
-            "href": f"/analyse?deck={quote(deck['deck_id'], safe='')}"
-                    f"&own=free&min={SEUIL_AMELIORATION:g}#ajouter",
-        } for deck, cartes in classes],
-    }
+    return {"decks": [{
+        **deck, "count": len(cartes), "cards": cartes[:CARTES_PAR_DECK],
+        "href": f"/analyse?deck={quote(deck['deck_id'], safe='')}"
+                f"&min={SEUIL_AMELIORATION:g}#ajouter",
+    } for deck, cartes in classes]}
 
 
 def meilleurs_decks(couples: Iterable[tuple[dict, str, float]], noms: dict[str, str],
@@ -147,7 +138,7 @@ def meilleurs_decks(couples: Iterable[tuple[dict, str, float]], noms: dict[str, 
 def compare_au_repere(ligne: dict, reperes: Mapping[str, Repere]) -> bool:
     """Le taux de cette nouveauté est celui des decks auxquels son deck se compare.
 
-    La page des achats le lit aussi pour un commandant que presque personne ne
+    La Buylist le lit aussi pour un commandant que presque personne ne
     joue : « jouée dans 50 % des decks » tenait alors à deux decks, et la page du
     deck disait autre chose.
     """
@@ -156,7 +147,7 @@ def compare_au_repere(ligne: dict, reperes: Mapping[str, Repere]) -> bool:
 
 
 def sous_sa_paire(deck: dict, repere: Repere | None) -> dict:
-    """Le deck, au nom de la paire que sa liste complète, comme pour ses achats."""
+    """Le deck, au nom de la paire que sa liste complète, comme dans la Buylist."""
     if repere and parties(deck["commander"]) < parties(repere.commandant):
         return {**deck, "commander": repere.commandant}
     return deck
@@ -170,29 +161,13 @@ def une_par_carte(lignes: Iterable[dict]) -> list[dict]:
     return list(premieres.values())
 
 
-def supposees_par_deck(decks: Iterable[dict], contenu: dict[str, set[str]],
-                       supposees: set[str]) -> tuple[int, list[dict]]:
-    """Cartes que des decks jouent sur la foi d'une extension ouverte.
-
-    Renvoie leur nombre, et les decks concernés, le plus fourni d'abord.
-    """
-    par_deck = {deck["deck_id"]: contenu[deck["deck_id"]] & supposees for deck in decks}
-    lignes = [{"deck_id": deck["deck_id"], "name": deck["name"], "count": len(cartes),
-               "href": f"/decks/{quote(deck['deck_id'], safe='')}"}
-              for deck in decks if (cartes := par_deck[deck["deck_id"]])]
-    lignes.sort(key=lambda d: (-d["count"], d["name"].casefold()))
-    return len(set().union(*par_deck.values())), lignes
-
-
 # ── Lecture ──────────────────────────────────────────────────────────────────
 
 class _Compte(NamedTuple):
     """Ce que tous les calculs de l'accueil lisent, chargé une seule fois."""
 
     decks: list[dict]                           # ceux dont le commandant est désigné
-    sans_commandant: list[dict]
     inventaire: Inventaire
-    contenu: dict[str, set[str]]                # {deck_id: clés de l'inventaire}
     dans: dict[str, set[str]]                   # {deck_id: clés compactes}, commandant compris
     reperes: dict[str, Repere]
     taux: dict[str, list[tuple[str, float]]]    # {commandant: [(carte, %)]}
@@ -201,7 +176,6 @@ class _Compte(NamedTuple):
 
 def _charger(session, user_id: int, seuil: float) -> _Compte:
     decks: list[dict] = []
-    sans_commandant: list[dict] = []
     for r in session.execute(text("""
         SELECT deck_id, COALESCE(NULLIF(name, ''), commander, 'Deck sans nom') AS name,
                COALESCE(commander, '') AS commander
@@ -209,14 +183,13 @@ def _charger(session, user_id: int, seuil: float) -> _Compte:
         WHERE user_id = :uid
         ORDER BY 2, 1
     """), {"uid": user_id}):
-        deck = {"deck_id": r.deck_id, "name": r.name, "commander": r.commander}
-        # Un import qui n'a pas reconnu le commandant l'enregistre « Unknown ».
-        inconnu = r.commander.strip().lower() in ("", "unknown")
-        (sans_commandant if inconnu else decks).append(deck)
+        # Un import qui n'a pas reconnu le commandant l'enregistre « Unknown » : rien à
+        # quoi comparer ce deck.
+        if r.commander.strip().lower() not in ("", "unknown"):
+            decks.append({"deck_id": r.deck_id, "name": r.name, "commander": r.commander})
     inventaire = Inventaire.charger(session, user_id)
-    contenu = {deck["deck_id"]: inventaire.cartes_du_deck(deck["deck_id"])
-               for deck in decks + sans_commandant}
-    dans = {deck_id: {compacte(k) for k in cartes} for deck_id, cartes in contenu.items()}
+    dans = {deck["deck_id"]: {compacte(k) for k in inventaire.cartes_du_deck(deck["deck_id"])}
+            for deck in decks}
     base = referentiel(session)
     reperes = trouver_reperes(decks, dans, base)
     # Son commandant ne s'ajoute pas à un deck, même quand la liste l'oublie. Les
@@ -224,9 +197,9 @@ def _charger(session, user_id: int, seuil: float) -> _Compte:
     # toutes ces écritures.
     for deck in decks:
         dans[deck["deck_id"]] |= meneurs(deck["commander"], base.cartes)
-    # Les nouveautés d'une paire rare se lisent sous son nom, comme sur la page des achats.
+    # Les nouveautés d'une paire rare se lisent sous son nom, comme dans la Buylist.
     commandants = {deck["commander"] for deck in decks} | {r.commandant for r in reperes.values()}
-    return _Compte(decks, sans_commandant, inventaire, contenu, dans, reperes,
+    return _Compte(decks, inventaire, dans, reperes,
                    taux_par_commandant(session, commandants, seuil), base.cartes)
 
 
@@ -240,13 +213,13 @@ def _couples_admis(compte: _Compte, cartes: Container[str],
     return couples, {cle: compte.catalogue[cle].nom for _, cle, _ in couples}
 
 
-def _libres(inventaire: Inventaire) -> dict[str, int]:
-    """{clé compacte: exemplaires libres} des cartes possédées dont il en reste.
+def _libres(inventaire: Inventaire) -> set[str]:
+    """Les clés compactes des cartes possédées dont un exemplaire est libre.
 
     Une carte supposée n'y est pas : elle reste à vérifier, l'accueil ne
     l'annonce pas comme disponible.
     """
-    return {compacte(k): inventaire.faits(k).libres for k in inventaire.cles_de_statut(LIBRE)}
+    return {compacte(k) for k in inventaire.cles_de_statut(LIBRE)}
 
 
 def _inutilisees(inventaire: Inventaire) -> set[str]:
@@ -266,7 +239,7 @@ def cartes_utiles(session, user_id: int, seuil: float = SEUIL_INUTILISEE) -> lis
 
 
 def actions(session, user_id: int) -> dict:
-    """Ce qu'il y a à faire : améliorations, nouveautés, cartes inutilisées, vérifications."""
+    """Ce qu'il y a à faire : améliorations, nouveautés, cartes inutilisées."""
     compte = _charger(session, user_id, min(SEUIL_NOUVEAUTES, SEUIL_INUTILISEE, SEUIL_AMELIORATION))
     libres = _libres(compte.inventaire)
     couples, noms = _couples_admis(compte, libres, min(SEUIL_INUTILISEE, SEUIL_AMELIORATION))
@@ -287,10 +260,10 @@ def actions(session, user_id: int) -> dict:
         "collection_known": compte.inventaire.renseignee,
         "thresholds": {"upgrade": SEUIL_AMELIORATION, "unused": SEUIL_INUTILISEE,
                        "news": SEUIL_NOUVEAUTES, "news_months": FENETRE_MOIS},
-        "upgrades": ameliorations(a_ajouter, libres, noms),
+        "upgrades": ameliorations(a_ajouter, noms),
         "news": {
-            # Une carte jouée par deux commandants compte deux fois, comme sur la
-            # page des achats, mais n'occupe ici qu'une vignette, et seulement si
+            # Une carte jouée par deux commandants compte deux fois, comme dans la
+            # Buylist, mais n'occupe ici qu'une vignette, et seulement si
             # le taux qu'elle annonce tient à assez de decks. L'accueil la présente
             # comme un achat : celle dont un exemplaire est libre n'y est pas.
             "count": len(nouveautes),
@@ -302,82 +275,21 @@ def actions(session, user_id: int) -> dict:
             "count": len(inutilisees),
             "cards": [c for c in inutilisees if c["card_name"] not in deja_citees][:VIGNETTES],
             "href": "/collection/inutilisees?fit=decks"},
-        "checks": _a_verifier(session, user_id, compte),
     }
-
-
-def _a_verifier(session, user_id: int, compte: _Compte) -> list[dict]:
-    """Ce que seul l'utilisateur peut trancher ; rien quand tout est clair.
-
-    Une carte partagée entre plusieurs decks n'y est pas : c'est un usage
-    courant, pas une erreur.
-    """
-    points = []
-    editions = session.execute(text("""
-        SELECT COUNT(*) AS lignes, COALESCE(SUM(quantity), 0) AS exemplaires
-        FROM user_collection WHERE user_id = :uid AND printing_id IS NULL
-    """), {"uid": user_id}).one()
-    if editions.lignes:
-        points.append({"key": "editions", "count": editions.lignes,
-                       "copies": int(editions.exemplaires),
-                       "href": "/collection?edition=unknown"})
-
-    inventaire = compte.inventaire
-    nombre, decks = supposees_par_deck(
-        compte.decks + compte.sans_commandant, compte.contenu,
-        inventaire.supposees().keys() - inventaire.possedees().keys())
-    if nombre:
-        points.append({"key": "assumed", "count": nombre, "decks": decks})
-
-    if compte.sans_commandant:
-        points.append({
-            "key": "no_commander", "count": len(compte.sans_commandant),
-            "decks": [{"deck_id": deck["deck_id"], "name": deck["name"],
-                       "href": f"/decks/{quote(deck['deck_id'], safe='')}"}
-                      for deck in compte.sans_commandant]})
-    return points
 
 
 def achats(user_id: int) -> dict:
-    """Le résumé de « Ma liste », telle que sa page l'affiche.
+    """L'onglet de la Buylist que l'accueil ouvre : son nombre de cartes et la première.
 
-    Les cartes ajoutées à la main ont leur onglet : elles se comptent à part.
+    « Ma liste », telle que sa page l'affiche ; celui des cartes ajoutées à la main
+    quand il n'y a rien à suggérer, pour ne pas dire vide une liste qui ne l'est pas.
     """
-    liste = compute_buylist(user_id)
-    cartes = [carte for carte in liste["cards"] if not carte["pinned"]]
-    ajoutees = len(liste["cards"]) - len(cartes)
-    total = liste["total"] - ajoutees
-    with SessionLocal() as session:
-        prix = _prix(session, [carte["card_name"] for carte in cartes])
+    cartes = compute_buylist(user_id)["cards"]
+    suggerees = [carte for carte in cartes if not carte["pinned"]]
+    ajoutees = bool(cartes) and not suggerees
     return {
-        "cards": len(cartes),
-        "copies": sum(carte["to_buy"] for carte in cartes),
-        "total_eur": round(sum(prix.get(carte["card_name"], 0) * carte["to_buy"]
-                               for carte in cartes), 2),
-        "unpriced": sum(carte["card_name"] not in prix for carte in cartes),
-        # La page s'arrête aux plus jouées : le dire évite de croire la liste complète.
-        "total": total,
-        "capped": total > len(cartes),
-        "href": "/collection/buylist",
-        "added": {"cards": ajoutees, "href": "/collection/buylist?vue=ajoutees"},
+        "cards": len(suggerees or cartes),
+        "first": (suggerees or cartes)[0]["card_name"] if cartes else None,
+        "added": ajoutees,
+        "href": "/collection/buylist" + ("?vue=ajoutees" if ajoutees else ""),
     }
-
-
-def _prix(session, noms: list[str]) -> dict[str, float]:
-    """{nom: prix de référence} des cartes cotées, comme /api/v2/cards/resolve.
-
-    Le nom entier d'abord, puis la face avant pour une carte citée sans son verso.
-    """
-    if not noms:
-        return {}
-    return {r.nom: float(r.price) for r in session.execute(text("""
-        SELECT DISTINCT ON (n.nom) n.nom, p.price
-        FROM (SELECT x AS nom, mm_normalize_name(x) AS cle
-              FROM unnest(CAST(:noms AS text[])) AS x) n
-        JOIN scryfall_cards c
-          ON split_part(c.normalized_name, ' // ', 1) = split_part(n.cle, ' // ', 1)
-        LEFT JOIN card_min_price p ON p.card_id = c.id
-        WHERE c.type_line NOT LIKE 'Card%'
-        ORDER BY n.nom, (c.normalized_name = n.cle) DESC,
-                 (c.type_line NOT ILIKE '%Token%') DESC, c.id
-    """), {"noms": sorted(set(noms))}) if r.price is not None}

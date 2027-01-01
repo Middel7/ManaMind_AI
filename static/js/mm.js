@@ -73,7 +73,7 @@
       + encodeURIComponent(location.pathname + location.search + location.hash);
   }
 
-  /* Ce qui change la collection, un deck ou les achats. Une page rendue telle
+  /* Ce qui change la collection, un deck ou la Buylist. Une page rendue telle
      quelle par « Precedent » montre des quantites d'avant ces changements : la
      marque, commune aux onglets du navigateur, lui dit de se relire. */
   const CHANGES = new RegExp('^/api/(v2/(collection|decks|buylist|themes|cards/.+/printing)|precons'
@@ -818,7 +818,7 @@
         { key: 'collection', label: 'Ma collection', href: '/collection', icon: 'collection' },
         { key: 'decks', label: 'Mes decks', href: '/decks', icon: 'decks' },
         { key: 'improve', label: 'Améliorer', href: '/analyse', icon: 'chart' },
-        { key: 'buy', label: 'Mes achats', href: '/collection/buylist', icon: 'cart' },
+        { key: 'buy', label: 'Buylist', href: '/collection/buylist', icon: 'cart' },
       ],
     },
     {
@@ -882,7 +882,7 @@
     { key: 'collection', label: 'Collection', href: '/collection', icon: 'collection' },
     { key: 'improve', label: 'Améliorer', href: '/analyse', icon: 'chart', primary: true },
     { key: 'decks', label: 'Decks', href: '/decks', icon: 'decks' },
-    { key: 'buy', label: 'Achats', href: '/collection/buylist', icon: 'cart' },
+    { key: 'buy', label: 'Buylist', href: '/collection/buylist', icon: 'cart' },
   ];
 
   const isAdmin = (user) => Boolean(user && user.role === 'admin');
@@ -2100,7 +2100,7 @@
         kind, label: label || AVAILABILITY[kind].label, hint: hint || AVAILABILITY[kind].hint });
 
       if (status === 'missing') return say('missing');
-      if (status === 'assumed') return say('assumed', 'À vérifier · supposée');
+      if (status === 'assumed') return say('assumed');
 
       const sentence = countSentence(facts);
       if (deckQty > 0) {
@@ -2389,7 +2389,7 @@
       href: `/cartes/commandant?card=${encodeURIComponent(name)}` }),
     // Ne se propose que la ou l'ecran sait si la carte est deja dans la liste.
     buylist: ({ options }) => (options.buylist == null ? null : {
-      label: options.buylist ? 'Retirer de mes achats' : 'Ajouter à mes achats',
+      label: options.buylist ? 'Retirer de ma buylist' : 'Ajouter à ma buylist',
       icon: options.buylist ? 'check' : 'cart', act: 'buylist' }),
   };
 
@@ -2432,11 +2432,29 @@
       .map((action) => tileAction(entry, action)).filter(Boolean);
   }
 
+  /** Ce que l'illustration signale : une carte supposee, a verifier ou qu'elle
+   *  paraisse, et, la ou l'on compose un deck, celle que l'on n'a pas. Une carte
+   *  que l'on a ne porte rien, libre ou prise ailleurs : ecrit sous chacune, son
+   *  statut allongeait la vignette pour dire, le plus souvent, que tout va bien.
+   *  Sa fiche le garde. */
+  function tileGap({ item, options, variant, facts }) {
+    const found = MM.availability.of(item, options);
+    if (!found || found.kind === 'assumed') return found;
+    if (variant.target !== 'deck' || options.gap === false || BASIC_LAND.test(facts.name)) return null;
+    return ['missing', 'partial'].includes(found.kind) ? found : null;
+  }
+
   /* Les parties d'une vignette. Chacune rend son HTML, ou une chaine vide :
      c'est ce qui permet de n'en redessiner qu'une apres un reglage. */
   const TILE_PARTS = {
-    badges({ item, options }) {
+    badges(entry) {
+      const { item, options } = entry;
       const badges = [];
+      const gap = tileGap(entry);
+      if (gap) {
+        badges.push(`<span class="badge ${gap.kind === 'missing' ? '' : 'badge--warn'}"
+          title="${esc(gap.hint)}">${esc(gap.label)}</span>`);
+      }
       if (item.game_changer) {
         badges.push(`<span class="badge badge--warn" title="Carte de la liste officielle des `
           + 'Game Changers, prise en compte par le bracket">Game Changer</span>');
@@ -2464,12 +2482,6 @@
           : `<span class="mtg-card__price">${MM.fmt.eur(facts.price)}</span>`);
       }
       return parts.join('');
-    },
-
-    status({ item, options }) {
-      const deckQty = options.deckQty || 0;
-      return (deckQty > 0 && options.variant !== 'deck' ? MM.availability.chip('deck') : '')
-        + MM.availability.html(item, { deckQty });
     },
 
     reason({ options, facts }) {
@@ -2537,11 +2549,13 @@
    *   reason  {string}   justification courte, en texte
    *   why     {boolean}  proposer « Pourquoi cette carte ? » (data-act="why")
    *   flag, flagTitle    repere pose sur l'illustration
+   *   gap     {boolean}  faux quand l'ecran dit deja que ces cartes ne sont pas
+   *     possedees : l'illustration ne le repete pas
    *   muted   {boolean}  vignette grisee
    *   primary {string|object} remplace l'action dominante de la variante
    *   menu    {Array}    actions propres a l'ecran, en tete du menu
    *   without {Array}    actions communes a ne pas proposer ici
-   *   buylist {boolean|null} la carte est-elle dans les achats ; null : inconnu
+   *   buylist {boolean|null} la carte est-elle dans la Buylist ; null : inconnu
    *   data    {object}   attributs data-* poses sur la vignette
    *
    * Une action s'ecrit { label, act, icon, hint, href, external, danger } ;
@@ -2588,7 +2602,6 @@
                       aria-label="Autres actions pour ${esc(name)}">${MM.icons.more}</button>` : ''}
           </div>
           ${part('meta')}
-          ${part('status')}
           ${part('reason', 'p')}
           ${part('control')}
         </div>
@@ -2665,8 +2678,7 @@
     redrawTile(Number(article.dataset.tile), entry);
   };
 
-  const FACT_FIELDS = ['owned', 'used', 'free', 'opened', 'unknown_printing', 'deck_count',
-    'status'];
+  const FACT_FIELDS = ['owned', 'used', 'free', 'unknown_printing', 'deck_count', 'status'];
 
   /** Reporte la reponse d'un reglage sur toutes les vignettes de la carte. */
   function spreadFacts(name, result, target, itemId) {
@@ -2992,7 +3004,7 @@
           <button class="btn btn--sm btn--ghost" type="button" data-pick-cancel>Annuler</button>
         </div>` : `
         <p class="xs dim card-detail__hint">L’édition choisie se montre partout où cette
-          carte n’est pas un exemplaire de votre collection : decks, analyses, achats.
+          carte n’est pas un exemplaire de votre collection : decks, analyses, buylist.
           ${preferred ? `<button class="btn btn--sm btn--ghost" type="button" data-pref-reset
             >Revenir au choix automatique</button>` : ''}</p>`;
 

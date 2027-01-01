@@ -31,60 +31,136 @@
   .home .section-head h2, .home-path h2 {
     font-family: var(--font-display); font-size: var(--text-xl); font-weight: 400;
   }
-  /* Le bandeau y mene par une ancre : la barre du haut recouvrait le titre. */
-  .home h2 { scroll-margin-top: calc(var(--topbar-h) + var(--sp-4)); }
 
   /* L'ordre du document est celui du telephone, donc celui d'un lecteur
      d'ecran : les decks, ce que la collection leur apporte, ce qu'il faudrait
-     acheter, puis les chiffres. Au-dela de 1080 px les blocs secondaires
-     passent a droite sans que cet ordre change. */
-  .home-grid { display: grid; gap: var(--sp-8); align-items: start; }
-  .home-grid > *, .home-grid__main > * { min-width: 0; }
-  .home-grid__main { display: flex; flex-direction: column; gap: var(--sp-8); }
-  .home-grid__state { display: flex; flex-direction: column; gap: var(--sp-4); }
+     acheter, puis les chiffres. Au-dela de 1080 px les chiffres montent a cote
+     des decks sans que cet ordre change. */
+  .home-grid { display: grid; gap: var(--sp-8) var(--sp-6); align-items: start; }
+  /* Une section se regle sur sa propre largeur : celle de l'ecran ne dit pas ce
+     que le menu et la colonne des chiffres lui laissent. */
+  .home-grid > * { min-width: 0; container: colonne / inline-size; }
+  .home-grid__first { display: flex; flex-direction: column; gap: var(--sp-8); }
   /* Une section vide compte encore pour un enfant : elle laissait un ecart
      avant et apres elle. */
-  .home-grid > :empty, .home-grid__main > :empty, .home > :empty { display: none; }
+  .home-grid > :empty, .home-grid__first > :empty, .home > :empty,
+  .home-grid__first:not(:has(> :not(:empty))) { display: none; }
 
   @media (min-width: 1081px) {
-    .home-grid {
-      /* 280 px : la largeur ou une ligne « libelle, chiffre » tient sans coupe. */
-      grid-template-columns: minmax(0, 1fr) 280px;
-      /* La premiere rangee prend la hauteur des achats, la deuxieme absorbe le
-         reste : sans elle, un grand vide s'ouvrait sous les achats. */
-      grid-template-rows: auto 1fr;
-      /* L'ecart des panneaux de la colonne etroite ; les sections de gauche
-         gardent le leur. */
-      gap: var(--sp-4) var(--sp-6);
-    }
-    .home-grid__main  { grid-column: 1; grid-row: 1 / 3; }
-    .home-grid__buy   { grid-column: 2; grid-row: 1; }
-    .home-grid__state { grid-column: 2; grid-row: 2; }
-    /* Sans achats, la colonne commence a la hauteur des decks. */
-    .home-grid__buy:empty ~ .home-grid__state { grid-row: 1 / 3; }
+    /* 280 px : la largeur ou une ligne « libelle, chiffre » tient sans coupe. Elle
+       ne sert qu'a la premiere rangee : plus bas, rien ne la remplirait. */
+    .home-grid { grid-template-columns: minmax(0, 1fr) 280px; }
+    .home-grid > * { grid-column: 1 / -1; }
+    .home-grid__first:has(~ .home-grid__state:not(:empty)) { grid-area: 1 / 1; }
+    .home-grid__state { grid-area: 1 / 2; }
   }
   @media (min-width: 1401px) {
     .home-grid { grid-template-columns: minmax(0, 1fr) 320px; }
   }
 
-  /* La hauteur du bandeau rempli : la page descendait quand sa phrase
-     arrivait. */
-  .home .hero__body--wait { min-height: 205px; }
+  /* ── Les trois cases ── */
+
+  /* Le bandeau se mesure lui-meme : le menu lui prend 232 px ou rien selon
+     l'ecran, et trois colonnes tiennent ou non d'apres ce qui reste. */
+  .home .hero { container: bandeau / inline-size; }
+
+  /* Chaque case a son image : une seule, tendue derriere les trois, ne montrait
+     plus rien de reconnaissable. Le voile du socle n'a donc plus d'objet. */
+  .home .hero--doors::after { content: none; }
+  .home .hero--doors .hero__body { padding-block: var(--sp-5) var(--sp-4); }
+  .home .hero--doors .hero__title { overflow-wrap: anywhere; }
+
+  .home-doors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-top: 1px solid var(--line-strong); }
+  .home-doors > li { display: grid; min-width: 0; }
+  .home-doors > li + li { border-left: 1px solid var(--line-strong); }
+
+  .home-door {
+    position: relative; isolation: isolate; overflow: hidden;
+    display: grid; align-content: start; gap: var(--sp-1);
+    padding: var(--sp-4) var(--sp-6) var(--sp-5);
+    transition: background var(--dur-fast) var(--ease);
+  }
+  a.home-door:hover { background: var(--surface); }
+  /* Le bandeau rogne ce qui depasse, contour de focus compris. */
+  .home-door:focus-visible { outline-offset: -3px; }
+  .home-doors > :first-child > .home-door { border-bottom-left-radius: var(--r-xl); }
+  .home-doors > :last-child > .home-door { border-bottom-right-radius: var(--r-xl); }
+
+  .home-door__art {
+    position: absolute; inset: 0 0 0 auto; z-index: -1; width: 62%;
+    background: center 18% / cover;
+    /* Le texte court jusqu'au milieu de la case : plus tot, le fondu laissait une
+       illustration claire effacer ses derniers mots. */
+    mask-image: linear-gradient(90deg, transparent 35%, #000);
+    /* Certaines illustrations gardent un reste du cadre de la carte : agrandies, il
+       sort de la case, ou se perd dans le fondu. */
+    transform: scale(1.14); transform-origin: right center;
+    transition: transform var(--dur-slow) var(--ease);
+  }
+  a.home-door:hover .home-door__art { transform: scale(1.18); }
+
+  .home-door__name { display: flex; align-items: center; gap: var(--sp-2);
+    font-size: var(--text-base); font-weight: 600; }
+  .home-door__name svg { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+  /* La fleche dit que la case s'ouvre : aucun bouton ne le dit a sa place. Posee
+     sur l'image, elle se perdait dans les illustrations claires. */
+  .home-door__name svg:last-child { width: 16px; height: 16px; margin-left: auto;
+    color: var(--text); filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 2px var(--bg))
+      drop-shadow(0 0 4px var(--bg)) drop-shadow(0 0 6px var(--bg));
+    transition: transform var(--dur-fast) var(--ease); }
+  a.home-door:is(:hover, :focus-visible) .home-door__name svg:last-child {
+    transform: translateX(3px); }
+
+  .home-door__figure { display: flex; flex-wrap: wrap; align-items: baseline;
+    column-gap: var(--sp-2); margin-top: var(--sp-1);
+    text-shadow: 0 0 var(--sp-3) var(--bg), 0 0 var(--sp-1) var(--bg); }
+  .home-door__figure .stat__value { font-size: var(--text-3xl); white-space: nowrap; }
+  /* Un fait par ligne : a la suite, ils se coupaient au hasard des largeurs. La
+     place de deux lignes est tenue, qu'une case en ait une ou deux. */
+  .home-door__fact { min-height: 2lh; font-size: var(--text-sm); color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 0 var(--sp-2) var(--bg), 0 0 var(--sp-1) var(--bg); }
+  /* Une phrase se coupe en deux lignes egales plutot que de courir sur
+     l'illustration, ou une image claire l'effacait. */
+  .home-door__fact > span { display: block; max-width: 24ch; text-wrap: balance; }
+  .home-door .skeleton { display: inline-block; max-width: 100%; }
+
+  /* Un nombre a cinq chiffres et son mot, ou un fait de quatre chiffres,
+     passaient a la ligne. */
+  @container bandeau (max-width: 1100px) {
+    .home .hero--doors .hero__body, .home-door { padding-inline: var(--sp-4); }
+    .home-door__figure .stat__value { font-size: var(--text-2xl); }
+  }
+
+  /* Trois rangees plutot que trois blocs : empiles, ils prenaient l'ecran. Des
+     800 px, un fait ne tenait plus sur la ligne de sa colonne. */
+  @container bandeau (max-width: 800px) {
+    .home-doors { grid-template-columns: minmax(0, 1fr); }
+    .home-doors > li + li { border-left: 0; border-top: 1px solid var(--line); }
+    .home-doors > :first-child > .home-door { border-radius: 0; }
+    .home-doors > :last-child > .home-door { border-radius: 0 0 var(--r-xl) var(--r-xl); }
+    .home .hero--doors .hero__body { padding: var(--sp-4) var(--sp-5) var(--sp-3); }
+    .home-door { padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-5); gap: 0; }
+    .home-door__name { font-size: var(--text-sm); }
+    .home-door__name svg:first-child { display: none; }
+    .home-door__figure { margin: 0; }
+    .home-door__figure .stat__value { font-size: var(--text-2xl); line-height: 1.25; }
+    .home-door__fact { font-size: var(--text-xs); }
+    .home-door__art { width: 55%; }
+  }
 
   /* Le nom d'un commandant allonge un bouton au-dela d'un telephone. */
   .home .hero__actions { margin-top: var(--sp-3); }
   .home .hero__actions .btn { white-space: normal; }
 
-  /* Deux rangees de decks et six vignettes : la largeur de leur colonne en
-     decide, et non celle de l'ecran, dont le menu et la colonne de droite
-     prennent parfois plus de la moitie. En dessous de 660 px, une vignette
-     passait sous 100 px et son statut debordait sur la voisine. */
-  .home-grid__main { container: colonne / inline-size; }
+  /* Deux rangees de decks et six vignettes. En dessous de 660 px, une vignette
+     passait sous 100 px et son bouton se coupait. */
   .home .deck-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* La largeur se deduit du conteneur, et le reglage « Zoom » s'y applique
      encore. Le pixel retire absorbe l'arrondi, qui faisait tomber la derniere.
      Un zoom choisi pour les grandes cartes de la collection reduisait celles-ci
-     a 60 px : il s'arrete a 88, ou leur statut tient encore. */
+     a 60 px : il s'arrete a 88, ou leur bouton tient encore. */
   .home .card-grid {
     --card-fit: calc((100% - 5 * var(--sp-3)) / 6 - 1px);
     --card-min: max(var(--card-fit), 88px / var(--card-zoom, 1));
@@ -97,8 +173,6 @@
   }
 
   @media (max-width: 680px) {
-    /* A mi-chemin des phrases d'une et de trois lignes. */
-    .home .hero__body--wait { min-height: 330px; }
     /* Sur sa ligne : dans le coin, le nom de la carte passait sous les boutons. */
     .home .hero__credit { position: relative; right: 0; bottom: 0; display: block;
       padding: 0 var(--sp-5) var(--sp-4); text-align: right; }
@@ -117,15 +191,6 @@
   /* Sur petit ecran, les lignes se decalaient du titre de leur panneau. */
   .home .panel .row { padding-inline: var(--sp-5); }
 
-  /* Dans un panneau, un volet est une ligne parmi les autres. */
-  .home .panel .fold { border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
-    background: none; }
-  .home .panel .fold:last-child { border-bottom: 0; }
-  .home .panel .fold > summary { padding: var(--sp-3) var(--sp-5); font-weight: 500; }
-  .home .panel .fold__body { padding: 0; }
-  .home .panel .fold__body .row { padding-left: var(--sp-8); }
-
-  .home-fresh { padding: var(--sp-4) var(--sp-5); }
   .home-group + .home-group { border-top: 1px solid var(--line); }
 
   /* Un echec de chargement tient dans la place de ce qu'il remplace. */
@@ -152,21 +217,36 @@
 <body>
 
 <div id="page" class="home">
-  <section class="hero" id="hero">
-    <div class="hero__body hero__body--wait">
-      <div class="skeleton skeleton--text" style="width:120px"></div>
-      <div class="stack-2" id="heroWait">
-        <div class="skeleton skeleton--text" style="width:420px;max-width:100%;height:32px"></div>
-        <div class="skeleton skeleton--text" style="width:300px;max-width:100%"></div>
-        <div class="skeleton" style="width:200px;height:45px;margin-top:var(--sp-3)"></div>
-      </div>
+  <section class="hero hero--doors" id="hero">
+    <div class="hero__body">
+      <p class="hero__title"><span class="skeleton" style="display:inline-block;width:180px">&nbsp;</span></p>
     </div>
+    <ul class="home-doors" aria-hidden="true">
+      <li><div class="home-door">
+        <span class="home-door__name"><span class="skeleton" style="width:110px">&nbsp;</span></span>
+        <span class="home-door__figure"><span class="stat__value"><span class="skeleton"
+          style="width:84px">&nbsp;</span></span><span class="small">&nbsp;</span></span>
+        <span class="home-door__fact"><span class="skeleton" style="width:140px">&nbsp;</span></span>
+      </div></li>
+      <li><div class="home-door">
+        <span class="home-door__name"><span class="skeleton" style="width:110px">&nbsp;</span></span>
+        <span class="home-door__figure"><span class="stat__value"><span class="skeleton"
+          style="width:84px">&nbsp;</span></span><span class="small">&nbsp;</span></span>
+        <span class="home-door__fact"><span class="skeleton" style="width:140px">&nbsp;</span></span>
+      </div></li>
+      <li><div class="home-door">
+        <span class="home-door__name"><span class="skeleton" style="width:110px">&nbsp;</span></span>
+        <span class="home-door__figure"><span class="stat__value"><span class="skeleton"
+          style="width:84px">&nbsp;</span></span><span class="small">&nbsp;</span></span>
+        <span class="home-door__fact"><span class="skeleton" style="width:140px">&nbsp;</span></span>
+      </div></li>
+    </ul>
   </section>
 
   <div id="paths"></div>
 
   <div class="home-grid" id="home" aria-busy="true">
-    <div class="home-grid__main">
+    <div class="home-grid__first">
       <div id="decks">
         <div class="section">
           <div class="skeleton skeleton--text" style="width:160px;height:24px"></div>
@@ -174,11 +254,10 @@
         </div>
       </div>
       <div id="start"></div>
-      <div id="upgrades"></div>
-      <div id="unused"></div>
-      <div id="news"></div>
     </div>
-    <div class="home-grid__buy" id="buy"></div>
+    <div id="upgrades"></div>
+    <div id="unused"></div>
+    <div id="news"></div>
     <div class="home-grid__state" id="state"></div>
   </div>
 </div>
@@ -190,10 +269,10 @@
   const { int, eur, pct, rate, plural } = MM.fmt;
 
   const UPGRADES_SHOWN = 5;
-  const MOST_COUNTED = 99;    // au-dela, le bandeau compte les decks et non les ajouts
 
-  /* Trois lectures, de la plus utile a la plus lente. Chacune remplit ses
-     sections, echoue et se relance sans toucher aux autres. */
+  /* Trois lectures, de la plus utile a la plus lente. Chacune remplit ses sections
+     et echoue sans toucher aux autres. Les deux premieres se relancent ici ; la
+     Buylist se relit sur sa page, qu'ouvre sa case. */
   const URLS = {
     dashboard: '/api/dashboard',
     actions: '/api/dashboard/actions',
@@ -221,8 +300,8 @@
   const deckUrl = (deck) => `/decks/${encodeURIComponent(deck.deck_id)}`;
   const improveUrl = (deck, rest = '') => `/analyse?deck=${encodeURIComponent(deck.deck_id)}${rest}`;
 
-  /** L'action du moment : la premiere qui a de quoi se faire. */
-  function headline({ stats, decks, ready_decks: able, collection_known }, actions) {
+  /** L'invitation d'un compte qui n'a pas encore ses cartes et ses decks. */
+  function headline({ stats, decks, ready_decks: able, collection_known }) {
     const count = stats.decks;
     // Le deck par lequel commencer : il a un commandant, et d'autres cartes que lui.
     const ready = decks.find((deck) => deck.ready);
@@ -241,8 +320,7 @@
         links: [importDeck, { label: 'Explorer les commandants', href: '/collection/commandants' }] };
     }
 
-    const { upgrades, news, unused, thresholds } = actions || {};
-    if (!collection_known && ready) {
+    if (ready) {
       const all = able === count;
       return {
         title: able > 1
@@ -259,34 +337,11 @@
           { label: 'Importer ma collection', href: '/collection/import' }] };
     }
 
-    if (upgrades && upgrades.count) {
-      const [best] = upgrades.decks;
-      const total = upgrades.decks.length;
-      return {
-        title: upgrades.count > MOST_COUNTED
-          ? `${plural(total, 'deck peut', 'decks peuvent')} s’améliorer sans achat.`
-          : `${plural(upgrades.count, 'amélioration possible', 'améliorations possibles')} sans achat.`,
-        text: `Des cartes disponibles dans votre collection, présentes dans au moins ${
-          pct(thresholds.upgrade, 0)} des decks de vos commandants.`,
-        links: [{ label: `Améliorer ${shortName(best.commander)}`, href: best.href },
-          ...(total > 1 ? [{ label: `Voir les ${int(total)} decks`, href: '#ameliorations' }] : [])] };
-    }
-    if (news && news.count) return {
-      title: `${plural(news.count, 'nouveauté correspond', 'nouveautés correspondent')} à vos decks.`,
-      text: `Des cartes parues depuis moins de ${thresholds.news_months} mois, déjà jouées avec vos `
-        + 'commandants.',
-      links: [{ label: news.count > 1 ? 'Voir les nouveautés' : 'Voir la nouveauté', href: news.href }] };
-    if (unused && unused.count) return {
-      title: `${plural(unused.count, 'carte inutilisée pourrait', 'cartes inutilisées pourraient')} `
-        + 'rejoindre vos decks.',
-      text: 'Elles sont dans votre collection, et dans aucun de vos decks.',
-      links: [{ label: unused.count > 1 ? 'Voir ces cartes' : 'Voir cette carte', href: unused.href }] };
-
     return {
-      title: 'Je vous aide à mieux piloter votre collection\u00a0!',
-      text: '',
-      links: ready ? [{ label: `Analyser ${shortName(ready.commander)}`, href: improveUrl(ready) }]
-        : [{ label: `Ouvrir ${decks[0].name}`, href: deckUrl(decks[0]) }] };
+      title: count > 1 ? 'Vos decks ne sont pas encore prêts à être analysés.'
+        : 'Votre deck n’est pas encore prêt à être analysé.',
+      text: 'Un deck s’analyse une fois son commandant désigné et ses cartes ajoutées.',
+      links: [{ label: `Ouvrir ${decks[0].name}`, href: deckUrl(decks[0]) }] };
   }
 
   /* ── Sections ─────────────────────────────────────────────────────────── */
@@ -294,48 +349,107 @@
   const head = (id, title, link = '') => `
     <div class="section-head"><h2 id="${id}" tabindex="-1">${title}</h2>${link}</div>`;
 
-  // Le squelette du document sert encore tant que la phrase n'est pas connue.
-  const heroWait = el('#heroWait').outerHTML;
-  let drawn = '';     // le bandeau affiche : le redessiner a l'identique prendrait le focus
-  function drawHero(html, message = '') {
-    if (html === drawn) return;
-    drawn = html;
-    el('#hero').innerHTML = html;
-    if (message) MM.announce(message);
+  /* ── Les trois cases ──────────────────────────────────────────────────── */
+
+  /** Les cases demandent des cartes et des decks. Sans deck, deux des trois
+   *  s'ouvriraient sur une page vide ; sans collection, la Buylist compterait des
+   *  cartes que l'on possede peut-etre. */
+  const hasDoors = ({ stats, collection_known }) => Boolean(collection_known && stats.decks);
+
+  /** L'interieur d'une case. `facts` : un bout de phrase par ligne. */
+  const door = ({ icon, name, value, unit, facts, art }) => `
+    ${art ? `<span class="home-door__art" style="background-image:url('${esc(art)}')"></span>` : ''}
+    <span class="home-door__name">${MM.icons[icon]}<span>${name}</span>${MM.icons.chevron}</span>
+    <span class="home-door__figure"><span class="stat__value">${value}</span>
+      <span class="small muted">${unit}</span></span>
+    <span class="home-door__fact">${facts.map((fact) => `<span>${fact}</span>`).join(' ')}</span>`;
+
+  function collectionDoor({ stats, profile }) {
+    const [featured = {}] = stats.top_cards || [];
+    return door({ icon: 'collection', name: 'Ma collection',
+      // La carte fetiche habille l'accueil : le profil le promet.
+      art: MM.scryfallArt(profile.banner_scryfall_id || featured.scryfall_id),
+      value: int(stats.copies), unit: stats.copies > 1 ? 'cartes' : 'carte',
+      facts: [stats.distinct_cards > 1 && `dont ${int(stats.distinct_cards)} différentes`,
+        `${eur(stats.value_eur, { compact: true })} de valeur estimée`].filter(Boolean) });
+  }
+
+  /** Les cartes jouees et inutilisees se comptent parmi les cartes differentes que
+   *  l'on possede : leur somme est le nombre que donne la case d'a cote. */
+  function decksDoor({ stats, decks }) {
+    const { dormant } = stats;
+    const played = stats.distinct_cards - dormant;
+    const facts = [played ? `${int(played)} de vos cartes jouées`
+      : 'Aucune carte de votre collection n’y est jouée'];
+    if (played && dormant) facts.push(plural(dormant, 'inutilisée'));
+    return door({ icon: 'decks', name: 'Mes decks',
+      art: MM.scryfallArt((decks.find((deck) => deck.scryfall_id) || {}).scryfall_id),
+      value: int(stats.decks), unit: stats.decks > 1 ? 'decks' : 'deck', facts });
+  }
+
+  /** La Buylist, la plus longue a calculer : sa case s'ouvre avant que son nombre
+   *  n'arrive. Ni prix ni total : ils attendent sur sa page. */
+  function buyDoor() {
+    const { value: list, error } = home.shopping || {};
+    const say = (value, unit, fact = 'Les cartes qui renforceraient vos decks') => door({
+      icon: 'cart', name: 'Buylist', art: list && MM.scryfallArt(list.scryfall_id),
+      value, unit, facts: [fact] });
+    if (error) return say('—', '', 'Liste indisponible pour l’instant');
+    if (!list) return say('<span class="skeleton" style="width:84px">&nbsp;</span>', '&nbsp;');
+    if (!list.cards) return say('Aucune', 'carte', 'Rien à vous suggérer pour l’instant');
+    const many = list.cards > 1;
+    return say(int(list.cards), many ? 'cartes' : 'carte',
+      list.added ? (many ? 'Ajoutées manuellement' : 'Ajoutée manuellement') : undefined);
   }
 
   function renderHero() {
     const { value, error } = home.dashboard;
+    const host = el('#hero');
+    const doors = Boolean(value && hasDoors(value));
+    host.classList.toggle('hero--doors', doors);
     if (error) {
-      // Le meme echec se redessine : son bouton etait desactive par la relance.
-      drawn = '';
-      drawHero(`<div class="hero__body">${MM.failure(error.message, 'retry-dashboard')}</div>`);
+      host.innerHTML = `<div class="hero__body">${MM.failure(error.message, 'retry-dashboard')}</div>`;
       return;
     }
     const { stats, profile, decks, user } = value;
+    const hello = esc(user.display_name ? `Bonjour ${user.display_name}` : 'Bonjour');
+    if (doors) {
+      host.innerHTML = `
+        <div class="hero__body"><h2 class="hero__title" tabindex="-1">${hello}</h2></div>
+        <ul class="home-doors">
+          <li><a class="home-door" href="/collection">${collectionDoor(value)}</a></li>
+          <li><a class="home-door" href="/decks">${decksDoor(value)}</a></li>
+          <li><a class="home-door" href="/collection/buylist" id="buy">${buyDoor()}</a></li>
+        </ul>`;
+      return;
+    }
+
     const featured = (stats.top_cards || [])[0];
     const illustrated = decks.find((deck) => deck.scryfall_id);
     const art = profile.banner_scryfall_id || (featured || illustrated || {}).scryfall_id;
     const credit = profile.banner_scryfall_id ? ''
       : (featured ? featured.card_name : illustrated && illustrated.lead_commander) || '';
-
-    // Un compte qui a des decks attend ses actions : la phrase et ses boutons
-    // gardent leur place plutot que de changer sous les yeux.
-    const waiting = !home.actions && stats.decks;
-    const { title, text, links } = waiting ? {} : headline(value, (home.actions || {}).value);
-
-    drawHero(`
+    const { title, text, links } = headline(value);
+    host.innerHTML = `
       ${art ? `<div class="hero__art" style="background-image:url('${esc(MM.scryfallArt(art))}')"></div>` : ''}
-      <div class="hero__body ${waiting ? 'hero__body--wait' : ''}">
-        <p class="muted">${esc(user.display_name ? `Bonjour ${user.display_name}` : 'Bonjour')}</p>
-        ${waiting ? heroWait : `
-          <h2 class="hero__title" tabindex="-1">${esc(title)}</h2>
-          ${text ? `<p class="muted small">${esc(text)}</p>` : ''}
-          ${links.length ? `<div class="hero__actions">
-            ${links.map((link, index) => `<a class="btn btn--lg ${index ? '' : 'btn--primary'}"
-              href="${esc(link.href)}">${esc(link.label)}</a>`).join('')}</div>` : ''}`}
+      <div class="hero__body">
+        <p class="muted">${hello}</p>
+        <h2 class="hero__title" tabindex="-1">${esc(title)}</h2>
+        ${text ? `<p class="muted small">${esc(text)}</p>` : ''}
+        ${links.length ? `<div class="hero__actions">
+          ${links.map((link, index) => `<a class="btn btn--lg ${index ? '' : 'btn--primary'}"
+            href="${esc(link.href)}">${esc(link.label)}</a>`).join('')}</div>` : ''}
       </div>
-      ${credit ? `<span class="hero__credit">${esc(front(credit))}</span>` : ''}`, title);
+      ${credit ? `<span class="hero__credit">${esc(front(credit))}</span>` : ''}`;
+    MM.announce(title);
+  }
+
+  /** Le contenu change, pas le lien : le focus deja pose dessus y reste. */
+  function renderBuy() {
+    const host = el('#buy');
+    if (!host) return;
+    host.innerHTML = buyDoor();
+    if (home.shopping.value) host.href = home.shopping.value.href;
   }
 
   function renderDecks() {
@@ -417,6 +531,7 @@
     if (!home.actions) {
       host.innerHTML = account && account.collection_known ? `<section class="section">
         ${head('ameliorations', 'Améliorations sans achat')}
+        <div class="skeleton skeleton--text" style="width:420px;max-width:100%;height:20px"></div>
         <div class="skeleton" style="height:365px"></div></section>` : '';
       return;
     }
@@ -425,12 +540,8 @@
         <div class="panel">${MM.failure(error.message, 'retry-actions')}</div></section>`;
       return;
     }
-    const { decks, count } = value.upgrades;
+    const { decks } = value.upgrades;
     if (!decks.length) { host.innerHTML = ''; return; }
-    // La somme des lignes depasse le nombre du bandeau des qu'une carte convient
-    // a deux decks : sans un mot, l'un des deux semblait faux.
-    const shared = count <= MOST_COUNTED
-      && decks.reduce((total, deck) => total + deck.count, 0) > count;
 
     const row = (deck) => `
       <a class="row" href="${esc(deck.href)}">
@@ -447,8 +558,8 @@
     host.innerHTML = `
       <section class="section">
         ${head('ameliorations', 'Améliorations sans achat')}
-        ${shared ? `<p class="muted small">Une même carte convient parfois à plusieurs decks : le
-          total de ${int(count)} compte vos exemplaires libres.</p>` : ''}
+        <p class="muted small">Des cartes disponibles dans votre collection, présentes dans au moins ${
+          pct(value.thresholds.upgrade, 0)} des decks de vos commandants.</p>
         <div class="panel rows">
           ${decks.slice(0, UPGRADES_SHOWN).map(row).join('')}
           ${more > 0 ? `<button class="btn btn--ghost" type="button" data-act="more-upgrades">
@@ -508,11 +619,11 @@
         ${head('inutilisees', 'Cartes inutilisées à rejouer', `<a class="btn btn--sm"
           href="${esc(unused.href)}">Voir ${unused.count > 1
             ? `les ${int(unused.count)} cartes` : 'la carte'}</a>`)}
-        <div class="card-grid card-grid--sm">${tiles(unused.cards, (card) =>
-          improveUrl(card, `&own=free&min=${value.thresholds.unused}#ajouter`))}</div>
+        <div class="card-grid card-grid--sm">${tiles(unused.cards, (card) => improveUrl(card,
+          `&min=${value.thresholds.unused}&card=${encodeURIComponent(card.card_name)}#ajouter`))}</div>
       </section>` : '';
 
-    // Le nombre est celui de la page des achats, qui compte aussi des commandants
+    // Le nombre est celui de la Buylist, qui compte aussi des commandants
     // trop peu joues pour qu'un taux ait un sens : il peut n'y avoir rien a montrer.
     el('#news').innerHTML = news && news.cards.length ? `
       <section class="section">
@@ -528,112 +639,36 @@
       </section>` : '';
   }
 
-  function renderBuy() {
-    const { value, error } = home.shopping || {};
-    const host = el('#buy');
-    if (error) {
-      host.innerHTML = `<section class="panel">
-        <div class="panel__head"><h2 class="h3" id="achats" tabindex="-1">Mes achats</h2></div>
-        ${MM.failure(error.message, 'retry-shopping')}</section>`;
-      return;
-    }
-    if (!value) return;
-    const { cards, added } = value;
-    host.innerHTML = !cards && !added.cards ? '' : `
-      <section class="panel">
-        <div class="panel__head">
-          <h2 class="h3" id="achats" tabindex="-1">Mes achats</h2>
-          <a class="btn btn--sm" href="${esc(cards ? value.href : added.href)}">Voir la liste</a>
-        </div>
-        <div class="panel__body stack-2">
-          ${cards ? `<p class="stat__value">${eur(value.total_eur)}</p>
-          <p class="small muted">environ, pour ${plural(cards, 'carte')}
-            (${plural(value.copies, 'exemplaire')})</p>` : ''}
-          ${value.capped ? `<p class="xs dim">Les plus jouées parmi les ${int(value.total)} qui
-            manquent à vos decks.</p>` : ''}
-          ${value.unpriced ? `<p class="xs dim">Sans compter ${
-            plural(value.unpriced, 'carte')} sans prix connu.</p>` : ''}
-          ${added.cards ? `<p class="small">${cards ? 'Et ' : ''}<a href="${esc(added.href)}">${
-            plural(added.cards, 'carte ajoutée', 'cartes ajoutées')} manuellement</a></p>` : ''}
-        </div>
-      </section>`;
-  }
+  /* ── Chiffres ─────────────────────────────────────────────────────────── */
 
-  /* ── A verifier, puis les chiffres ────────────────────────────────────── */
-
-  /** Une ligne qui mene quelque part ; un volet quand elle vise plusieurs decks. */
-  function check({ title, text, href, decks, aside }) {
-    const body = `<span class="row__main"><span class="small">${title}</span>
-      <span class="row__sub">${text}</span></span>`;
-    if (!decks || decks.length === 1) return `
-      <a class="row" href="${esc(href || decks[0].href)}">${body}
-        ${MM.icons.chevron}</a>`;
-    return `<details class="fold"><summary>${body}</summary><div class="fold__body rows">
-      ${decks.map((deck) => `<a class="row" href="${esc(deck.href)}">
-        <span class="grow small truncate">${esc(deck.name)}</span>
-        ${aside ? `<span class="xs dim">${aside(deck)}</span>` : ''}</a>`).join('')}</div></details>`;
-  }
-
-  const CHECKS = {
-    editions: ({ count, copies, href }) => check({ href,
-      title: `${plural(count, 'édition reste', 'éditions restent')} à préciser`,
-      text: `${plural(copies, 'exemplaire')} dont l’édition n’est pas enregistrée` }),
-    assumed: ({ count, decks }) => check({ decks,
-      title: `${plural(count, 'carte')} de vos decks à vérifier`,
-      text: `${count > 1 ? 'Supposées' : 'Supposée'} d’après les extensions que vous avez ouvertes`,
-      aside: (deck) => plural(deck.count, 'carte') }),
-    no_commander: ({ count, decks }) => check({ decks,
-      title: `${plural(count, 'deck')} sans commandant`,
-      text: `${count > 1 ? 'Désignez-les' : 'Désignez-le'} pour obtenir des analyses` }),
-  };
-
+  /** Les cases donnent deja les totaux : il ne reste que la repartition des decks.
+   *  Un compte qui n'a pas encore ses cases garde tous ses chiffres ici. */
   function renderState() {
-    // Les verifications passent devant les chiffres : poses les premiers, ils
-    // descendaient d'un cran a l'arrivee des autres.
-    if (!home.dashboard || !home.actions) return;
-    const { stats, brackets, freshness, collection_known } = home.dashboard.value || {};
-    const { checks = [] } = home.actions.value || {};
-
-    const stale = collection_known && freshness.stale;
-    const toCheck = !checks.length && !stale ? '' : `
-      <section class="panel" id="checks">
-        <div class="panel__head"><h2 class="h3" id="a-verifier" tabindex="-1">À vérifier</h2></div>
-        ${checks.length ? `<div class="rows home-group">${
-          checks.map((point) => CHECKS[point.key](point)).join('')}</div>` : ''}
-        ${stale ? `<div class="home-fresh home-group stack-2" id="fresh">
-          <p class="small">Collection inchangée depuis ${int(freshness.days)} jours</p>
-          <p class="xs dim">Vos dernières acquisitions y sont-elles&nbsp;? Les propositions en dépendent.</p>
-          <div class="cluster-2">
-            <a class="btn btn--sm" href="/collection/ajout">Mettre à jour</a>
-            <button class="btn btn--sm" type="button" data-act="checked">Elle est à jour</button>
-          </div></div>` : ''}
-      </section>`;
-
-    const figure = (label, value, href) => {
-      const inside = `<span class="grow small muted">${label}</span><span class="strong num">${value}</span>`;
-      return href ? `<a class="row" href="${esc(href)}">${inside}</a>` : `<div class="row">${inside}</div>`;
+    // En une colonne, ce panneau ferme la page : dessine avant les ameliorations et
+    // les cartes, il descendait deux fois sous le regard.
+    const beside = matchMedia('(min-width: 1081px)').matches;
+    if (!home.dashboard || !(beside || home.actions)) return;
+    const { value } = home.dashboard;
+    const { stats, brackets, collection_known } = value || {};
+    const figure = (label, count, href) => {
+      const inside = `<span class="grow small muted">${label}</span><span class="strong num">${count}</span>`;
+      return href ? `<a class="row" href="${href}">${inside}</a>` : `<div class="row">${inside}</div>`;
     };
-    // Sans deck, toute la collection est inutilisee : le compter n'apprend rien.
-    const played = collection_known && stats.decks
-      && (stats.distinct_cards - stats.dormant) / stats.distinct_cards * 100;
-    const figures = !stats || (!collection_known && !stats.decks) ? '' : `
+    const spread = () => brackets.filter((entry) => entry.decks).map((entry) =>
+      figure(`Bracket ${entry.value} · ${esc(entry.name)}`, int(entry.decks))).join('');
+    const panel = (title, ...groups) => `
       <section class="panel">
-        <div class="panel__head"><h2 class="h3">En chiffres</h2></div>
-        ${collection_known ? `<div class="rows home-group">
-          ${figure('Exemplaires', int(stats.copies), '/collection')}
-          ${figure('Cartes différentes', int(stats.distinct_cards))}
-          ${stats.decks ? figure('Cartes jouées dans un deck', pct(played, 0), '/collection?in_deck=yes')
-            + figure('Cartes inutilisées', int(stats.dormant), '/collection/inutilisees') : ''}
-          ${figure('Valeur estimée', eur(stats.value_eur, { compact: true }))}
-        </div>` : ''}
-        ${stats.decks ? `<div class="rows home-group">
-          ${figure('Decks', int(stats.decks), '/decks')}
-          ${brackets.filter((entry) => entry.decks).map((entry) =>
-            figure(`Bracket ${entry.value} · ${esc(entry.name)}`, int(entry.decks))).join('')}
-        </div>` : ''}
+        <div class="panel__head"><h2 class="h3">${title}</h2></div>
+        ${groups.filter(Boolean).map((rows) => `<div class="rows home-group">${rows}</div>`).join('')}
       </section>`;
 
-    el('#state').innerHTML = toCheck + figures;
+    el('#state').innerHTML = !value || !(collection_known || stats.decks) ? ''
+      : hasDoors(value) ? panel('Decks par bracket', spread())
+        : panel('En chiffres',
+          collection_known && figure('Exemplaires', int(stats.copies), '/collection')
+            + figure('Cartes différentes', int(stats.distinct_cards))
+            + figure('Valeur estimée', eur(stats.value_eur, { compact: true })),
+          stats.decks && figure('Decks', int(stats.decks), '/decks') + spread());
   }
 
   /* ── Chargement ───────────────────────────────────────────────────────── */
@@ -643,7 +678,10 @@
     dashboard() {
       renderHero(); renderDecks(); renderStart(); renderUpgrades(); renderCards(); renderState();
     },
-    actions() { if (home.dashboard) renderHero(); renderUpgrades(); renderCards(); renderState(); },
+    actions() {
+      renderUpgrades(); renderCards();
+      if (!el('#state').hasChildNodes()) renderState();
+    },
     shopping: renderBuy,
   };
 
@@ -667,17 +705,11 @@
     paintArts();
   }
 
-  /** Les achats. Sans collection, ils compteraient des cartes que l'on possede
+  /** La Buylist. Sans collection, elle compterait des cartes que l'on possede
    *  peut-etre. */
   async function buy() {
     const { value } = home.dashboard;
-    if (!value || !value.collection_known || !value.stats.decks) return;
-    const answer = read('shopping');
-    // Au telephone ce bloc suit les cartes a rejouer et a acheter : pose avant
-    // elles, il descendait d'un ecran a leur arrivee.
-    await first.actions;
-    el('#buy').innerHTML = '<div class="skeleton" style="height:230px"></div>';
-    await show('shopping', answer);
+    if (value && hasDoors(value)) await show('shopping');
   }
 
   Promise.allSettled([show('dashboard', first.dashboard), show('actions', first.actions), booted])
@@ -689,7 +721,7 @@
 
   /* ── Gestes ───────────────────────────────────────────────────────────── */
 
-  const TITLES = { dashboard: '.hero__title', actions: '#ameliorations', shopping: '#achats' };
+  const TITLES = { dashboard: '.hero__title', actions: '#ameliorations' };
 
   const ACTS = {
     'more-upgrades': () => openUpgrades(true),
@@ -703,21 +735,9 @@
         el('#page').focus({ preventScroll: true });
       } catch (error) { MM.toast.error(error.message); button.disabled = false; }
     },
-
-    async checked(button) {
-      button.disabled = true;
-      try {
-        await MM.api.post('/api/profile/collection-checked');
-        home.dashboard.value.freshness.stale = false;
-        renderState();
-        MM.toast.ok('Collection marquée à jour.');
-        el('#page').focus({ preventScroll: true });
-      } catch (error) { MM.toast.error(error.message); button.disabled = false; }
-    },
   };
 
   el('#page').addEventListener('click', (event) => {
-    if (event.target.closest('a[href="#ameliorations"]')) openUpgrades(false);
     const button = event.target.closest('[data-act]');
     if (!button) return;
     const [, retry] = button.dataset.act.split('retry-');

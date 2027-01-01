@@ -49,8 +49,8 @@
       "url": "/decks"
     },
     {
-      "name": "Mes achats",
-      "short_name": "Achats",
+      "name": "Buylist",
+      "short_name": "Buylist",
       "url": "/collection/buylist"
     }
   ]

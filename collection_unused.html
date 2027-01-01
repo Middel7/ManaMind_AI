@@ -187,7 +187,8 @@
     // ajouter de ce deck, et le lien y mene.
     const deck = card.fit && {
       primary: { label: 'Voir le deck',
-        href: `/analyse?deck=${encodeURIComponent(card.best.deck_id)}&own=free&min=${fitMin}#ajouter` },
+        href: `/analyse?deck=${encodeURIComponent(card.best.deck_id)}&min=${fitMin}&card=${
+          encodeURIComponent(card.card_name)}#ajouter` },
       menu: ['commander'],
     };
     return MM.cardTile(card, {

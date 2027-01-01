@@ -191,7 +191,7 @@
    *
    * @param {HTMLElement} host
    * @param {object} options
-   *   pinned   {(name) => boolean|null} la carte est-elle dans les achats
+   *   pinned   {(name) => boolean|null} la carte est-elle dans la Buylist
    *   onChange {() => void} le deck a change depuis une fenetre de cartes
    * @returns {{show: (deck: object, analysis: object) => void}} le rend, ou le
    *   relit sur place ; `analysis` : reponse de /api/v2/decks/{id}/recommendations

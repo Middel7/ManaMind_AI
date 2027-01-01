@@ -1280,8 +1280,8 @@
   }
 
   /** Game Changers de l'identite du commandant que le deck ne joue pas :
-   *  d'abord ceux des achats, puis les autres possibles, les plus joues avec ce
-   *  commandant en tete. Mettre une carte aux achats la fait passer d'une
+   *  d'abord ceux de la Buylist, puis les autres possibles, les plus joues avec ce
+   *  commandant en tete. Mettre une carte dans la Buylist la fait passer d'une
    *  section a l'autre. */
   async function loadOtherChangers(host) {
     const commanders = MM.commanders(deck);
@@ -1316,7 +1316,7 @@
     const isPinned = (card) => pinned.has(cardKey(card.card_name));
     const wantedMenu = (added) => [
       ...(added ? [] : [{ label: 'Ajouter au deck', act: 'include', icon: 'plus' }]),
-      { label: 'Retirer de mes achats', act: 'buylist', icon: 'check' },
+      { label: 'Retirer de ma buylist', act: 'buylist', icon: 'check' },
     ];
     function tile(card) {
       const name = card.card_name;
@@ -1341,7 +1341,7 @@
       const rest = left.filter((card) => !isPinned(card));
       host.innerHTML = `
         <h3 class="h4">À acheter (${fmt.int(wanted.length)})</h3>
-        ${wanted.length ? grid(wanted) : `<p class="small muted">Ajoutez à vos achats un Game Changer
+        ${wanted.length ? grid(wanted) : `<p class="small muted">Ajoutez à votre buylist un Game Changer
           possible : il se rangera ici.</p>`}
         <h3 class="h4">Possibles avec ce commandant (${fmt.int(rest.length)})</h3>
         ${rest.length ? grid(rest) : MM.empty({ icon: 'check', title: 'Aucun autre Game Changer',
@@ -1376,7 +1376,7 @@
         } else {
           await MM.api.post('/api/v2/buylist/pinned', { card_name: name, deck_id: deckId });
           pinned.add(key);
-          MM.toast.ok(`${name} ajoutée à vos achats pour ce deck.`);
+          MM.toast.ok(`${name} ajoutée à votre buylist pour ce deck.`);
         }
         MM.keepFocus(draw);
       } catch (error) {

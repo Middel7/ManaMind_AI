@@ -509,6 +509,7 @@ def _compute_stats(user_id: int) -> dict:
             SELECT COUNT(*)                                   AS lines,
                    COALESCE(SUM(quantity), 0)                 AS copies,
                    COUNT(*) FILTER (WHERE finish <> 'nonfoil') AS foils,
+                   COUNT(*) FILTER (WHERE printing_id IS NULL) AS sans_edition,
                    MAX(updated_at)                            AS last_update,
                    MIN(added_at)                              AS first_add
             FROM user_collection WHERE user_id = :uid
@@ -552,6 +553,9 @@ def _compute_stats(user_id: int) -> dict:
         "copies": int(base.copies),
         "distinct_cards": bilan["cards"],
         "foils": base.foils,
+        # Des lignes, comme la liste « À préciser » et son filtre.
+        # `availability` compte, lui, les exemplaires.
+        "unknown_printing": base.sans_edition,
         "decks": decks.n,
         "added_last_30d": recent or 0,
         # Des cartes, et non des lignes : trois editions de Sol Ring dont une

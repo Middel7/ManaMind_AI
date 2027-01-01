@@ -35,7 +35,7 @@ des decks Commander, et tirer parti de ce que l'on possède déjà.
   mana, les jetons, les cartes manquantes, le bracket et les combos connus.
 - **Améliorer** : analyse d'un deck, cartes à ajouter, cartes à retirer,
   déplacements entre decks.
-- **Mes achats** : ce qui manque à ses decks, les nouveautés, et les cartes choisies
+- **Buylist** : ce qui manque à ses decks, les nouveautés, et les cartes choisies
   à la main.
 - **Découvrir** : trouver un commandant depuis sa collection, depuis une carte ou
   depuis un deck existant.
@@ -72,7 +72,7 @@ ManaMind_AI/
 │
 ├── dashboard.html                   ← Une page = un fichier HTML à la racine
 ├── collection*.html                 ← Collection, ajout, import, extensions, inutilisées,
-│                                      thèmes, commandants, achats (collection_buylist.html)
+│                                      thèmes, commandants, Buylist (collection_buylist.html)
 ├── deck*.html                       ← Decks : liste, création, fiche, préconstruits,
 │                                      déplacements, changement de commandant
 ├── improve.html                     ← Améliorer : analyse, ajouts, retraits
@@ -103,7 +103,7 @@ ManaMind_AI/
 │   ├── collection_advisor.py        ← Commandants jouables avec sa collection
 │   ├── commander_swap.py            ← Autre commandant pour un deck
 │   ├── deplacements.py              ← Cartes mieux placées dans un autre deck
-│   ├── buylist.py, nouveautes.py    ← Achats, nouvelles cartes
+│   ├── buylist.py, nouveautes.py    ← Buylist, nouvelles cartes
 │   ├── precons.py                   ← Préconstruits (MTGJSON)
 │   ├── theme_collections.py         ← Collections à thème
 │   ├── deck_import/, import_store.py ← Lecture d'une liste, reconnaissance, écriture unique
@@ -201,7 +201,7 @@ n'est écrit : ni liste corrigée, ni échange proposé d'office.
 La référence est l'ensemble des decks publics du même commandant. À moins de cinq
 decks, on se rabat sur la paire que complète une carte de la liste, ou sur la moitié
 d'une paire trop peu jouée, et la page le dit. Sans cela, aucun taux n'est montré.
-Achats, nouveautés et accueil suivent la même règle (`nom_des_statistiques`) : un deck
+Buylist, nouveautés et accueil suivent la même règle (`nom_des_statistiques`) : un deck
 dont une seule moitié de paire est enregistrée y est comparé aux decks de la paire.
 La confiance se lit au nombre de decks : 5, 20 puis 100 (`DECKS_MIN`, `DECKS_MOYEN`,
 `DECKS_BON`).
@@ -236,6 +236,9 @@ avant de les changer.
 - La réponse s'arrête aux 250 premières cartes (`AJOUTS_MAX`), sans jamais écarter
   une carte jouée par 20 % des decks ni une carte que le joueur possède ou suppose
   posséder : le filtre « Disponibles » n'en oublie donc aucune.
+- **La liste s'ouvre sur toutes les cartes**, possédées ou non, d'où que l'on vienne.
+  Seule l'entrée « Améliorer avec ma collection », dans le menu d'un deck, la limite à
+  « Mes cartes ». Une carte inutilisée dont on suit le lien (`card=`) passe en tête.
 
 ### Cartes à retirer
 
@@ -336,20 +339,20 @@ aucun écran. Elle est conservée, et demande une session.
 
 ### Routes — Pages
 
-L'arborescence suit les objets que l'on manipule : sa collection, ses decks, ses
-achats. Chaque page est un fichier HTML servi par `routers/pages.py` (ou `auth.py`
+L'arborescence suit les objets que l'on manipule : sa collection, ses decks, sa
+buylist. Chaque page est un fichier HTML servi par `routers/pages.py` (ou `auth.py`
 pour les comptes) avec `Cache-Control: no-cache, no-store, must-revalidate`.
 
 | Route | Fichier servi | Rôle |
 |---|---|---|
-| `/` | `dashboard.html` | Accueil : ce qu'il y a à faire, decks récents, chiffres |
-| `/collection` | `collection.html` | Collection : recherche, filtres, édition des exemplaires |
+| `/` | `dashboard.html` | Accueil : la collection, les decks et la Buylist en trois cases, decks récents, ce qu'il y a à faire |
+| `/collection` | `collection.html` | Collection : recherche, filtres, édition des exemplaires (`?edition=unknown` : éditions à préciser) |
 | `/collection/ajout` | `collection_add.html` | Ajout par recherche illustrée (`?q=`) |
 | `/collection/import` | `collection_import.html` | Import : déposer, vérifier, confirmer (`?type=deck` : vers un deck) |
 | `/collection/boosters` | `collection_boosters.html` | Extensions ouvertes, cartes d'une extension (`?q=&scope=`) |
 | `/collection/inutilisees` | `collection_unused.html` | Cartes qu'aucun deck ne cite (`?fit=decks` : celles qui iraient à un deck) |
 | `/collection/themes`, `/collection/themes/{id}` | `collection_themes.html`, `collection_theme.html` | Collections à thème |
-| `/collection/buylist` | `collection_buylist.html` | Mes achats (`?vue=liste\|nouveautes\|ajoutees\|masquees&prix=&deck=&terrains=`) |
+| `/collection/buylist` | `collection_buylist.html` | Buylist (`?vue=liste\|nouveautes\|ajoutees\|masquees&prix=&deck=&terrains=`) |
 | `/collection/commandants` | `collection_commanders.html` | Trouver un commandant avec sa collection |
 | `/collection/commandants/{nom}` | `collection_commander_build.html` | Ce qu'un commandant ferait de sa collection |
 | `/cartes/commandant` | `card_commander.html` | Trouver un commandant pour une carte, ou par son nom |
@@ -359,7 +362,7 @@ pour les comptes) avec `Cache-Control: no-cache, no-store, must-revalidate`.
 | `/decks/{deck_id}` | `deck_detail.html` | Fiche d'un deck : cartes, jetons, bracket, combos, manquantes |
 | `/decks/deplacements` | `deck_moves.html` | Cartes mieux placées dans un autre deck |
 | `/decks/commandant`, `/decks/commandant/detail` | `deck_swap.html`, `deck_swap_detail.html` | Trouver un commandant depuis un deck |
-| `/analyse` | `improve.html` | Améliorer : `#analyse`, `#ajouter`, `#retirer`, `#nouveautes` (`?deck=&own=&min=&max=&role=&hide=&sort=`) |
+| `/analyse` | `improve.html` | Améliorer : `#analyse`, `#ajouter`, `#retirer`, `#nouveautes` (`?deck=&own=&min=&max=&role=&hide=&sort=&card=`) |
 | `/profil` | `profile.html` | Profil, préférences, avis, soutien |
 | `/admin` | `admin.html` | Administration ; `#catalogue`, `#comptes`, `#avis` |
 | `/login`, `/register`, `/mot-de-passe`, `/mentions-legales` | `login.html`, `register.html`, `password.html`, `legal.html` | Comptes et pages légales |
@@ -387,18 +390,19 @@ Toute route vérifie la session ; une route d'administration vérifie en plus le
 | Méthode | Route | Description |
 |---|---|---|
 | GET | `/api/dashboard` | Decks récents, chiffres, étapes de l'installation, `collection_known`, `ready_decks` (ceux qui peuvent s'analyser) |
-| GET | `/api/dashboard/actions` | Améliorations possibles, nouveautés, cartes inutilisées, éléments à vérifier |
-| GET | `/api/dashboard/shopping` | Résumé des achats, aux mêmes nombres que leur page ; les cartes ajoutées à la main à part (`added`) |
+| GET | `/api/dashboard/actions` | Améliorations possibles, nouveautés, cartes inutilisées |
+| GET | `/api/dashboard/shopping` | Nombre de cartes de la Buylist et illustration de la première ; `added` quand elle ne tient que des cartes ajoutées à la main, et `href` ouvre alors leur onglet |
 | GET/PUT/DELETE | `/api/profile` | Profil (dont `onboarding_dismissed`), modification, suppression du compte |
 | POST | `/api/profile/collection-checked` | Déclare la collection à jour |
 | GET/PUT | `/api/profile/card-zoom` | Taille des vignettes |
 | GET/POST | `/api/profile/recent-searches` | Dernières recherches de cartes |
 
-Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** : `accueil.py` appelle
+Les nombres de l'accueil sont **ceux des pages qu'ils ouvrent** (pour une amélioration
+sans achat, celui de la pastille « Disponibles ») : `accueil.py` appelle
 les mêmes fonctions qu'elles. Seuils : une carte libre compte comme amélioration à
 partir de 20 % des decks du commandant, une carte inutilisée comme utile à partir de 10 %.
 
-La liste d'achats se recalcule à chaque ouverture de l'accueil. Seul le classement de
+La Buylist se recalcule à chaque ouverture de l'accueil. Seul le classement de
 chaque commandant reste en mémoire (`buylist._classement`), sous la date de ses
 statistiques : une collecte qui les change le périme.
 
@@ -418,7 +422,7 @@ statistiques : une collecte qui les change le périme.
 | POST/DELETE | `/api/v2/cards/{nom}/printing` | Édition préférée d'une carte |
 | GET | `/api/v2/sets`, `/api/v2/sets/{code}/cards` | Extensions, et leurs cartes avec disponibilité |
 | GET/POST | `/api/opened-sets` | Extensions que l'utilisateur dit avoir ouvertes |
-| … | `/api/v2/themes…` | Collections à thème (liste, aperçu, édition, duplication, achats) |
+| … | `/api/v2/themes…` | Collections à thème (liste, aperçu, édition, duplication, ajout à la Buylist) |
 
 #### Import
 
@@ -477,10 +481,10 @@ choisissaient un mauvais plan.
 | GET | `/api/commander-search?q=` | Commandants par leur nom, anglais ou français, sans souci d'accents ni d'apostrophes |
 | GET | `/api/commander-swap?deck=&sort=&max_colors=&candidate=` | Autres commandants pour un deck ; `candidate` en détaille un |
 
-« À acheter » compte ce dont aucun exemplaire n'est libre, comme Mes achats : une carte
+« À acheter » compte ce dont aucun exemplaire n'est libre, comme la Buylist : une carte
 seulement supposée n'est pas déduite.
 
-#### Achats
+#### Buylist
 
 `/api/v2/buylist` (liste), `/new` (nouveautés), `/decks` (decks retenus), `/hidden` et
 `/pinned` (cartes masquées, ajoutées à la main). Une seule lecture de `/api/v2/buylist`
@@ -569,7 +573,7 @@ ou tiré d'un préconstruit. `src/manamind/user_decks.py` en est le seul écriva
 
 ### Navigation
 
-Cinq destinations (Accueil, Ma collection, Mes decks, Améliorer, Mes achats), puis une rubrique « Découvrir ». Le menu se décrit une fois dans `mm.js` : `NAV_GROUPS` pour la barre latérale, `SECTIONS` pour les vues d'une rubrique (affichées en tête de page), la barre du bas pour le téléphone.
+Cinq destinations (Accueil, Ma collection, Mes decks, Améliorer, Buylist), puis une rubrique « Découvrir ». Le menu se décrit une fois dans `mm.js` : `NAV_GROUPS` pour la barre latérale, `SECTIONS` pour les vues d'une rubrique (affichées en tête de page), la barre du bas pour le téléphone.
 
 - `nav` désigne l'entrée active, `sub` la vue ; `section` ne se donne que si la page montre les vues d'une autre rubrique que la sienne.
 - Une entrée `admin: true` ne s'affiche qu'à un administrateur. **La route vérifie elle-même le rôle** : masquer un lien ne protège rien.
@@ -582,13 +586,14 @@ Cinq destinations (Accueil, Ma collection, Mes decks, Améliorer, Mes achats), p
 
 | `variant` | Écrans | Ce qu'elle montre d'abord | Ce que règlent + et − |
 |---|---|---|---|
-| `collection` | collection, ajout, thèmes, inutilisées | possédées, disponibles, prix | **Ma collection** |
-| `deck` | fiche et création d'un deck | quantité dans le deck, disponibilité | **Ce deck** |
+| `collection` | collection, ajout, thèmes, inutilisées | édition, prix | **Ma collection** |
+| `deck` | fiche et création d'un deck | quantité dans le deck, ce qui lui manque | **Ce deck** |
 | `analysis` | améliorer, déplacements | popularité, motif principal | rien : une action, « Ajouter au deck » ou « Retirer du deck » |
-| `buy` | mes achats | prix, commandants concernés | rien : « Acheter » |
-| `discover` | commandants, cartes inutilisées | affinité, disponibilité | rien : l'action d'exploration |
+| `buy` | Buylist | prix, commandants concernés | rien : « Acheter » |
+| `discover` | commandants, cartes inutilisées | affinité | rien : l'action d'exploration |
 
 - **Une action dominante par vignette** ; les autres dans le menu « … » (feuille au téléphone).
+- **Rien n'est écrit sous une carte que l'on a**, libre ou déjà utilisée : son statut allongeait chaque vignette. L'illustration ne signale que ce qui demande l'attention : « À vérifier » partout, « Non possédée » ou « 1 possédée sur 2 » là où l'on compose un deck (variantes `deck` et `analysis`), sauf `gap: false` quand l'écran le dit déjà. Les filtres et la fiche d'une carte gardent tout le reste.
 - Le réglage nomme toujours sa destination, à l'écran et pour les lecteurs d'écran (« Ajouter un exemplaire de Sol Ring à ma collection »).
 - Une seule écoute, dans le socle, fait l'appel, met à jour toutes les vignettes de la carte et émet `mm:card-change`. Une page n'applique jamais elle-même la différence.
 - `MM.cardTile` lève une erreur si la variante manque : une vignette sans variante perdrait ses boutons en silence.
@@ -629,7 +634,8 @@ Cible : WCAG 2.2 AA, sans conformité revendiquée. Ce que le socle garantit, et
 ### Parcours
 
 - **Première visite** : trois entrées (« J'ai déjà des decks », « J'ai une collection », « Je cherche une idée »), chacune avec ses étapes, qui se passent et se reprennent. Tant que la collection est vide, l'application dit « Collection non renseignée » et n'affirme jamais qu'une carte manque.
-- **Accueil** : ce qu'il y a à faire d'abord. Chaque carte d'action ouvre la page filtrée qui montre le même nombre ; une section vide disparaît.
+- **Accueil** : la collection, les decks et la Buylist en trois cases, les decks récents, puis ce qu'il y a à faire. Chaque nombre est celui de la page qu'il ouvre ; une section vide disparaît. Tant qu'il manque des cartes ou des decks, une invitation tient la place des trois cases.
+- **Ma collection** : sous le nombre d'exemplaires, celui des éditions à préciser ouvre leur liste ; passé trente jours sans ajout, un rappel propose d'ajouter des cartes ou de confirmer qu'elle est à jour.
 - **Améliorer** : Analyse, Cartes à ajouter, Cartes à retirer, Nouveautés, Optimiser entre mes decks. Une carte à la fois, jamais d'échange automatique ni de validation en lot.
 - **Trouver un commandant** : avec ma collection, depuis une carte, depuis un deck.
 - **Terminer le deck** (`/decks/nouveau?deck=`) : « Vos cartes » (un exemplaire est libre), « À vérifier » (supposées par une extension ouverte), « Dans vos decks », « À acheter ». Une carte déjà dans le deck n'est dans aucune.
@@ -1128,6 +1134,20 @@ ruff format src/
 ## 16. Historique des changements majeurs
 
 ### 2027-01-01
+
+**Accueil en trois cases, vignettes allégées**
+
+- **Accueil** : le bandeau présente la collection, les decks et la Buylist, chacun avec son
+  illustration et son nombre, au lieu d'une seule proposition. L'encadré « À vérifier »
+  n'y est plus.
+- **Ma collection** reprend ce que cet encadré rappelait : les éditions à préciser, et
+  une collection où rien n'est entré depuis un mois.
+- **Buylist** : la page « Mes achats » reprend ce nom partout, à la même adresse.
+- **Cartes à ajouter** : la liste s'ouvre sur toutes les cartes. Les liens de l'accueil
+  et des cartes inutilisées y posaient « Disponibles ».
+- **Vignettes** : plus de mention de disponibilité sous les cartes. L'illustration ne
+  signale que ce qui est à vérifier et, là où l'on compose un deck, ce que l'on ne
+  possède pas.
 
 **Retours sur l'interface** — après une première utilisation de la refonte.
 

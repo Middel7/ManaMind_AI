@@ -136,10 +136,10 @@ def compte(monkeypatch):
     decks = [EZURI, TALRAND]
 
     def charger(_session, _user_id, seuil):
-        contenu = {deck["deck_id"]: inventaire.cartes_du_deck(deck["deck_id"]) for deck in decks}
         return accueil._Compte(
-            decks, [], inventaire, contenu,
-            {deck: {compacte(k) for k in cles} for deck, cles in contenu.items()},
+            decks, inventaire,
+            {deck["deck_id"]: {compacte(k) for k in inventaire.cartes_du_deck(deck["deck_id"])}
+             for deck in decks},
             {"ezuri": accueil.Repere(EZURI["commander"], VERT),
              "talrand": accueil.Repere(TALRAND["commander"], BLEU)},
             {nom: [couple for couple in couples if couple[1] >= seuil]

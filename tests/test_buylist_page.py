@@ -1,4 +1,4 @@
-"""La page « Mes achats » : son intitulé, et l'adresse de ses vues."""
+"""La page « Buylist » : son intitulé, et l'adresse de ses vues."""
 from __future__ import annotations
 
 import re
@@ -8,12 +8,13 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGE = (ROOT / "collection_buylist.html").read_text(encoding="utf-8")
 
 
-def test_buylist_ne_vit_plus_que_dans_les_adresses_et_les_reglages():
-    # L'adresse de la page, son API et ses réglages enregistrés gardent leur nom : des
-    # favoris et des navigateurs s'en servent déjà.
-    reste = re.sub(r"/api/v2/buylist|mm_buylist_\w+", "", PAGE)
-    assert "buylist" not in reste.lower()
-    assert re.search(r"<h1[^>]*>Mes achats</h1>", PAGE)
+def test_la_page_porte_le_nom_de_son_entree_de_menu():
+    socle = (ROOT / "static" / "js" / "mm.js").read_text(encoding="utf-8")
+    # Le menu, puis la barre du bas sur téléphone.
+    libelles = re.findall(r"key: 'buy', label: '([^']+)'", socle)
+    assert libelles == ["Buylist", "Buylist"]
+    assert re.search(r"<h1[^>]*>Buylist</h1>", PAGE)
+    assert "<title>ManaMind — Buylist</title>" in PAGE
 
 
 def test_les_trois_onglets_de_la_page():

@@ -91,7 +91,7 @@ def test_une_paire_que_personne_ne_joue_ne_prend_pas_les_taux_d_une_moitie():
     assert commandants_connus(session, [KRATOS]) == {}
 
 
-# ── La liste de la page des achats et de l'accueil ───────────────────────────
+# ── La liste de la Buylist et de l'accueil ───────────────────────────────────
 
 EZURI = {"deck_id": "e", "name": "Elfes", "commander": "Ezuri, Renegade Leader"}
 TALRAND = {"deck_id": "t", "name": "Drakes", "commander": "Talrand, Sky Summoner"}

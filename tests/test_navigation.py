@@ -85,6 +85,22 @@ def test_aucun_fichier_statique_manquant():
     assert absents == {}
 
 
+def test_les_editions_a_preciser_se_signalent_dans_la_collection():
+    """L'accueil ne les compte plus : sans ce lien, seul un filtre replié y menait."""
+    lien = "/collection?edition=unknown"
+    assert lien in (ROOT / "collection.html").read_text(encoding="utf-8")
+    assert lien not in (ROOT / "dashboard.html").read_text(encoding="utf-8")
+
+
+def test_cartes_a_ajouter_s_ouvre_sur_toutes_les_cartes():
+    """Un lien y posait « Disponibles » sans qu'on l'ait demandé. Seul celui qui
+    l'annonce, « Améliorer avec ma collection », limite encore la liste."""
+    sources = [*PAGES, *SCRIPTS, *(ROOT / "src" / "manamind").glob("*.py")]
+    filtres = {(fichier.name, filtre) for fichier in sources
+               for filtre in re.findall(r"[?&]own=(\w+)", fichier.read_text(encoding="utf-8"))}
+    assert filtres == {("decks.html", "mine"), ("deck_detail.html", "mine")}
+
+
 def test_chaque_zone_de_la_vignette_a_son_style():
     """Leur classe est composée (`mtg-card__${zone}`) : une recherche du nom ne la
     trouve pas, et leur style, pris pour un reste, a déjà été retiré une fois."""

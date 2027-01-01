@@ -32,7 +32,7 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 a { color: inherit; text-decoration: none; }
 /* Dans une phrase, l'or et le gris voisin ont la meme clarte : seul un trait
    distingue le lien pour qui ne percoit pas la teinte. */
-p a:not(.btn), .note a, .checks__item > span a, .card-detail__mine a {
+p a:not(.btn), .note a:not(.btn), .checks__item > span a, .card-detail__mine a {
   text-decoration: underline; text-underline-offset: 0.15em;
 }
 ul, ol { margin: 0; padding: 0; list-style: none; }
@@ -1235,7 +1235,8 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 }
 .mtg-card__badges .badge {
   background: var(--overlay); pointer-events: auto;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  /* Sur une petite vignette, « Non possedee » etait tranche au milieu d'un mot. */
+  max-width: 100%; white-space: normal;
 }
 
 .mtg-card__foot {
@@ -1295,8 +1296,6 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   font-variant-numeric: tabular-nums;
 }
 .mtg-card__price.dim { color: var(--text-3); }
-
-.mtg-card__status { display: flex; flex-wrap: wrap; gap: 2px var(--sp-2); }
 
 .mtg-card__reason {
   display: flex;

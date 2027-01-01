@@ -26,10 +26,25 @@
     background: var(--surface);
   }
   .summary__link:hover .muted { text-decoration: underline; }
+  /* Chacun sous le nombre dont il est tire : un chiffre de plus envoyait le bouton
+     sur une seconde ligne. Le lien tient dans la ligne d'a cote : plus haut, il
+     decalait la recherche en partant des qu'on tape. */
+  .summary__more { display: block; }
+  .summary__todo { display: table; position: relative; line-height: 1; }
+  .summary__todo:hover .avail > span { text-decoration: underline; }
+  /* Une ligne de texte n'offre pas 44 px au doigt : la zone deborde. Le lien qui
+     passe a la ligne juste dessous reste devant elle. */
+  .summary__todo::after { content: ''; position: absolute;
+    inset: calc(-1 * var(--sp-4)) 0 calc(-1 * var(--sp-3)); }
+  .summary__link { position: relative; z-index: 1; }
   .summary b { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
   /* Le choix des extensions ouvertes a quitte le menu : il se place au bout
      du resume, a droite, ou il se voit des l'arrivee sur la collection. */
   .summary .summary__boosters { margin-left: auto; align-self: center; }
+
+  /* Le rappel se lit d'une ligne sous les chiffres : un encadre de plus aurait
+     repousse la premiere carte. */
+  .stale { display: flex; align-items: center; gap: var(--sp-2) var(--sp-4); }
 
   .coll-filters { flex-direction: column; gap: var(--sp-4); }
   .filter-row { display: flex; gap: var(--sp-4); align-items: flex-start; flex-wrap: wrap; }
@@ -48,12 +63,11 @@
   .list-view .mtg-card__head { flex: 1; min-width: 0; align-items: center; }
   .list-view .mtg-card__more { margin: 0; }
   .list-view .mtg-card__meta { flex: 0 0 200px; }
-  .list-view .mtg-card__status { flex: 0 0 150px; }
   .list-view .mtg-card__control { flex: 0 0 210px; margin: 0; padding: 0; }
 
   .sentinel { height: 40px; }
 
-  /* Sous 1080 px, quatre colonnes fixes ne laissaient plus de place au nom : la
+  /* Sous 1080 px, trois colonnes fixes ne laissaient plus de place au nom : la
      miniature garde sa gauche, le reste s'empile a sa droite. */
   @media (max-width: 1080px) {
     .list-view .mtg-card { align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3); }
@@ -70,6 +84,7 @@
     .summary { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2) var(--sp-4); }
     .summary > * > .muted { display: block; }
     .summary .summary__boosters { grid-column: 1 / -1; margin-left: 0; white-space: normal; }
+    .stale { flex-direction: column; align-items: stretch; }
     .toolbar { gap: var(--sp-2); }
     .toolbar .btn { padding-inline: var(--sp-3); }
     .toolbar__search { flex: 1 1 100%; }
@@ -84,6 +99,7 @@
   <div class="summary" id="summary">
     <div class="skeleton skeleton--text" style="width:260px;height:20px"></div>
   </div>
+  <div class="note stale" id="stale" hidden></div>
 
   <div class="toolbar">
     <div class="search toolbar__search">
@@ -261,17 +277,20 @@
         setSelect.appendChild(option);
       });
 
-      // Le filtre ne parait que s'il reste des editions a preciser.
-      if (facets.unknown_printing || state.edition) {
-        MM.el('#editionFilter').hidden = false;
-        MM.el('#unknownCount').textContent = MM.fmt.int(facets.unknown_printing);
-      }
+      showUnknown(facets.unknown_printing);
       // Le rappel nomme l'extension filtree : son nom vient d'arriver.
       syncChips();
       filters.refresh();
     } catch (err) {
       MM.toast.error('Filtres indisponibles : ' + err.message);
     }
+  }
+
+  /** Le filtre ne parait que s'il reste des editions a preciser, ou s'il est pose ;
+   *  son compte baisse a mesure qu'on les precise. */
+  function showUnknown(count) {
+    MM.el('#editionFilter').hidden = !count && !state.edition;
+    MM.el('#unknownCount').textContent = MM.fmt.int(count);
   }
 
   /** Les pastilles suivent l'etat, d'ou que vienne le changement : un clic, une
@@ -447,6 +466,9 @@
 
     try {
       const data = await MM.api.get('/api/v2/collection' + query);
+      // Le rappel se pose au-dessus de la liste : dessinee avant lui, elle descendait
+      // sous le doigt. Une demi-seconde d'attente, pas davantage.
+      if (!counted) await Promise.race([figures, new Promise((go) => setTimeout(go, 500))]);
       if (mine !== ticket) return;
       const grid = getGrid();
       if (reset) grid.innerHTML = '';
@@ -563,6 +585,7 @@
 
   function reload() {
     cache = [];
+    if (touched) renderStale(0);
     load({ reset: true });
 
     MM.urlState.write(state, DEFAULTS);
@@ -573,14 +596,21 @@
     const filtered = activeFilters().length || state.search;
     // Un chiffre attendu garde sa place : la liste ne sautera pas a son arrivee.
     const figure = (read) => (stats ? read(stats) : '…');
+    // Sous un nombre de resultats, il passerait pour un compte pris parmi eux.
+    const unknown = stats && !filtered ? stats.unknown_printing : 0;
     MM.el('#summary').innerHTML = `
       <span><b>${MM.fmt.int(state.total)}</b>
         <span class="muted small">${state.total > 1
           ? (filtered ? 'résultats' : 'exemplaires distincts')
-          : (filtered ? 'résultat' : 'exemplaire distinct')}</span></span>
+          : (filtered ? 'résultat' : 'exemplaire distinct')}</span>
+        ${unknown ? `<a class="summary__todo" href="/collection?edition=unknown">${
+          MM.availability.chip('edition', {
+            label: `${MM.fmt.plural(unknown, 'édition')} à préciser` })}</a>` : ''}</span>
       ${stats !== null ? `
         <span><b>${figure((all) => MM.fmt.int(all.copies))}</b>
-          <span class="muted small">cartes au total</span></span>
+          <span class="muted small">cartes au total</span>
+          ${stats && stats.distinct_cards < 2 ? '' : `<span class="summary__more muted small">dont ${
+            figure((all) => MM.fmt.int(all.distinct_cards))} différentes</span>`}</span>
         <span><b>${figure((all) => MM.fmt.eur(all.value_eur, { compact: true }))}</b>
           <span class="muted small">de valeur estimée</span></span>
         <a class="summary__link" href="/collection/inutilisees"><b>${
@@ -594,13 +624,57 @@
   let stats;
   async function loadStats() {
     try {
-      stats = (await MM.api.get('/api/dashboard')).stats;
+      const home = await MM.api.get('/api/dashboard');
+      stats = home.stats;
+      showUnknown(stats.unknown_printing);
+      if (!touched) {
+        renderStale(home.collection_known && home.freshness.stale ? home.freshness.days : 0);
+      }
     } catch { stats = null; }
     if (counted) updateSummary();
   }
 
-  /** Un exemplaire a change : les totaux se relisent, une fois les appuis finis. */
-  const recount = MM.debounce(loadStats, 600);
+  /** Une collection ou rien n'est entre depuis un mois : toutes les propositions en
+   *  dependent. Un ajout ou un « oui » suffit a effacer le rappel. */
+  function renderStale(days) {
+    const host = MM.el('#stale');
+    host.hidden = !days;
+    host.innerHTML = !days ? '' : `
+      <p class="grow">Aucune carte ajoutée à votre collection depuis ${MM.fmt.int(days)} jours.
+        Vos dernières acquisitions y sont-elles&nbsp;?</p>
+      <div class="cluster-2">
+        <a class="btn btn--sm" href="/collection/ajout">Ajouter des cartes</a>
+        <button class="btn btn--sm" type="button" data-current>Elle est à jour</button>
+      </div>`;
+  }
+
+  MM.el('#stale').addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-current]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await MM.api.post('/api/profile/collection-checked');
+      renderStale(0);
+      MM.toast.ok('Collection marquée à jour.');
+      // Le bouton vient de partir : au clavier, la lecture reprend a la page.
+      MM.el('#page').focus({ preventScroll: true });
+    } catch (err) {
+      MM.toast.error(err.message);
+      button.disabled = false;
+      button.focus({ preventScroll: true });   // desactive, il l'avait perdu
+    }
+  });
+
+  /** Un exemplaire a change : les totaux se relisent, une fois les appuis finis. Le
+   *  rappel s'efface sans rendre sa place : la liste remontait sous le doigt, et le
+   *  second appui touchait une autre carte. */
+  let touched = false;
+  const reread = MM.debounce(loadStats, 600);
+  function recount() {
+    touched = true;
+    MM.el('#stale').style.visibility = 'hidden';
+    reread();
+  }
 
   /* ── Actions sur une carte ────────────────────────────────────────────── */
 
@@ -814,7 +888,8 @@
 
   // Tout part ensemble : attendus l'un apres l'autre, les filtres et les
   // chiffres retardaient d'autant la premiere carte.
-  const around = Promise.all([loadFacets(), loadStats()]);
+  const figures = loadStats();
+  const around = Promise.all([loadFacets(), figures]);
   reload();
 })();
 </script>

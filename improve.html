@@ -199,6 +199,10 @@
   ['csv', 'algo', 'run', 'collection'].forEach((key) => address.searchParams.delete(key));
   if (address.href !== location.href) history.replaceState(null, '', address);
 
+  // La carte d'ou l'on vient ouvre la liste du deck que designe le meme lien.
+  const from = { deck: address.searchParams.get('deck'),
+    card: MM.cardKey(address.searchParams.get('card')) };
+
   const user = await MM.boot({ title: 'Améliorer un deck', nav: 'improve', sub: view });
   if (!user) return;
 
@@ -222,7 +226,7 @@
   const list = el('#list');
   const place = MM.place(() => ({ count: shown }));
 
-  // Cartes deja dans les achats. null tant qu'on l'ignore : l'action n'est
+  // Cartes deja dans la Buylist. null tant qu'on l'ignore : l'action n'est
   // alors pas proposee, plutot que de l'etre a l'envers.
   let pinned = null;
   MM.api.get('/api/v2/buylist/pinned')
@@ -564,6 +568,10 @@
     const cards = source.filter((card) => passes(card));
     if (view === 'ajouter' && state.sort === 'rate') {
       cards.sort((a, b) => b.inclusion_rate - a.inclusion_rate);
+    } else if (view === 'ajouter' && from.deck === deck.deck_id) {
+      // Par pertinence, elle tombait en deuxieme ou troisieme page.
+      const at = cards.findIndex((card) => MM.cardKey(card.card_name) === from.card);
+      if (at > 0) cards.unshift(...cards.splice(at, 1));
     }
     results = cards.length;
     filters.refresh();
@@ -822,7 +830,7 @@
     } else if (act === 'buylist') togglePinned(button, name);
   });
 
-  // Ajout aux achats, et retrait au second geste : une carte ajoutee par erreur
+  // Ajout a la Buylist, et retrait au second geste : une carte ajoutee par erreur
   // se reprend sans quitter l'analyse.
   async function togglePinned(button, name) {
     const listed = isPinned(name);
@@ -835,7 +843,7 @@
         pinned.add(MM.cardKey(name));
       }
       MM.updateTile(button, { options: { buylist: !listed } });
-      MM.toast.ok(listed ? `${name} retirée de vos achats.` : `${name} ajoutée à vos achats.`);
+      MM.toast.ok(listed ? `${name} retirée de votre buylist.` : `${name} ajoutée à votre buylist.`);
     } catch (error) {
       MM.toast.error(error.message);
     }

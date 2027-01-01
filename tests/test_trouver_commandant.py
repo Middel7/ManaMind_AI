@@ -515,12 +515,12 @@ def test_ce_qui_manque_ne_s_achete_que_si_l_on_n_en_a_pas_de_libre(session):
     _collection(session, ("Dime", 1))
     atraxa = next(c for c in _remplacants()["candidates"] if c["commander"] == "Atraxa")
     # Étude et Dime sont jouées par plus de la moitié de ses decks, comme la
-    # carte banale ; l'Île, terrain de base, ne s'ajoute pas à une liste d'achats.
+    # carte banale ; l'Île, terrain de base, ne s'ajoute pas à une buylist.
     assert (atraxa["missing_count"], atraxa["missing_value"]) == (3, 100.0)
     assert (atraxa["to_buy_count"], atraxa["to_buy_value"]) == (2, 80.0)
 
 
-def test_une_carte_supposee_reste_a_acheter_comme_dans_mes_achats(session):
+def test_une_carte_supposee_reste_a_acheter_comme_dans_la_buylist(session):
     # La déduire en silence la faisait passer pour confirmée.
     _deck(session, "a", "Krark & Sakashima", "Eclair", "Elfe")
     _collection(session, ("Elfe", 1))

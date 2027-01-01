@@ -77,7 +77,7 @@ def test_page_publique_structuree(page: Path):
 INTERDITS = {
     r"Help me improve|Support the project|buy me a coffee": "Donner mon avis / Soutenir ManaMind",
     r"\b[Dd]écks\b": "decks, sans accent",
-    r"\b(?:[Mm]a|[Vv]otre|[Ll]a|[Ee]n) buylist\b|> *Buylist|^\s*Buylist|'Buylist'|onglet Buylist": "Mes achats / liste d’achats",
+    r"\b(?:[Mm]es|[Vv]os) achats\b|\b[Ll]istes? d['’]achats\b": "Buylist / votre buylist",
     r"vos decklists|\"decklist, ": "liste de deck",
     r"trend Cardmarket": "prix de tendance Cardmarket",
     r"Couleurs max<": "Nombre maximal de couleurs",
