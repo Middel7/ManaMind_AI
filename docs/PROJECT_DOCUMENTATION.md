@@ -195,8 +195,9 @@ Deux pièges à connaître :
 **Route** : `GET /api/v2/decks/{deck_id}/recommendations`
 
 Une seule réponse alimente les trois vues : `diagnostic`, `additions`, `cuts`, plus
-`reference` (les decks auxquels on compare, et la confiance qu'ils méritent). Rien
-n'est écrit : ni liste corrigée, ni échange proposé d'office.
+`reference` (les decks auxquels on compare, et la confiance qu'ils méritent) et `rates`
+(le taux de chaque carte du deck, que citent les fenêtres de l'analyse). Rien n'est
+écrit : ni liste corrigée, ni échange proposé d'office.
 
 La référence est l'ensemble des decks publics du même commandant. À moins de cinq
 decks, on se rabat sur la paire que complète une carte de la liste, ou sur la moitié
@@ -243,12 +244,17 @@ avant de les changer.
 ### Cartes à retirer
 
 Une carte rare n'est pas une mauvaise carte. `retraits` ne la désigne que si
-plusieurs raisons convergent, et range toutes les cartes du deck en trois groupes :
-`candidate` (« À examiner en premier »), `uncertain` (« À regarder de près ») et `keep`
-(« Solides dans ce deck »). Pèsent en faveur d'une carte ses liens avec le reste du deck,
-un combo connu, un thème que le deck joue vraiment. Un deck incomplet, comparé à moins
-de 20 autres, ou fait pour plus de moitié de cartes rares (`PART_ATYPIQUE`) ne reçoit
-aucune carte « à examiner en premier », sauf celle que le format interdit.
+plusieurs raisons convergent, et range les cartes en deux groupes : `candidate`
+(« À examiner en premier ») et `uncertain` (« À regarder de près »). Pèsent en faveur
+d'une carte ses liens avec le reste du deck, un combo connu, un thème que le deck joue
+vraiment. Un deck incomplet, comparé à moins de 20 autres, ou fait pour plus de moitié
+de cartes rares (`PART_ATYPIQUE`) ne reçoit aucune carte « à examiner en premier », sauf
+celle que le format interdit.
+
+Une carte solide n'est pas dans la liste : assez jouée ailleurs, assez liée au reste du
+deck (`TENUE_SOLIDE`), ou moitié d'un combo complet. La plupart le sont. Elles sont
+écartées avant tout calcul de raisons, et `cuts` ne les porte pas : il n'en reste que le
+taux, dans `rates`.
 
 Mesure de contrôle : 2,5 % des cartes choisies par un joueur sont classées « à
 examiner en premier », contre 54,2 % des cartes étrangères glissées dans son deck.
@@ -1158,6 +1164,8 @@ ruff format src/
 - **Mes achats** : un troisième onglet, « Ajoutées manuellement », sépare ce que l'on a
   choisi de ce que l'application suggère. Une carte ajoutée nomme les decks pour
   lesquels elle l'a été.
+- **Cartes à retirer** : la partie « Solides dans ce deck » est retirée. Les raisons de
+  garder ces cartes ne sont plus calculées ni envoyées ; la réponse pèse 13 % de moins.
 - **Accueil** : les cartes inutilisées à rejouer passent avant les « Nouvelles cartes qui
   renforceraient vos decks ».
 - **Mes decks** au téléphone : la tuile entière répond à l'appui, au lieu du seul titre.

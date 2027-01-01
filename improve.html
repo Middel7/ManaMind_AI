@@ -480,28 +480,20 @@
   const grid = (cards) => `
     <div class="card-grid">${cards.map((card) => tile(card, card.index)).join('')}</div>`;
 
-  /* Les retraits se lisent par degre de certitude : melangees, les cartes
-     solides passaient pour des candidates. */
+  /* Les retraits se lisent par degre de certitude. Le serveur n'envoie que les
+     cartes a examiner : la plupart tiennent leur place, et les montrer coutait
+     sans rien apprendre. */
   const VERDICTS = [
     { key: 'candidate', title: 'À examiner en premier',
       text: 'Plusieurs indices convergent. La décision reste la vôtre.' },
     { key: 'uncertain', title: 'À regarder de près',
       text: 'Un indice seulement, ou une situation que les chiffres ne tranchent pas.' },
-    { key: 'keep', title: 'Solides dans ce deck',
-      text: 'Jouées ailleurs, ou liées à d’autres cartes de votre liste.', folded: true },
   ];
 
   function cutsHtml(cards) {
-    return VERDICTS.map(({ key, title, text, folded }) => {
+    return VERDICTS.map(({ key, title, text }) => {
       const group = cards.filter((card) => card.verdict === key);
-      if (!group.length) return '';
-      const count = fmt.plural(group.length, 'carte');
-      return folded ? `
-        <details class="fold" data-verdict="${key}">
-          <summary><span>${title}</span><span class="fold__meta">${count}</span></summary>
-          <div class="fold__body"><p class="small muted">${text}</p>
-            <div data-later></div></div>
-        </details>` : `
+      return !group.length ? '' : `
         <section class="stack-2">
           <h3 class="h4">${title} <span class="badge">${fmt.int(group.length)}</span></h3>
           <p class="small muted">${text}</p>
@@ -531,7 +523,8 @@
     }
     return MM.empty({ icon: 'check', title: 'Rien à signaler',
       text: view === 'ajouter' ? 'Votre deck contient déjà ce que jouent les autres.'
-        : 'Aucune carte de ce deck ne se distingue des autres listes.' });
+        : 'Aucune carte à examiner : celles de ce deck sont jouées ailleurs, ou liées à d’autres '
+          + 'cartes de votre liste.' });
   };
 
   /**
@@ -574,9 +567,7 @@
     results = cards.length;
     filters.refresh();
 
-    const paged = view === 'ajouter';
-    const page = paged ? cards.slice(0, shown)
-      : cards.filter((card) => card.verdict !== 'keep');
+    const page = view === 'ajouter' ? cards.slice(0, shown) : cards;
     if (page.some((card) => !card.complete)) {
       if (!more) list.innerHTML = skeletons();
       await complete(page);
@@ -584,7 +575,7 @@
     }
 
     const note = view === 'retirer' ? '' : MM.availability.emptyNote(page);
-    const left = paged ? cards.length - page.length : 0;
+    const left = cards.length - page.length;
     MM.keepFocus(() => {
       list.innerHTML = !cards.length ? nothing(source) : `
         <div class="stack-6">
@@ -598,18 +589,6 @@
             mes decks</a></p>` : ''}
         </div>`;
     });
-    // Les cartes solides ne se dessinent qu'a l'ouverture de leur volet.
-    const keep = el('[data-verdict="keep"]', list);
-    if (keep) {
-      keep.addEventListener('toggle', async () => {
-        const host = el('[data-later]', keep);
-        if (!keep.open || host.childElementCount) return;
-        const group = cards.filter((card) => card.verdict === 'keep');
-        host.innerHTML = skeletons();
-        await complete(group);
-        host.innerHTML = grid(group);
-      });
-    }
     if (announce) MM.announce(countLine(cards));
   }
 

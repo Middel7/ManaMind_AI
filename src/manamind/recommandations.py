@@ -716,14 +716,15 @@ def ajouts(deck: Deck, propositions: list[Proposition]) -> list[dict]:
 
 # ── Les retraits ──────────────────────────────────────────────────────────────
 
-VERDICTS = ("candidate", "uncertain", "keep")
+VERDICTS = ("candidate", "uncertain")
 
 
 def retraits(deck: Deck) -> list[dict]:
-    """Toutes les cartes du deck, de la plus facile à retirer à la plus solide.
+    """Les cartes du deck à examiner, en commençant par la plus facile à retirer.
 
-    Commandants et terrains de base mis à part. Sans deck auquel comparer, il
-    n'y a pas d'ordre à proposer, et la liste est vide.
+    Commandants et terrains de base mis à part. Une carte solide n'y est pas : la
+    plupart le sont, et rien ne se calcule pour elles. Sans deck auquel comparer,
+    il n'y a pas d'ordre à proposer, et la liste est vide.
     """
     if not deck.stats:
         return []
@@ -735,33 +736,29 @@ def retraits(deck: Deck) -> list[dict]:
 
     lignes = []
     for cle, ligne in deck.choisies.items():
-        carte = deck.referentiel.cartes.get(cle)
         stat = deck.stats.get(cle)
         taux = stat.taux if stat else 0.0
+        solidite = tenue(taux, deck.reference.decks, len(deck.liens.get(cle, ())))
+        interdite = deck.interdit(cle)
+        # Un combo qui demande autre chose se signale, sans suffire à la retenir.
+        if not interdite and (solidite >= TENUE_SOLIDE
+                              or any(complet for _, complet in deck.combos.get(cle, ()))):
+            continue
+        carte = deck.referentiel.cartes.get(cle)
         contre = _raisons_de_retirer(deck, cle, carte, exces)
         pour = _raisons_de_garder(deck, cle, carte)
-        solidite = tenue(taux, deck.reference.decks, len(deck.liens.get(cle, ())))
-        if deck.interdit(cle):
+        if interdite:
             # Une règle du format, et non un indice : elle passe avant les autres.
             verdict, solidite = "candidate", -math.inf
-        # Un combo qui demande autre chose se signale, sans suffire à la retenir.
-        elif solidite >= TENUE_SOLIDE or any(complet for _, complet in deck.combos.get(cle, ())):
-            verdict = "keep"
         elif (jugeable and contre and not pour and taux < TAUX_RARE and carte is not None
               and cle not in deck.referentiel.recentes):
             verdict = "candidate"
         else:
             verdict = "uncertain"
-        place = _place(deck, cle, carte, verdict)
+        place = _place(deck, cle, carte)
         resume = _resume(verdict, place, contre, pour)
-        # Être récente ne plaide pas contre une carte, et un taux honorable
-        # plaide pour celle que tout le reste retient.
-        if place.code == "recent":
-            pour.insert(0, place)
-        elif place.code == "popularity" and verdict == "keep":
-            pour.append(place)
-        else:
-            contre.insert(0, place)
+        # Être récente ne plaide pas contre une carte.
+        (pour if place.code == "recent" else contre).insert(0, place)
         lignes.append((VERDICTS.index(verdict), solidite, ligne.nom, {
             "card_name": ligne.nom,
             "quantity": ligne.quantite,
@@ -799,7 +796,7 @@ def _exces(deck: Deck) -> dict[str, Raison]:
     return exces
 
 
-def _place(deck: Deck, cle: str, carte: Carte | None, verdict: str) -> Raison:
+def _place(deck: Deck, cle: str, carte: Carte | None) -> Raison:
     """La place de la carte chez les autres, première chose à dire d'elle."""
     lui = deck.reference.designation
     stat = deck.stats.get(cle)
@@ -820,9 +817,8 @@ def _place(deck: Deck, cle: str, carte: Carte | None, verdict: str) -> Raison:
         return Raison("rare", f"Présente dans {pourcentage(stat.taux)} des decks de {lui}. "
                               "Peu jouée ne veut pas dire mauvaise.",
                       f"Peu jouée avec {lui}")
-    courante = _popularite(deck, stat.taux)
-    return courante if verdict == "keep" else replace(
-        courante, texte=f"Présente dans {pourcentage(stat.taux)} seulement des decks de {lui}.")
+    return replace(_popularite(deck, stat.taux),
+                   texte=f"Présente dans {pourcentage(stat.taux)} seulement des decks de {lui}.")
 
 
 def _raisons_de_retirer(deck: Deck, cle: str, carte: Carte | None,
@@ -900,8 +896,6 @@ def _raisons_de_garder(deck: Deck, cle: str, carte: Carte | None) -> list[Raison
 
 def _resume(verdict: str, place: Raison, contre: list[Raison], pour: list[Raison]) -> str:
     """La ligne de la vignette : ce qui a décidé, et la nuance qui l'accompagne."""
-    if verdict == "keep":
-        return _phrase(pour[0].court if pour else place.court)
     if place.code in ("unknown", "banned", "recent"):
         return place.court
     if verdict == "candidate":
@@ -1155,6 +1149,8 @@ def recommander(session, user_id: int, deck_id: str) -> dict | None:
         "collection_known": inventaire.renseignee,
         "additions": a_ajouter,
         "cuts": inventaire.completer(retraits(deck), deck_id=deck_id),
+        # Chaque carte du deck, solides comprises : l'analyse les cite avec leur taux.
+        "rates": {ligne.nom: deck.taux(cle) for cle, ligne in deck.choisies.items()},
         "roles": ROLES,
         "diagnostic": diagnostic,
     }
