@@ -12,8 +12,8 @@ le plus haut de la carte parmi ces commandants.
 L'utilisateur peut écarter des decks de l'analyse : ils ne proposent plus
 d'achats, mais leurs cartes restent engagées — un exemplaire rangé dans un deck
 écarté, ou sans commandant, n'en devient pas libre. Il peut aussi ajouter des cartes à
-la main : elles restent en tête de liste, un exemplaire chacune, jusqu'à ce
-qu'il les retire, qu'il les possède ou non.
+la main : la page les range à part, et elles y restent, un exemplaire chacune au
+moins, jusqu'à ce qu'il les retire, qu'il les possède ou non.
 """
 
 from __future__ import annotations
@@ -259,15 +259,18 @@ def set_excluded(user_id: int, deck_ids: list[str]) -> int:
 
 
 def _pinned(session, user_id: int) -> list[dict]:
+    """Cartes ajoutées à la main, la dernière d'abord, et les decks pour lesquels
+    elles l'ont été. Une carte ajoutée sans deck vaut pour tous."""
+    decks: dict[str, list[str]] = {}
+    for r in session.execute(text("""
+        SELECT card_key, deck_id FROM user_buylist_pinned_decks WHERE user_id = :uid
+    """), {"uid": user_id}):
+        decks.setdefault(r.card_key, []).append(r.deck_id)
     rows = session.execute(text("""
-        SELECT p.card_key, p.card_name,
-               (SELECT count(*) FROM user_buylist_pinned_decks d
-                WHERE d.user_id = p.user_id AND d.card_key = p.card_key) AS decks
-        FROM user_buylist_pinned p
-        WHERE p.user_id = :uid
-        ORDER BY p.added_at DESC
+        SELECT card_key, card_name FROM user_buylist_pinned
+        WHERE user_id = :uid ORDER BY added_at DESC
     """), {"uid": user_id}).fetchall()
-    return [{"key": r.card_key, "card_name": r.card_name, "decks": int(r.decks)}
+    return [{"key": r.card_key, "card_name": r.card_name, "decks": decks.get(r.card_key, [])}
             for r in rows]
 
 
@@ -435,7 +438,10 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
         owned = _owned(session, user_id)
         hidden = _hidden_pairs(session, user_id)
         pinned = _pinned(session, user_id)
-        analyzed = _analyses(session, decks, _excluded(session, user_id), deck_cards)
+        excluded = _excluded(session, user_id)
+        # Les decks écartés aussi : une carte ajoutée pour l'un d'eux le nomme encore.
+        known = {deck["deck_id"]: deck for deck in _analyses(session, decks, set(), deck_cards)}
+        analyzed = [deck for deck in known.values() if deck["deck_id"] not in excluded]
 
         # Exemplaires déjà engagés dans les decks, par carte, et cartes que
         # chaque deck n'attend pas : son commandant, les siennes, puis celles
@@ -474,6 +480,18 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
 
         lands = _lands(session, {line["card_name"] for line in lines.values()})
 
+        # Une carte ajoutée garde le taux qu'affichait la page d'où elle vient :
+        # elle est souvent plus loin que les premières du commandant, lues
+        # ci-dessus, et son deck a pu être écarté depuis. Les noms se comparent
+        # comme dans « Nouveautés » : les statistiques en écrivent mal certains.
+        chosen = {known[d]["commander"] for pin in pinned for d in pin["decks"] if d in known}
+        rates = {commander: {compacte(name): rate for name, rate in reversed(listed)}
+                 for commander, listed in
+                 (taux_par_commandant(session, chosen, 1.0) if chosen else {}).items()}
+        for commander in chosen & ranked.keys():
+            rates.setdefault(commander, {}).update(
+                (compacte(k), rate) for k, _, rate in reversed(ranked[commander]))
+
     pinned_keys = {pin["key"] for pin in pinned}
     result = []
     for k, line in lines.items():
@@ -498,17 +516,25 @@ def compute_buylist(user_id: int, top: int = TOP_DEFAULT) -> dict:
     # aussi, la ligne garde ses commandants et le compte d'exemplaires.
     pins = []
     for pin in pinned:
-        line = lines.get(pin["key"])
-        decks_for = sorted(line["decks"], key=lambda d: (-d["inclusion_rate"], d["name"])) \
-            if line else []
+        key = pin["key"]
+        line = lines.get(key, {"decks": [], "popularity": None, "to_buy": 0})
+        waiting = {deck["deck_id"]: deck for deck in line["decks"]}
+        # Le deck pour lequel elle a été mise de côté l'attend, même si l'analyse
+        # ne la lui propose pas. Un deck supprimé depuis n'attend plus rien.
+        kept_for = [d for d in pin["decks"] if d in known or d in deck_cards]
+        added = [d for d in kept_for if d not in waiting]
+        for deck in (known[d] for d in added if d in known):
+            rate = rates.get(deck["commander"], {}).get(compacte(key))
+            waiting[deck["deck_id"]] = {**deck, "inclusion_rate": rate and round(rate, 1)}
         pins.append({
             "card_name": pin["card_name"],
-            # Un exemplaire par deck pour lequel la carte a été mise de côté,
-            # et au moins autant que l'analyse en réclame.
-            "to_buy": max(1, pin["decks"], line["to_buy"] if line else 0),
-            "owned": owned.get(pin["key"], 0),
-            "popularity": round(line["popularity"], 1) if line else None,
-            "decks": decks_for,
+            # Un exemplaire par deck qui l'attend. Ceux restés libres ne servent
+            # qu'aux decks de l'analyse : la carte a été voulue pour les autres.
+            "to_buy": max(1, len(kept_for), line["to_buy"] + len(added)),
+            "owned": owned.get(key, 0),
+            "popularity": line["popularity"] and round(line["popularity"], 1),
+            "decks": sorted(waiting.values(),
+                            key=lambda d: (-(d["inclusion_rate"] or 0), d["name"])),
             "pinned": True,
         })
 
@@ -538,10 +564,7 @@ def compute_new_cards(user_id: int) -> dict:
         decks = _load_decks(session, user_id)
         deck_cards = _load_deck_cards(session, user_id)
         owned = _owned(session, user_id)
-        pinned = _pinned(session, user_id)
-        pinned_for = {(r.card_key, r.deck_id) for r in session.execute(text("""
-            SELECT card_key, deck_id FROM user_buylist_pinned_decks WHERE user_id = :uid
-        """), {"uid": user_id})}
+        pinned = {pin["key"]: pin["decks"] for pin in _pinned(session, user_id)}
         analyzed = _analyses(session, decks, _excluded(session, user_id), deck_cards)
         rates = taux_par_commandant(session, {d["commander"] for d in analyzed}, SEUIL_NOUVEAUTES)
         cards = nouveautes_des_decks(
@@ -550,12 +573,11 @@ def compute_new_cards(user_id: int) -> dict:
              for deck_id, listed in deck_cards.items()},
             rates, _cartes_recentes(session), SEUIL_NOUVEAUTES)
 
-    # Une carte ajoutée sans deck vaut pour tous.
-    pinned_for_all = {pin["key"] for pin in pinned if not pin["decks"]}
     for card in cards:
         k = _key(card["card_name"])
         card["owned"] = owned.get(k, 0)
-        card["pinned"] = k in pinned_for_all or (k, card["deck_id"]) in pinned_for
+        # Une carte ajoutée sans deck vaut pour tous.
+        card["pinned"] = k in pinned and (not pinned[k] or card["deck_id"] in pinned[k])
 
     return {
         "cards": cards,

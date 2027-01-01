@@ -538,20 +538,23 @@
       return;
     }
     if (!value) return;
-    host.innerHTML = !value.cards ? '' : `
+    const { cards, added } = value;
+    host.innerHTML = !cards && !added.cards ? '' : `
       <section class="panel">
         <div class="panel__head">
           <h2 class="h3" id="achats" tabindex="-1">Mes achats</h2>
-          <a class="btn btn--sm" href="${esc(value.href)}">Voir la liste</a>
+          <a class="btn btn--sm" href="${esc(cards ? value.href : added.href)}">Voir la liste</a>
         </div>
         <div class="panel__body stack-2">
-          <p class="stat__value">${eur(value.total_eur)}</p>
-          <p class="small muted">environ, pour ${plural(value.cards, 'carte')}
-            (${plural(value.copies, 'exemplaire')})</p>
+          ${cards ? `<p class="stat__value">${eur(value.total_eur)}</p>
+          <p class="small muted">environ, pour ${plural(cards, 'carte')}
+            (${plural(value.copies, 'exemplaire')})</p>` : ''}
           ${value.capped ? `<p class="xs dim">Les plus jouées parmi les ${int(value.total)} qui
             manquent à vos decks.</p>` : ''}
           ${value.unpriced ? `<p class="xs dim">Sans compter ${
             plural(value.unpriced, 'carte')} sans prix connu.</p>` : ''}
+          ${added.cards ? `<p class="small">${cards ? 'Et ' : ''}<a href="${esc(added.href)}">${
+            plural(added.cards, 'carte ajoutée', 'cartes ajoutées')} manuellement</a></p>` : ''}
         </div>
       </section>`;
   }

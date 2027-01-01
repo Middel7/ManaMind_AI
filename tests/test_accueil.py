@@ -390,7 +390,7 @@ def test_une_carte_supposee_se_verifie_tant_qu_elle_n_est_pas_enregistree(compte
 
 # ── Achats ───────────────────────────────────────────────────────────────────
 
-def test_une_carte_ajoutee_a_la_main_ne_manque_a_aucun_deck(monkeypatch):
+def test_les_cartes_ajoutees_a_la_main_se_comptent_a_part(monkeypatch):
     cartes = [{"card_name": nom, "to_buy": 2, "pinned": nom == "Island"}
               for nom in ("Island", "Sol Ring", "Brainstorm")]
     monkeypatch.setattr(accueil, "compute_buylist",
@@ -398,10 +398,11 @@ def test_une_carte_ajoutee_a_la_main_ne_manque_a_aucun_deck(monkeypatch):
     monkeypatch.setattr(accueil, "SessionLocal", nullcontext)
     monkeypatch.setattr(accueil, "_prix", lambda _session, _noms: {"Sol Ring": 1.5})
     resume = accueil.achats(1)
-    # « Les 2 plus jouées des 40 cartes qui manquent à vos decks », dit la page.
+    # « Les 2 plus jouées des 40 cartes qui manquent à vos decks », dit « Ma liste ».
     assert (resume["total"], resume["capped"]) == (40, True)
     assert (resume["cards"], resume["copies"], resume["total_eur"], resume["unpriced"]) == (
-        3, 6, 3.0, 2)
+        2, 4, 3.0, 1)
+    assert resume["added"] == {"cards": 1, "href": "/collection/buylist?vue=ajoutees"}
 
 
 # ── Installation ─────────────────────────────────────────────────────────────

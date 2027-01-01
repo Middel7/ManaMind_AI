@@ -295,6 +295,56 @@ def test_une_carte_ajoutee_couvre_les_decks_qui_l_attendent(compte):
     assert (carte["to_buy"], len(carte["decks"]), carte["popularity"]) == (3, 3, 90.0)
 
 
+def test_une_carte_ajoutee_nomme_les_decks_pour_lesquels_elle_l_a_ete(compte):
+    """Son onglet se range et se filtre par deck : « 2 à acheter » sans dire pour qui
+    n'aidait pas, et une carte déjà dans le deck n'est plus parmi ses suggestions."""
+    compte.taux = {EZURI: {"Sol Ring": 90.0}, TALRAND: {"Brainstorm": 80.0}}
+    compte.deck("a", EZURI, "Sol Ring")
+    compte.deck("b", TALRAND)
+    compte.ajoute("Sol Ring", "a", "b", "supprime")
+    carte = compte.cartes()["Sol Ring"]
+    assert [(d["deck_id"], d["commander"], d["inclusion_rate"]) for d in carte["decks"]] == [
+        ("a", EZURI, 90.0), ("b", TALRAND, None)]
+    # Un deck supprimé n'attend plus rien ; un deck écarté de l'analyse, si.
+    assert carte["to_buy"] == 2
+    compte.ecarte("b")
+    assert [d["deck_id"] for d in compte.cartes()["Sol Ring"]["decks"]] == ["a", "b"]
+
+
+def test_une_carte_ajoutee_compte_aussi_les_autres_decks_qui_la_reclament(compte):
+    """Elle quitte « Ma liste » : l'exemplaire qu'y attendait un autre deck ne se
+    comptait plus nulle part, alors que la vignette nommait les deux decks."""
+    compte.taux = {EZURI: {"Sol Ring": 90.0}}
+    compte.deck("a", EZURI)
+    compte.deck("b", TALRAND)
+    compte.ajoute("Sol Ring", "b")
+    carte = compte.cartes()["Sol Ring"]
+    assert ([d["deck_id"] for d in carte["decks"]], carte["to_buy"]) == (["a", "b"], 2)
+    # Un exemplaire libre sert au deck de l'analyse, pas à celui pour lequel on l'a voulue.
+    compte.possede("Sol Ring", 3)
+    assert compte.cartes()["Sol Ring"]["to_buy"] == 1
+
+
+def test_une_carte_ajoutee_garde_le_taux_que_montrait_sa_page(compte):
+    """Une nouveauté se choisit souvent au-delà des cartes les plus jouées, et un deck
+    peut s'écarter de l'analyse : le taux disparaissait avec eux."""
+    compte.taux = {EZURI: {f"Carte {n:03}": 60.0 - n / 10 for n in range(300)}}
+    compte.deck("a", EZURI)
+    compte.ajoute("Carte 250", "a")
+    assert compte.cartes()["Carte 250"]["decks"][0]["inclusion_rate"] == 35.0
+    compte.ecarte("a")
+    assert compte.cartes()["Carte 250"]["decks"][0]["inclusion_rate"] == 35.0
+
+
+def test_une_carte_ajoutee_garde_son_taux_quand_les_statistiques_l_ecrivent_mal(compte):
+    """« Nouveautés » la reconnaît aux lettres de son nom, et donnait donc un taux que
+    l'onglet voisin n'avait plus."""
+    compte.taux = {EZURI: {**{f"Carte {n:03}": 60.0 - n / 10 for n in range(300)}, "Selu ma": 8.2}}
+    compte.deck("a", EZURI)
+    compte.ajoute("Seluma", "a")
+    assert compte.cartes()["Seluma"]["decks"][0]["inclusion_rate"] == 8.2
+
+
 def test_une_carte_ajoutee_prend_le_nom_du_catalogue(compte):
     # La saisie n'a ni la casse, ni le verso : l'illustration et l'export les attendent.
     assert buylist.pin_card(MOI, "bilbo, luckwearer") == RECTO_VERSO
@@ -421,6 +471,11 @@ def test_un_seul_des_deux_commandants_se_compare_a_la_paire(compte):
         ("Sol Ring", [("a", paire)]), ("Seluma", [("a", paire)])]
     assert [(c["card_name"], c["deck_id"], c["commander"]) for c in compte.nouveautes()] == [
         ("Seluma", "a", paire)]
+    # Écarter le deck ne change ni le nom, ni le taux d'une carte ajoutée pour lui.
+    compte.ajoute("Seluma", "a")
+    compte.ecarte("a")
+    assert [(d["commander"], d["inclusion_rate"]) for d in compte.cartes()["Seluma"]["decks"]] == [
+        (paire, 12.0)]
 
 
 def test_les_decks_que_rien_ne_permet_de_comparer_sont_comptes(compte):

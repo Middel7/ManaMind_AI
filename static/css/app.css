@@ -1016,6 +1016,11 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .view-tab__long { display: none; }
   .view-tab__short { display: inline; }
 }
+/* A 360 px, trois intitules et leurs comptes demandaient plus que l'ecran : le
+   dernier nombre en sortait, et la rangee defile sans le montrer. */
+@media (max-width: 420px) {
+  .view-tab { gap: var(--sp-1); padding-inline: var(--sp-1); }
+}
 
 /* ═══ Analyse d'un deck ══════════════════════════════════════════════════ */
 
