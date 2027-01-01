@@ -338,7 +338,9 @@
     }
 
     return {
-      title: count > 1 ? 'Vos decks ne sont pas encore prêts à être analysés.'
+      // Seuls les plus recents sont lus ici : d'autres peuvent l'etre.
+      title: count > 1
+        ? `Vos decks ${able ? 'récents ' : ''}ne sont pas encore prêts à être analysés.`
         : 'Votre deck n’est pas encore prêt à être analysé.',
       text: 'Un deck s’analyse une fois son commandant désigné et ses cartes ajoutées.',
       links: [{ label: `Ouvrir ${decks[0].name}`, href: deckUrl(decks[0]) }] };
