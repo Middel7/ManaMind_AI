@@ -1158,10 +1158,12 @@ ruff format src/
 - **Mes achats** : un troisième onglet, « Ajoutées manuellement », sépare ce que l'on a
   choisi de ce que l'application suggère. Une carte ajoutée nomme les decks pour
   lesquels elle l'a été.
-- **Accueil** : les cartes inutilisées à rejouer passent avant les « Préconisations
-  d'achat pour vos decks ».
+- **Accueil** : les cartes inutilisées à rejouer passent avant les « Nouvelles cartes qui
+  renforceraient vos decks ».
 - **Mes decks** au téléphone : la tuile entière répond à l'appui, au lieu du seul titre.
 - **Menu** : « Trouver un commandant pour une carte ».
+- **Coin haut droit** : le numéro de version, qui valait toujours 0 en ligne, est retiré
+  avec sa route `/api/version`.
 
 ### 2026-12-31
 
