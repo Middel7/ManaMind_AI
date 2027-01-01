@@ -1,4 +1,4 @@
-/* moteur-ia.js — L'analyse par le modele entraine, au bas du diagnostic.
+/* moteur-ia.js — L'analyse par le modele entraine, sous l'analyse d'un deck.
 
    Reservee aux administrateurs : elle demande une minute de calcul et un moteur
    qui n'est charge que sur certaines machines. La page ne charge ce fichier que

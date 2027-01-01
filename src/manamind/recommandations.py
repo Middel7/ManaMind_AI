@@ -1137,10 +1137,8 @@ def recommander(session, user_id: int, deck_id: str) -> dict | None:
         deck.fiches, deck.roles,
         absentes=[Fiche(connues[p.cle].nom, connues[p.cle], taux=arrondi(p.stat.taux))
                   for p in propositions] if deck.stats else None,
-        cartes=deck.taille, identite=deck.identite, decks=deck.reference.decks,
-        cout_reference=deck.reference.commandant.cout_moyen if deck.stats else None,
-        designation=deck.reference.designation, sans_commandant=not deck.commandants,
-        atypique=deck.atypique)
+        cartes=deck.taille, identite=deck.identite, designation=deck.reference.designation,
+        sans_commandant=not deck.commandants, atypique=deck.atypique)
     return {
         "deck": {
             "deck_id": ligne.deck_id,

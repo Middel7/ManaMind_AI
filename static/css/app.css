@@ -1017,83 +1017,64 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   .view-tab__short { display: inline; }
 }
 
-/* ═══ Diagnostic d'un deck ═══════════════════════════════════════════════ */
+/* ═══ Analyse d'un deck ══════════════════════════════════════════════════ */
 
-/* Habille diagnostic.js : les constats, les volets, puis les fenetres de cartes. */
+/* Habille analyse.js : le mana, les categories, puis les fenetres de cartes. */
 
-.findings {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: var(--sp-3);
-  list-style: none;
+/* Trois colonnes : le titre a gauche, la courbe au milieu, symboles, sources,
+   terrains et cout moyen a droite. En ligne, le titre volait a la courbe toute
+   une rangee de hauteur. */
+.deep-mana {
+  display: grid; gap: var(--sp-5) var(--sp-8); align-items: center;
+  grid-template-columns: minmax(200px, 0.55fr) minmax(0, 1.45fr) max-content;
 }
-.finding {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-4);
-  border-radius: var(--r-md);
-  border: 1px solid var(--line);
-  background: var(--surface);
+.deep-mana .curve-block { max-width: none; min-width: 0; }
+.deep-mana .mana-rows { margin-left: 0; }
+/* Au telephone, le repere passe sous son chiffre : a douze pixels, il s'en detachait. */
+.deep-mana .mana-row { row-gap: 2px; }
+/* Une couleur a court de sources se dit sous les trois, d'un bord a l'autre : la
+   derniere colonne se tient a la largeur de ses chiffres. */
+.deep-mana__note { grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--sp-2); }
+.deep-mana__note .pip { flex: none; }
+/* A chaque largeur, a peu pres la hauteur de ce qui arrive : les categories, dessous
+   et souvent pretes avant, descendaient sinon de plusieurs centaines de pixels. */
+.deep-mana__wait { height: 170px; }
+/* Sous 1400 px, trois colonnes ecrasaient la courbe : le titre passe au-dessus. */
+@media (max-width: 1400px) {
+  .deep-mana { grid-template-columns: minmax(0, 1fr) max-content; }
+  .deep-mana > :first-child { grid-column: 1 / -1; }
+  .deep-mana__wait { height: 270px; }
 }
-/* Le bouton tombe au bas du constat : d'un encadre a l'autre, il s'aligne. */
-.finding > .btn { margin-top: auto; }
-.finding--watch { border-color: var(--line-accent); }
-.finding__head {
-  align-self: stretch;
-  display: flex; align-items: baseline; justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 2px var(--sp-3);
+/* Dessous, les chiffres ne laissaient plus que 20 a 30 px par barre, et leur part
+   se coupait sur deux lignes : la courbe prend alors toute la largeur. */
+@media (max-width: 1200px) {
+  .deep-mana { grid-template-columns: minmax(0, 1fr); }
+  .deep-mana__wait { height: 460px; }
 }
-/* Un mot et un pictogramme : la teinte ne fait que les souligner. */
-.finding__tag {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: var(--text-xs); font-weight: 500;
-  color: var(--accent);
-  white-space: nowrap;
+@media (max-width: 680px) {
+  .deep-mana__wait { height: 600px; }
 }
-.finding__tag svg { width: 13px; height: 13px; flex: none; }
-.finding--note .finding__tag { color: var(--info); }
-.finding__figures { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5); }
-.finding__figures dt { font-size: var(--text-xs); color: var(--text-3); }
-.finding__figures dd { font-weight: 600; font-variant-numeric: tabular-nums; }
-
-/* Les points d'appui, sans encadre : a egalite avec les constats, ils
-   noyaient ceux sur lesquels il y a quelque chose a decider. */
-.strengths {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  gap: var(--sp-3) var(--sp-6);
-}
-.strength { display: flex; align-items: flex-start; gap: var(--sp-3); }
-.strength > svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--ok); }
-
-/* La courbe garde une largeur ou ses barres se comparent encore d'un regard. */
-.deep-curve { max-width: 640px; }
-.deep-curve .curve-block { max-width: none; }
 
 /* Chaque barre de la courbe ouvre les cartes de son cout : elle se signale
    au survol, comme les lignes des categories. */
-.deep-curve .curve__bar {
+.deep-mana .curve__bar {
   cursor: pointer;
   border-radius: var(--r-sm);
   transition: background var(--dur-fast) var(--ease);
 }
-.deep-curve .curve__bar:hover { background: var(--surface); }
-.deep-curve .curve__bar:hover .curve__label { color: var(--accent); }
-
-.deep-color { display: flex; align-items: center; gap: var(--sp-2); }
+.deep-mana .curve__bar:hover { background: var(--surface); }
+.deep-mana .curve__bar:hover .curve__label { color: var(--accent); }
 
 /* Reperes de la legende, au dessin des barres qu'ils expliquent. */
 .deep-key { flex: none; height: 12px; }
 .deep-key--deck { width: 16px; border-radius: 2px; background: var(--accent); }
 .deep-key--other { width: 2px; background: var(--text); }
+.legend__item b.accent { color: var(--accent); }
 
 /* Les deux chiffres d'une ligne se lisent ensemble : celui du deck prime,
    la moyenne des autres decks reste en retrait. 68 px de .gap-row__delta ne
    tenaient pas « 46 / 31,2 » sans retour a la ligne. */
-.fold__body .gap-row__delta { width: 84px; }
+.deep-panel .gap-row__delta { width: 84px; }
 
 /* Les noms de categorie sont plus longs que ceux des familles : a 190 px,
    « Terrains et synergies de terrain » se coupait. */
@@ -1130,6 +1111,14 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 }
 .deep-row:hover { background: var(--surface); }
 .deep-row:hover .gap-row__label { color: var(--accent); }
+
+/* L'interaction suit le classement sans en faire partie : un filet et un
+   intertitre l'en detachent, sinon elle passait pour les rangs 16 a 18. */
+.deep-panel__always {
+  margin-top: var(--sp-4); padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+}
+.deep-panel__foot { margin-top: var(--sp-4); }
 
 /* La fenetre des cartes d'une categorie oppose deux listes : celles du deck
    et celles qui lui manquent, cote a cote sur presque toute la largeur. */

@@ -477,11 +477,11 @@ def api_game_changers(request: Request, identity: str = Query(""),
 
 @router.get("/api/v2/decks/{deck_id}/categories")
 def api_deck_categories(deck_id: str, request: Request) -> Response:
-    """Analyse poussée : les cartes du deck par catégorie, face aux decks similaires.
+    """Les cartes du deck par catégorie et par coût, face aux decks similaires.
 
     Les decks similaires sont les decks publics du même commandant. Un
-    commandant absent de la base publique n'est pas une erreur : la réponse
-    porte alors zéro deck et aucune catégorie, et la page le dit.
+    commandant absent de la base publique n'est pas une erreur : la réponse ne
+    porte alors aucune catégorie, et la page montre les rôles du deck à la place.
     """
     user = _user(request)
 

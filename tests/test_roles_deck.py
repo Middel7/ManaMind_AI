@@ -244,8 +244,11 @@ def test_sources_de_mana():
                    "then shuffle.", "Land") == {"G", "U"}
     assert sources("Search your library for a basic land card, put it onto the battlefield tapped, "
                    "then shuffle.", "Land") == {TOUTES}
-    # Chercher un terrain avec un sort n'est pas en être un.
+    # Chercher un terrain avec un sort n'est pas en être un, ni payer un coût additionnel.
     assert sources("Search your library for a basic land card.", "Sorcery") == frozenset()
+    assert sources("You may pay an additional {1}{B} as you cast this spell.",
+                   "Instant") == frozenset()
+    assert sources("Whenever you tap a land for mana, that player adds {G}.", "Artifact") == {"G"}
     assert sources(None, "Creature — Elf") == frozenset()
 
 

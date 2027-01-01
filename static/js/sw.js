@@ -12,9 +12,9 @@
  * qu'un filet pour le hors-ligne.
  */
 
-// mm-3 : la refonte retire des scripts et des pages, dont l'ancien cache
-// gardait la copie.
-const VERSION = 'mm-3';
+// mm-4 : l'analyse d'un deck change de script, et l'ancien cache gardait la copie
+// de celui qu'il remplace.
+const VERSION = 'mm-4';
 const SHELL = `shell-${VERSION}`;
 
 // Le socle du front, pour que la page hors-ligne garde la charte meme sans
