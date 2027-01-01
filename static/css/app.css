@@ -1220,6 +1220,16 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
   max-width: 100%; white-space: normal;
 }
 
+/* Un Game Changer se reconnait au coin de l'illustration. Plus haut, sa pastille
+   couvrirait le nom, que certaines editions impriment sur deux lignes ; plus bas,
+   le texte. */
+:is(.mtg-card__frame, .cmd-portrait) > .badge--gc {
+  position: absolute; top: 15%; left: 6px;
+  box-shadow: var(--shadow-sm);
+}
+/* Celle du nom ne sert qu'aux vues dont l'image est trop petite pour la porter. */
+.mtg-card__name > .badge--gc { display: none; }
+
 .mtg-card__foot {
   /* Les details de la vignette suivent sa largeur, pas celle de l'ecran : le
      zoom des cartes la fait varier du simple au quadruple sur un meme ecran. */
@@ -1539,6 +1549,16 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .badge--danger { border-color: rgba(229, 105, 94, 0.35); background: var(--danger-wash); color: var(--danger); }
 .badge--info   { border-color: rgba(123, 176, 232, 0.35); background: var(--info-wash); color: var(--info); }
 
+/* Game Changer : un fond plein. Dore sur sombre, le mot se fondait dans le bord
+   noir des cartes. */
+.badge--gc {
+  position: relative;
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-weight: 700;
+}
+
 .badge--common   { color: var(--rarity-common); }
 .badge--uncommon { color: var(--rarity-uncommon); }
 .badge--rare     { color: var(--rarity-rare);  border-color: rgba(217, 190, 114, 0.3); }
@@ -1551,7 +1571,7 @@ a.stat:hover { border-color: var(--line-strong); background: var(--surface-2); }
 
 /* Le titre d'une carte ouvre sa fiche, partout ou il parait. */
 .deck-line__name { cursor: pointer; }
-.mtg-card__name:hover,
+.mtg-card__name:hover > .clamp-2,
 .deck-line__name:hover { text-decoration: underline; }
 
 .card-detail { display: flex; gap: var(--sp-5); align-items: flex-start; flex-wrap: wrap; }

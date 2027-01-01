@@ -600,6 +600,7 @@ Cinq destinations (Accueil, Ma collection, Mes decks, Améliorer, Buylist), puis
 
 - **Une action dominante par vignette** ; les autres dans le menu « … » (feuille au téléphone).
 - **Rien n'est écrit sous une carte que l'on a**, libre ou déjà utilisée : son statut allongeait chaque vignette. L'illustration ne signale que ce qui demande l'attention : « À vérifier » partout, « Non possédée » ou « 1 possédée sur 2 » là où l'on compose un deck (variantes `deck` et `analysis`), sauf `gap: false` quand l'écran le dit déjà. Les filtres et la fiche d'une carte gardent tout le reste.
+- **Un Game Changer porte une pastille « GC »**, au coin de l'illustration, sous le bandeau du nom. `MM.img.frame` la pose dès que la carte a `game_changer` : toute route qui rend des cartes à dessiner donne ce champ. Quand l'image est trop petite (vue en liste de la collection, suggestions de saisie, « Cette session », lignes d'un import, deck en création, combos, remplacements du moteur), elle suit le nom, par `MM.gameChanger`. Seul le choix d'une édition s'en passe : la carte y est déjà nommée au-dessus.
 - Le réglage nomme toujours sa destination, à l'écran et pour les lecteurs d'écran (« Ajouter un exemplaire de Sol Ring à ma collection »).
 - Une seule écoute, dans le socle, fait l'appel, met à jour toutes les vignettes de la carte et émet `mm:card-change`. Une page n'applique jamais elle-même la différence.
 - `MM.cardTile` lève une erreur si la variante manque : une vignette sans variante perdrait ses boutons en silence.
@@ -1154,6 +1155,10 @@ ruff format src/
 - **Vignettes** : plus de mention de disponibilité sous les cartes. L'illustration ne
   signale que ce qui est à vérifier et, là où l'on compose un deck, ce que l'on ne
   possède pas.
+- **Game Changers** : une pastille « GC » dorée sous le nom de la carte, partout où elle
+  se montre. Écrite en doré sur sombre au bas de l'image, elle passait inaperçue ; elle
+  manquait aux cartes cherchées par leur nom, à celles d'un commandant, aux collections à
+  thème et aux lignes d'un import.
 
 **Retours sur l'interface** — après une première utilisation de la refonte.
 

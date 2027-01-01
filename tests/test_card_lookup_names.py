@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import re
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from manamind.card_commander_matcher import card_lookup_names
+from manamind.disponibilite import Inventaire
+from manamind.routers import collection_v2
 from manamind.routers.collection_v2 import _motif, _saisie
 
 
@@ -67,3 +71,26 @@ def test_trois_lettres_restent_a_la_portee_de_l_index(tape):
 
 def test_la_recherche_exige_une_session(client: TestClient):
     assert client.get("/api/v2/cards/suggest?q=sol").status_code == 401
+
+
+def test_la_recherche_dit_quelles_cartes_sont_des_game_changers(client: TestClient, monkeypatch):
+    """Ses résultats se dessinent tels quels : sans ce champ, aucun n'avait sa pastille."""
+    colonnes = dict.fromkeys(("printed_name", "scryfall_id", "set_code", "collector_number",
+                              "rarity", "image_small", "image_normal", "type_line", "mana_cost",
+                              "mana_value", "color_identity"))
+    lignes = [SimpleNamespace(**colonnes, name=nom, game_changer=marque)
+              for nom, marque in (("Mystical Tutor", True), ("Idyllic Tutor", False))]
+    lues = []
+
+    class Base:
+        def execute(self, requete, *_):
+            lues.append(str(requete))
+            return SimpleNamespace(fetchall=lambda: lignes)
+
+    monkeypatch.setattr(collection_v2, "_user", lambda _: {"id": 1})
+    monkeypatch.setattr(collection_v2, "SessionLocal", lambda: nullcontext(Base()))
+    monkeypatch.setattr(collection_v2.Inventaire, "charger", lambda *_: Inventaire({}, {}))
+    cartes = client.get("/api/v2/cards/suggest?q=tutor").json()["cards"]
+    assert [(carte["name"], carte["game_changer"]) for carte in cartes] == [
+        ("Mystical Tutor", True), ("Idyllic Tutor", False)]
+    assert "c.game_changer" in lues[0]

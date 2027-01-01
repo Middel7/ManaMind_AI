@@ -235,11 +235,15 @@
   function portraits(entry) {
     const cards = entry.commander_cards;
     return `<div class="cmd-portraits ${cards.length > 1 ? 'cmd-portraits--pair' : ''}">${
-      cards.map((name, index) => `
+      cards.map((name, index) => {
+        const changer = entry.commander_game_changers[index];
+        return `
         <button class="cmd-portrait" type="button" data-card-detail="${esc(name)}"
-                aria-label="Voir la fiche de ${esc(name)}">${
-          MM.img.frame({ card_name: name, image_normal: entry.commander_images[index] })
-        }</button>`).join('')}</div>`;
+                aria-label="Voir la fiche de ${esc(name)}${changer ? ', Game Changer' : ''}">${
+          MM.img.frame({ card_name: name, image_normal: entry.commander_images[index],
+                         game_changer: changer })
+        }</button>`;
+      }).join('')}</div>`;
   }
 
   /** Ses couleurs, ce que l'on sait de lui, et s'il mene deja un de vos decks. */

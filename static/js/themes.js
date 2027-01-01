@@ -246,7 +246,8 @@
             <article class="mtg-card" data-name="${esc(card.name)}">
               <div class="mtg-card__frame" title="Ouvrir la fiche de ${esc(card.name)}">${
                 MM.img.frame({ card_name: card.name, image_normal: card.image_normal,
-                               image_small: card.image_small }, { size: 'small' })}</div>
+                               image_small: card.image_small, game_changer: card.game_changer },
+                             { size: 'small' })}</div>
               <div class="mtg-card__foot"><div class="mtg-card__head">
                 <button class="mtg-card__name" type="button"
                   ><span class="clamp-2">${esc(card.name)}</span></button></div></div>

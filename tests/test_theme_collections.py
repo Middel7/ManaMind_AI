@@ -1,10 +1,12 @@
 """Collections à thème : traduction des critères et routes réservées."""
 from __future__ import annotations
 
+from contextlib import nullcontext
+
 import pytest
 from fastapi.testclient import TestClient
 
-from manamind import collection_store
+from manamind import collection_store, theme_collections
 from manamind.theme_collections import (
     CriteriaError, build_where, clean_definition, merge_by_illustration)
 
@@ -96,6 +98,23 @@ def test_routes_fermees_sans_session(client: TestClient, method, url):
 def test_pages_servies(client: TestClient):
     assert client.get("/collection/themes").status_code == 200
     assert client.get("/collection/themes/3").status_code == 200
+
+
+def test_un_game_changer_garde_sa_marque_dans_la_collection_et_son_apercu(monkeypatch):
+    attendu = {"Worldly Tutor": True, "Diabolic Tutor": False}
+    vides = dict.fromkeys(("scryfall_id", "set_name", "rarity", "released_at", "image_small",
+                           "image_normal", "price", "cardmarket_id", "illustration_id"))
+    editions = [{**vides, "card_id": rang, "name": nom, "game_changer": marque, "set_code": "DMR",
+                 "collector_number": str(rang)}
+                for rang, (nom, marque) in enumerate(attendu.items())]
+    monkeypatch.setattr(theme_collections, "SessionLocal", nullcontext)
+    monkeypatch.setattr(theme_collections, "_editions", lambda *_: editions)
+    monkeypatch.setattr(theme_collections, "_owned_copies", lambda *_: {})
+    monkeypatch.setattr(theme_collections, "_local_names", lambda *_: {})
+    page = theme_collections.evaluate(None, 1, {"language": "en"})
+    assert {c["name"]: c["game_changer"] for c in page["cards"]} == attendu
+    apercu = theme_collections.preview(1, {"language": "en"})
+    assert {c["name"]: c["game_changer"] for c in apercu["sample"]} == attendu
 
 
 # ── Regroupement par illustration ────────────────────────────────────────────

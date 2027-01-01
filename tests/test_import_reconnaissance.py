@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from manamind.deck_import import resolver
-from manamind.deck_import.catalogue import Card, Printing, Reading, fold, merged, name_keys, spellings
+from manamind.deck_import.catalogue import (
+    Card, Catalogue, Printing, Reading, fold, merged, name_keys, spellings)
 from manamind.deck_import.models import ResolutionStatus, Zone
 from manamind.deck_import.parsers.registry import parse
 
@@ -30,6 +32,7 @@ class _Carte:
     texte: str = ""
     # (édition, numéro, identifiant, numérique)
     impressions: list[tuple] = field(default_factory=list)
+    game_changer: bool = False
 
 
 CARTES = [
@@ -43,7 +46,8 @@ CARTES = [
     _Carte("Fire // Ice", "Feu // Glace", 3000, "Instant // Instant",
            impressions=[("mh2", "290", "mh2-290", False)]),
     _Carte("Sprout", "Bourgeonnement", 9000, impressions=[("inv", "20", "inv-20", False)]),
-    _Carte("Burgeoning", "Bourgeonnement", 896, impressions=[("sth", "104", "sth-104", False)]),
+    _Carte("Burgeoning", "Bourgeonnement", 896, impressions=[("sth", "104", "sth-104", False)],
+           game_changer=True),
     _Carte("Forge Neverwinter Charlatan", "", 5000, impressions=[("hbg", "7", "hbg-7", True)]),
     _Carte("Lightning Bolt", "Foudre", 5, impressions=[("akr", "160", "akr-160", True),
                                                       ("2x2", "117", "2x2-117", False)]),
@@ -60,7 +64,7 @@ class FauxCatalogue:
     """Les mêmes lectures que le vrai catalogue, sans base de données."""
 
     def __init__(self) -> None:
-        self.cards = {c.nom: Card(number, f"oracle-{number}", c.nom, c.rang)
+        self.cards = {c.nom: Card(number, f"oracle-{number}", c.nom, c.rang, c.game_changer)
                       for number, c in enumerate(CARTES, 1)}
         self.printings = [
             Printing(number * 10 + rank, identifier, self.cards[c.nom], set_code, collector,
@@ -175,6 +179,27 @@ def test_un_nom_partage_retient_la_carte_la_plus_jouee():
     entree = _seule("1 Bourgeonnement")
     assert entree.resolution_status is ResolutionStatus.PROBABLE_MATCH
     assert [a["name"] for a in entree.alternatives] == ["Burgeoning", "Sprout"]
+
+
+def test_une_carte_retenue_ou_proposee_dit_si_c_est_un_game_changer():
+    """La page dessine ces lignes sans relire le catalogue."""
+    ligne = _seule("1 Bourgeonnement").to_dict()
+    assert (ligne["canonical_name"], ligne["game_changer"]) == ("Burgeoning", True)
+    assert [a["game_changer"] for a in ligne["alternatives"]] == [True, False]
+    assert _seule("1 Sol Ring").to_dict()["game_changer"] is False
+
+
+def test_le_catalogue_lit_quelles_cartes_sont_des_game_changers():
+    lues = []
+
+    class Base:
+        def execute(self, requete, _):
+            lues.append(str(requete))
+            return SimpleNamespace(fetchall=lambda: [SimpleNamespace(
+                card_id=1, oracle_id="o", name="Rhystic Study", edhrec_rank=1, game_changer=True)])
+
+    assert Catalogue(Base()).by_oracle("o").game_changer is True
+    assert "c.game_changer" in lues[0]
 
 
 def test_l_edition_departage_deux_cartes_du_meme_nom():

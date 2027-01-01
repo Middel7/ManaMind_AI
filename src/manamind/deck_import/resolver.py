@@ -332,6 +332,7 @@ def _apply(line: _Line, on_paper: set[int]) -> None:
     chosen = paper[0]
     entry.canonical_name = chosen.card.name
     entry.oracle_id = chosen.card.oracle_id
+    entry.game_changer = chosen.card.game_changer
     if entry.review_state == "ambiguous":
         entry.alternatives = [_option(candidate) for candidate in paper]
     if chosen.printing:
@@ -366,6 +367,7 @@ def _option(candidate: _Candidate) -> dict:
     return {
         "name": candidate.card.name,
         "oracle_id": candidate.card.oracle_id,
+        "game_changer": candidate.card.game_changer,
         "reason": candidate.reason,
         "scryfall_id": printing.scryfall_id if printing else None,
         "set_code": printing.set_code.upper() if printing else None,

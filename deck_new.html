@@ -373,7 +373,8 @@
           <div class="stack-2">
             <p class="small muted">${leads.length ? `${identity
               ? MM.img.pips(MM.mana.COLORS.filter((color) => identity.includes(color))) : ''}
-              Commandant : ${esc(MM.leadFirst(deck))}` : 'Sans commandant'}</p>
+              Commandant : ${esc(MM.leadFirst(deck))}
+              ${leads.map((card) => MM.gameChanger(card)).join('')}` : 'Sans commandant'}</p>
             <p><span class="stat__value" id="total"></span>
               <span class="small muted" id="unit"></span></p>
             <p class="small" id="left"></p>
@@ -449,6 +450,7 @@
     return `
       <li class="compo-line">
         <button class="deck-line__name" type="button">${esc(name)}</button>
+        ${MM.gameChanger(card)}
         ${isLead(name) ? '<span class="badge badge--warn">Commandant</span>' : `
           ${card.quantity > 1 || repeatable(card)
             ? MM.quantity('deck', { name, value: card.quantity }) : ''}

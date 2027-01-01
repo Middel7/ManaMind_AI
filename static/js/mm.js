@@ -284,6 +284,16 @@
 
   /* ══ Images de cartes ══════════════════════════════════════════════════ */
 
+  const GC_HINT = 'Game Changer : carte de la liste officielle, prise en compte par le bracket';
+  const GC_SHORT = '<span aria-hidden="true">GC</span><span class="sr-only">Game Changer</span>';
+
+  /** La pastille d'un Game Changer, vide pour une autre carte. Deux lettres : en
+   *  entier, le mot couvrait la moitie d'une vignette de telephone. La fiche de la
+   *  carte l'ecrit (`full`). */
+  MM.gameChanger = (card, { full = false } = {}) => (card.game_changer
+    ? `<span class="badge badge--gc" title="${GC_HINT}">${full ? 'Game Changer' : GC_SHORT}</span>`
+    : '');
+
   MM.img = {
     /** L'illustration seule, cadrage panoramique — pour les visuels de fond. */
     art(item) {
@@ -322,21 +332,23 @@
       return stored || MM.img.scryfall(item, size) || null;
     },
 
-    /** Vignette de carte, avec repli lisible quand l'image manque. */
+    /** Vignette de carte, avec repli lisible quand l'image manque. La pastille d'un
+     *  Game Changer vient avec l'image : aucun ecran n'a a y penser. */
     frame(item, { size = 'normal', lazy = true } = {}) {
       const src = MM.img.card(item, size);
+      const mark = MM.gameChanger(item);
       if (src) {
         // `data-card` porte de quoi retenter ailleurs : une URL enregistree
         // peut ne plus repondre, et le filet de MM.boot s'en sert.
         return `<img src="${esc(src)}" alt="${esc(item.card_name || '')}"
                   data-card="${esc(item.card_name || '')}"
                   ${item.scryfall_id ? `data-scryfall="${esc(item.scryfall_id)}"` : ''}
-                  ${lazy ? 'loading="lazy" decoding="async"' : ''}>`;
+                  ${lazy ? 'loading="lazy" decoding="async"' : ''}>${mark}`;
       }
       return `<div class="mtg-card__fallback">
                 <span class="strong">${esc(item.card_name || 'Carte inconnue')}</span>
                 <span class="xs dim">Illustration indisponible</span>
-              </div>`;
+              </div>${mark}`;
     },
 
     pips(colors) {
@@ -1708,6 +1720,7 @@
             <span class="grow truncate">${esc(card.name || card.card_name)}${
               card.printed_name && card.printed_name !== card.name
                 ? ` <span class="dim">${esc(card.printed_name)}</span>` : ''}</span>
+            ${MM.gameChanger(card)}
             ${card.set_code ? `<span class="xs dim">${esc(String(card.set_code).toUpperCase())}</span>` : ''}
           </button>`);
         button.addEventListener('click', () => {
@@ -2429,16 +2442,12 @@
      c'est ce qui permet de n'en redessiner qu'une apres un reglage. */
   const TILE_PARTS = {
     badges(entry) {
-      const { item, options } = entry;
+      const { options } = entry;
       const badges = [];
       const gap = tileGap(entry);
       if (gap) {
         badges.push(`<span class="badge ${gap.kind === 'missing' ? '' : 'badge--warn'}"
           title="${esc(gap.hint)}">${esc(gap.label)}</span>`);
-      }
-      if (item.game_changer) {
-        badges.push(`<span class="badge badge--warn" title="Carte de la liste officielle des `
-          + 'Game Changers, prise en compte par le bracket">Game Changer</span>');
       }
       if (options.flag) {
         badges.push(`<span class="badge badge--ok"
@@ -2576,7 +2585,7 @@
         <div class="mtg-card__foot">
           <div class="mtg-card__head">
             <button class="mtg-card__name" type="button" title="${esc(name)}"
-              ><span class="clamp-2">${esc(name)}</span></button>
+              ><span class="clamp-2">${esc(name)}</span>${MM.gameChanger(item)}</button>
             ${tileMenu(entry).length ? `
               <button class="mtg-card__more" type="button" data-tile-menu
                       aria-haspopup="menu" aria-expanded="false"
@@ -2908,7 +2917,7 @@
 
       const tags = [];
       if (card.can_lead) tags.push('<span class="badge">Peut être commandant</span>');
-      if (card.game_changer) tags.push('<span class="badge badge--warn">Game Changer</span>');
+      if (card.game_changer) tags.push(MM.gameChanger(card, { full: true }));
       if (card.popularity_rank) {
         tags.push(`<span class="badge badge--info"
           title="Rang de popularité dans les decks publics, du plus joué au moins joué"

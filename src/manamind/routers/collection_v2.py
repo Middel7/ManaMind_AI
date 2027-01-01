@@ -332,7 +332,7 @@ def api_card_suggest(
                            c.edhrec_rank ASC NULLS LAST, c.name) AS rang
                 FROM (
                     SELECT c.id, c.name, c.normalized_name, c.type_line, c.mana_cost,
-                           c.mana_value, c.color_identity, c.edhrec_rank,
+                           c.mana_value, c.color_identity, c.edhrec_rank, c.game_changer,
                            -- Trouvée en anglais, la carte n'a que faire de son
                            -- nom portugais.
                            CASE WHEN i.rang < 4 OR {dedans} = 0
@@ -400,6 +400,7 @@ def api_card_suggest(
             "mana_cost": r.mana_cost or "",
             "mana_value": r.mana_value,
             "color_identity": list(r.color_identity or []),
+            "game_changer": bool(r.game_changer),
             **inventaire.champs(r.name),
         }
         for r in rows

@@ -29,9 +29,9 @@ CELUI_QUI_CHERCHE, VOISIN, SANS_RIEN = 2, 1, 3
 
 # ── Un catalogue et des statistiques de poche ────────────────────────────────
 
-def _carte(nom, couleurs="", prix=None, type_line="Creature"):
+def _carte(nom, couleurs="", prix=None, type_line="Creature", game_changer=False):
     return Ligne(name=nom, normalized_name=normalize_card_name(nom), type_line=type_line,
-                 color_identity=list(couleurs), price=prix)
+                 color_identity=list(couleurs), game_changer=game_changer, price=prix)
 
 
 def _commandant(nom, decks, **taux):
@@ -43,11 +43,13 @@ def _commandant(nom, decks, **taux):
 
 
 CATALOGUE = [
-    _carte("Atraxa", "WUBG", 10), _carte("Krark", "R", 1), _carte("Sakashima", "U", 2),
+    _carte("Atraxa", "WUBG", 10), _carte("Krark", "R", 1),
+    _carte("Sakashima", "U", 2, game_changer=True),
     _carte("Minsc & Boo, Timeless Heroes", "RG", 3),
     _carte("Esika // The Prismatic Bridge", "WUBRG", 4),
     _carte("Henzie \"Toolbox\" Torre", "BRG", 1),
-    _carte("Etude", "U", 30, "Enchantment"), _carte("Dime", "W", 20, "Enchantment"),
+    _carte("Etude", "U", 30, "Enchantment", game_changer=True),
+    _carte("Dime", "W", 20, "Enchantment"),
     _carte("Eclair", "R", 5, "Instant"), _carte("Elfe", "G", 2),
     _carte("Pont // Verso", "U", 8), _carte("Banale", "", 50, "Artifact"),
     _carte("Island", "U", 1, "Basic Land — Island"),
@@ -444,6 +446,30 @@ def test_le_detail_garde_ce_que_lit_la_creation_d_un_deck(session):
     entree = commandants_de_la_collection(session, CELUI_QUI_CHERCHE)["commanders"][0]
     assert {"commander", "commander_image", "card_count", "total_value"} <= entree.keys()
     assert composition(session, SANS_RIEN, "Personne") is None
+
+
+def test_les_game_changers_sont_marques_partout_ou_un_commandant_montre_des_cartes(session):
+    """Ces vignettes se dessinent telles quelles, sans repasser par le catalogue :
+    la pastille y manquait."""
+    def marquees(cartes):
+        return {c["card_name"] for c in cartes if c["game_changer"]}
+
+    _collection(session, ("Etude", 1), ("Dime", 1))
+    _deck(session, "a", "Krark & Sakashima", "Etude", "Eclair")
+    assert marquees(composition(session, CELUI_QUI_CHERCHE, "Atraxa", "all")["owned"]) == {"Etude"}
+    assert marquees(composition(session, CELUI_QUI_CHERCHE, "Atraxa")["elsewhere"]) == {"Etude"}
+    assert marquees(composition(session, SANS_RIEN, "Atraxa")["missing"]) == {"Etude"}
+
+    atraxa, = _remplacants(candidate="Atraxa")["candidates"]
+    assert marquees(atraxa["cards"]["kept"]) == {"Etude"}
+    assert marquees(atraxa["cards"]["color"]) == set()
+    _deck(session, "b", "Krark & Sakashima", "Dime")
+    atraxa, = _remplacants(candidate="Atraxa", deck_id="b")["candidates"]
+    assert marquees(atraxa["missing_cards"]) == {"Etude"}
+
+    # Le commandant aussi, et dans une paire la bonne carte des deux.
+    assert composition(session, SANS_RIEN, "Krark & Sakashima")["commander_game_changers"] == [
+        False, True]
 
 
 def test_un_deck_a_terminer_recoit_les_cartes_qui_lui_manquent_encore(session, monkeypatch):

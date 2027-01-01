@@ -119,6 +119,27 @@ def test_chaque_zone_de_la_vignette_a_son_style():
     assert [zone for zone in sorted(zones) if f".mtg-card__{zone} " not in styles] == []
 
 
+def test_un_ecran_qui_dessine_une_carte_dit_si_c_est_un_game_changer():
+    """`MM.img.frame` pose la pastille d'après ce champ : un écran qui énumère les
+    autres sans lui la perdrait. Seules les éditions d'une même carte, dans sa
+    fiche, s'en passent : la pastille est déjà au-dessus."""
+    appels = [(fichier.name, champs) for fichier in (*PAGES, *SCRIPTS) for champs in re.findall(
+        r"MM\.img\.frame\(\{(.*?)\}", fichier.read_text(encoding="utf-8"), re.DOTALL)]
+    assert {"commandants.js", "themes.js", "collection_theme.html"} <= {nom for nom, _ in appels}
+    assert [nom for nom, champs in appels
+            if "..." not in champs and "game_changer" not in champs] == ["mm.js"]
+
+
+def test_une_miniature_de_carte_a_sa_pastille_a_cote_du_nom():
+    """Écrite à la main, elle ne passe pas par `MM.img.frame` : l'import et les
+    remplacements du moteur avaient été oubliés."""
+    miniatures = {fichier.name: source for fichier in (*PAGES, *SCRIPTS)
+                  for source in [fichier.read_text(encoding="utf-8")]
+                  if re.search(r'<img class="[\w-]+__thumb"', source)}
+    assert {"collection_import.html", "moteur-ia.js"} <= set(miniatures)
+    assert [nom for nom, source in miniatures.items() if "MM.gameChanger(" not in source] == []
+
+
 def test_chaque_appel_a_une_route(client):
     """Verbe compris : une route qui change de méthode casse la page sans bruit."""
     import server

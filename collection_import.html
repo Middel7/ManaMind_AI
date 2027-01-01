@@ -664,7 +664,7 @@
             ${thumb({ ...line.entry, name: nameOf(line) })}
             <div>
               <p class="label">Commandant détecté</p>
-              <p class="strong">${esc(nameOf(line))}</p>
+              <p class="strong">${esc(nameOf(line))} ${MM.gameChanger(line.entry)}</p>
               <p class="xs muted">${line.entry.tags.includes('commandant_deduit')
                 ? 'Repéré à sa place dans la liste' : 'Désigné comme commandant dans la liste'}</p>
             </div>
@@ -747,7 +747,8 @@
       <li class="row import-line" tabindex="-1" data-row="${index}" ${line.dropped ? 'data-dropped' : ''}>
         ${lost ? '<span class="row__thumb"></span>' : thumb({ ...entry, name })}
         <div class="row__main">
-          <p class="row__title"><span class="num">${fmt.int(entry.quantity)}&nbsp;×</span> ${esc(name)}</p>
+          <p class="row__title"><span class="num">${fmt.int(entry.quantity)}&nbsp;×</span> ${esc(name)}
+            ${MM.gameChanger(entry)}</p>
           ${facts.length ? `<p class="row__sub">${esc(facts.join(' · '))}</p>` : ''}
         </div>
         <div class="row__aside">
@@ -787,7 +788,7 @@
               data-rank="${rank}" aria-pressed="${kept}">
         ${thumb(card)}
         <span class="grow">
-          <span class="import-choice__name">${esc(card.name)}</span>
+          <span class="import-choice__name">${esc(card.name)} ${MM.gameChanger(card)}</span>
           <span class="import-choice__text">${esc([card.reason, status].filter(Boolean).join(' · '))}</span>
         </span>
         ${kept && line.done ? icons.check : ''}
