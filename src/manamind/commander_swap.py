@@ -252,7 +252,7 @@ def suggest_swaps(
             hors_couleurs = sum(not c.carte.couleurs <= retenu.commandant.couleurs for c in notees)
             absentes = manquantes(ref, retenu.commandant, positions, missing_min_inclusion)
             # Une carte que l'on a déjà, libre, s'ajoute sans rien acheter. Une carte
-            # supposée n'est pas déduite, comme dans Mes achats : elle reste à vérifier.
+            # supposée n'est pas déduite, comme dans la Buylist : elle reste à vérifier.
             a_acheter = [ref.cartes[p] for p, _ in absentes
                          if not inventaire.faits(ref.cartes[p].nom).libres]
             ligne = {

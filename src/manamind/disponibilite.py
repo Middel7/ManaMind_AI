@@ -59,7 +59,7 @@ def cle(nom: str | None) -> str:
     """
     nom = nom or ""
     # Seul un nom accentué a besoin de la normalisation Unicode : la réserver à
-    # ceux-là retire un tiers du temps de « Mes achats ».
+    # ceux-là retire un tiers du temps de la Buylist.
     simple = nom.strip().lower() if nom.isascii() else normalize_card_name(nom)
     return simple.split(" // ")[0].split(" / ")[0].strip()
 

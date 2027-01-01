@@ -94,7 +94,7 @@ def nouveautes_des_decks(decks: Iterable[dict], dans: dict[str, set[str]],
 
     Une ligne par carte et par deck : chaque commandant qui joue la carte dans
     au moins `seuil` % de ses decks a la sienne, à son propre taux. C'est la
-    liste de la page des achats, et le nombre que l'accueil annonce.
+    liste de la Buylist, et le nombre que l'accueil annonce.
 
     `dans` donne les clés compactes des cartes de chaque deck, `taux` le
     résultat de `taux_par_commandant`.

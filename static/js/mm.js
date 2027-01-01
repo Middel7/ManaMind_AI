@@ -73,7 +73,7 @@
       + encodeURIComponent(location.pathname + location.search + location.hash);
   }
 
-  /* Ce qui change la collection, un deck ou les achats. Une page rendue telle
+  /* Ce qui change la collection, un deck ou la Buylist. Une page rendue telle
      quelle par « Precedent » montre des quantites d'avant ces changements : la
      marque, commune aux onglets du navigateur, lui dit de se relire. */
   const CHANGES = new RegExp('^/api/(v2/(collection|decks|buylist|themes|cards/.+/printing)|precons'
@@ -818,7 +818,7 @@
         { key: 'collection', label: 'Ma collection', href: '/collection', icon: 'collection' },
         { key: 'decks', label: 'Mes decks', href: '/decks', icon: 'decks' },
         { key: 'improve', label: 'Améliorer', href: '/analyse', icon: 'chart' },
-        { key: 'buy', label: 'Mes achats', href: '/collection/buylist', icon: 'cart' },
+        { key: 'buy', label: 'Buylist', href: '/collection/buylist', icon: 'cart' },
       ],
     },
     {
@@ -882,7 +882,7 @@
     { key: 'collection', label: 'Collection', href: '/collection', icon: 'collection' },
     { key: 'improve', label: 'Améliorer', href: '/analyse', icon: 'chart', primary: true },
     { key: 'decks', label: 'Decks', href: '/decks', icon: 'decks' },
-    { key: 'buy', label: 'Achats', href: '/collection/buylist', icon: 'cart' },
+    { key: 'buy', label: 'Buylist', href: '/collection/buylist', icon: 'cart' },
   ];
 
   const isAdmin = (user) => Boolean(user && user.role === 'admin');
@@ -2389,7 +2389,7 @@
       href: `/cartes/commandant?card=${encodeURIComponent(name)}` }),
     // Ne se propose que la ou l'ecran sait si la carte est deja dans la liste.
     buylist: ({ options }) => (options.buylist == null ? null : {
-      label: options.buylist ? 'Retirer de mes achats' : 'Ajouter à mes achats',
+      label: options.buylist ? 'Retirer de ma buylist' : 'Ajouter à ma buylist',
       icon: options.buylist ? 'check' : 'cart', act: 'buylist' }),
   };
 
@@ -2541,7 +2541,7 @@
    *   primary {string|object} remplace l'action dominante de la variante
    *   menu    {Array}    actions propres a l'ecran, en tete du menu
    *   without {Array}    actions communes a ne pas proposer ici
-   *   buylist {boolean|null} la carte est-elle dans les achats ; null : inconnu
+   *   buylist {boolean|null} la carte est-elle dans la Buylist ; null : inconnu
    *   data    {object}   attributs data-* poses sur la vignette
    *
    * Une action s'ecrit { label, act, icon, hint, href, external, danger } ;
@@ -2992,7 +2992,7 @@
           <button class="btn btn--sm btn--ghost" type="button" data-pick-cancel>Annuler</button>
         </div>` : `
         <p class="xs dim card-detail__hint">L’édition choisie se montre partout où cette
-          carte n’est pas un exemplaire de votre collection : decks, analyses, achats.
+          carte n’est pas un exemplaire de votre collection : decks, analyses, buylist.
           ${preferred ? `<button class="btn btn--sm btn--ghost" type="button" data-pref-reset
             >Revenir au choix automatique</button>` : ''}</p>`;
 

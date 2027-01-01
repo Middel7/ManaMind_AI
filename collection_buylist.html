@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>ManaMind — Mes achats</title>
+<title>ManaMind — Buylist</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#08080C">
 <meta name="mobile-web-app-capable" content="yes">
@@ -77,7 +77,7 @@
        est calcule, les filtres plus bas ne changent que l'affichage. -->
   <div class="between buy-head">
     <div class="stack-2 grow">
-      <h1 class="h2">Mes achats</h1>
+      <h1 class="h2">Buylist</h1>
       <p class="muted small">Ce qui manque à vos decks, les nouveautés que jouent leurs commandants
         et vos propres choix.</p>
     </div>
@@ -86,7 +86,7 @@
               title="Choisir les decks dont la liste propose les cartes manquantes"
         >Decks analysés <span class="chip__count" id="decksCount">…</span></button>
       <button class="btn btn--sm btn--primary" type="button" data-act="add"
-              title="Ajouter une carte à la main : elle reste dans vos achats jusqu’à ce que vous la retiriez"
+              title="Ajouter une carte à la main : elle reste dans votre buylist jusqu’à ce que vous la retiriez"
         >Ajouter une carte</button>
     </div>
   </div>
@@ -95,7 +95,7 @@
        l'analyse, mais les decks du meme commandant les adoptent deja. Les
        cartes choisies a la main aussi : elles se perdaient parmi celles que
        l'application suggere. -->
-  <div class="view-tabs" id="views" aria-label="Vues de mes achats">
+  <div class="view-tabs" id="views" aria-label="Vues de ma buylist">
     <button class="view-tab" type="button" data-tab="liste"
             title="Les cartes qui manquent à vos decks">
       Ma liste <span class="view-tab__count" data-count="liste">…</span></button>
@@ -182,7 +182,7 @@
     try { prefs[key] = localStorage.getItem(name) === '1'; } catch { prefs[key] = false; }
   });
 
-  const user = await MM.boot({ title: 'Mes achats', nav: 'buy' });
+  const user = await MM.boot({ title: 'Buylist', nav: 'buy' });
   if (!user) return;
 
   const results = el('#results');
@@ -348,7 +348,7 @@
   })).filter((filter) => filter.label);
 
   const filters = MM.filters({
-    panel, trigger, recap: el('#recap'), list: results, title: 'Filtrer mes achats',
+    panel, trigger, recap: el('#recap'), list: results, title: 'Filtrer ma buylist',
     active: activeFilters,
     reset: clearFilters,
     count: () => (sources[state.vue].data ? shown(state.vue).length : null),
@@ -425,20 +425,20 @@
       // Une carte ajoutee se retire ; « Masquer » et le choix des decks ne
       // reglent que les suggestions, et elle resterait affichee.
       menu: card.pinned
-        ? [{ label: 'Retirer de mes achats', icon: 'trash', act: 'unpin' }]
+        ? [{ label: 'Retirer de ma buylist', icon: 'trash', act: 'unpin' }]
         : [{ label: 'Masquer', hint: 'ne plus la proposer pour ces decks', icon: 'eye', act: 'hide' },
           CHOOSE_DECKS],
       data: { index: card.index },
     });
 
   /** Ce que dit et fait la vignette d'une nouveaute, selon qu'elle est deja
-   *  dans les achats de son deck. */
+   *  dans la Buylist pour son deck. */
   const newsAction = ({ pinned }) => ({
     flag: pinned ? 'Ajoutée' : '',
-    flagTitle: 'Dans vos achats pour ce deck',
+    flagTitle: 'Dans votre buylist pour ce deck',
     primary: pinned
-      ? { label: prefs.compact ? 'Retirer' : 'Retirer de mes achats', icon: 'close', act: 'pin' }
-      : { label: prefs.compact ? 'Ajouter' : 'Ajouter à mes achats', icon: 'plus', act: 'pin' },
+      ? { label: prefs.compact ? 'Retirer' : 'Retirer de ma buylist', icon: 'close', act: 'pin' }
+      : { label: prefs.compact ? 'Ajouter' : 'Ajouter à ma buylist', icon: 'plus', act: 'pin' },
   });
 
   // Une carte jouee par deux commandants revient deux fois : chacun a son taux,
@@ -560,7 +560,7 @@
         { icon: 'chart', strong: 'x % :',
           text: 'part des decks de ce commandant qui jouent la carte. Jouée par deux de vos '
             + 'commandants, elle paraît une fois pour chacun.' },
-        { icon: 'plus', strong: 'Ajouter à mes achats :',
+        { icon: 'plus', strong: 'Ajouter à ma buylist :',
           text: 'pour le deck de ce commandant. Elle rejoint « Ajoutées manuellement », où elle '
             + 'reste jusqu’à ce que vous la retiriez.' },
       ],
@@ -576,7 +576,7 @@
             + 'la suggérons.' },
         { icon: 'chart', strong: 'x % :',
           text: 'part des decks de ce commandant qui jouent la carte, si elle est connue.' },
-        { icon: 'trash', strong: 'Retirer de mes achats, dans le menu « … » :',
+        { icon: 'trash', strong: 'Retirer de ma buylist, dans le menu « … » :',
           text: 'si elle manque à l’un de vos decks, la carte peut revenir dans « Ma liste ».' },
       ],
     },
@@ -625,7 +625,7 @@
     }
     if (state.vue === 'ajoutees') {
       return MM.empty({ icon: 'plus', title: 'Aucune carte ajoutée',
-        text: 'Les cartes que vous ajoutez à vos achats se rangent ici, à part de celles que '
+        text: 'Les cartes que vous ajoutez à votre buylist se rangent ici, à part de celles que '
           + 'nous vous suggérons. Elles y restent jusqu’à ce que vous les retiriez.',
         action: { label: 'Ajouter une carte', act: 'add' } });
     }
@@ -743,7 +743,7 @@
     const masked = view === 'masquees';
     el('#exportBtn').hidden = true;
     el('#maskedBtn').hidden = !masked && view !== 'liste';
-    el('#maskedBtn').innerHTML = masked ? `${MM.icons.back}Retour à mes achats`
+    el('#maskedBtn').innerHTML = masked ? `${MM.icons.back}Retour à ma buylist`
       : '<span class="sr-only">Cartes </span>Masquées <span class="chip__count" data-count="masquees">…</span>';
     renderFilters();
     filters.refresh();
@@ -819,7 +819,7 @@
 
     unpin: (card, tile) => once(tile, async () => {
       await MM.api.del('/api/v2/buylist/pinned' + MM.api.qs({ card_name: card.card_name }));
-      MM.toast.ok(`${card.card_name} est retirée de vos achats.`);
+      MM.toast.ok(`${card.card_name} est retirée de votre buylist.`);
       forget('liste', 'nouveautes');
       drop(card, tile);
       // L'analyse peut la reclamer : elle reprend alors sa place dans la liste.
@@ -843,7 +843,7 @@
       // Un filtre pose avant la reponse a redessine la vue : la nouvelle vignette
       // proposait encore d'ajouter la carte, et la retirait.
       if (!tile.isConnected && state.vue === 'nouveautes') render();
-      MM.toast.ok(`${card_name} est ${card.pinned ? 'ajoutée à' : 'retirée de'} vos achats `
+      MM.toast.ok(`${card_name} est ${card.pinned ? 'ajoutée à' : 'retirée de'} votre buylist `
         + `pour « ${deck_name} ».`);
       forget('liste');
       recount();
@@ -892,7 +892,7 @@
     const byHand = state.vue === 'ajoutees';
     const today = new Date().toISOString().slice(0, 10);
     const lines = [
-      `// Mes achats ManaMind${byHand ? ', cartes ajoutées manuellement' : ''} — ${today}`,
+      `// Buylist ManaMind${byHand ? ', cartes ajoutées manuellement' : ''} — ${today}`,
       `// ${fmt.plural(cards.length, 'carte')}, ${
         fmt.plural(cards.reduce((sum, card) => sum + card.to_buy, 0), 'exemplaire')}`,
       '',
@@ -906,7 +906,7 @@
     const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/plain;charset=utf-8' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `achats-${byHand ? 'ajoutees-' : ''}${today}.txt`;
+    link.download = `buylist-${byHand ? 'ajoutees-' : ''}${today}.txt`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -996,7 +996,7 @@
         const added = await MM.api.post('/api/v2/buylist/pinned',
           { card_name: card.name || card.card_name });
         dialog.close();
-        MM.toast.ok(`${added.card_name} est ajoutée à vos achats.`);
+        MM.toast.ok(`${added.card_name} est ajoutée à votre buylist.`);
         forget('liste', 'nouveautes');
         // On la montre la ou elle vient d'entrer, et un filtre l'y cacherait. Ouverte
         // depuis l'onglet vide, la fenetre rend la main a un bouton qui disparait.

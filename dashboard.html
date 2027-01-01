@@ -533,7 +533,7 @@
     const host = el('#buy');
     if (error) {
       host.innerHTML = `<section class="panel">
-        <div class="panel__head"><h2 class="h3" id="achats" tabindex="-1">Mes achats</h2></div>
+        <div class="panel__head"><h2 class="h3" id="achats" tabindex="-1">Buylist</h2></div>
         ${MM.failure(error.message, 'retry-shopping')}</section>`;
       return;
     }
@@ -542,7 +542,7 @@
     host.innerHTML = !cards && !added.cards ? '' : `
       <section class="panel">
         <div class="panel__head">
-          <h2 class="h3" id="achats" tabindex="-1">Mes achats</h2>
+          <h2 class="h3" id="achats" tabindex="-1">Buylist</h2>
           <a class="btn btn--sm" href="${esc(cards ? value.href : added.href)}">Voir la liste</a>
         </div>
         <div class="panel__body stack-2">

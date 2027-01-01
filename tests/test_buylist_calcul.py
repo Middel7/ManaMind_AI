@@ -1,4 +1,4 @@
-"""Mes achats : quelles cartes, en combien d'exemplaires, dans quel ordre.
+"""Buylist : quelles cartes, en combien d'exemplaires, dans quel ordre.
 
 La base est un SQLite en mémoire, avec les deux fonctions de PostgreSQL que ce
 module emploie. Les statistiques des commandants, les terrains et les cartes
@@ -457,7 +457,7 @@ def test_une_correction_arrivee_apres_coup_s_applique(compte, monkeypatch):
 
 
 def test_un_seul_des_deux_commandants_se_compare_a_la_paire(compte):
-    """« Améliorer » le comparait à 530 decks, et « Mes achats » à aucun."""
+    """« Améliorer » le comparait à 530 decks, et la Buylist à aucun."""
     seul, partenaire = "Sakashima of a Thousand Faces", "Krark, the Thumbless"
     paire = f"{partenaire} & {seul}"
     compte.connus = {parties(paire): Commandant(paire, 530, paire=True)}

@@ -222,7 +222,7 @@
   const list = el('#list');
   const place = MM.place(() => ({ count: shown }));
 
-  // Cartes deja dans les achats. null tant qu'on l'ignore : l'action n'est
+  // Cartes deja dans la Buylist. null tant qu'on l'ignore : l'action n'est
   // alors pas proposee, plutot que de l'etre a l'envers.
   let pinned = null;
   MM.api.get('/api/v2/buylist/pinned')
@@ -822,7 +822,7 @@
     } else if (act === 'buylist') togglePinned(button, name);
   });
 
-  // Ajout aux achats, et retrait au second geste : une carte ajoutee par erreur
+  // Ajout a la Buylist, et retrait au second geste : une carte ajoutee par erreur
   // se reprend sans quitter l'analyse.
   async function togglePinned(button, name) {
     const listed = isPinned(name);
@@ -835,7 +835,7 @@
         pinned.add(MM.cardKey(name));
       }
       MM.updateTile(button, { options: { buylist: !listed } });
-      MM.toast.ok(listed ? `${name} retirée de vos achats.` : `${name} ajoutée à vos achats.`);
+      MM.toast.ok(listed ? `${name} retirée de votre buylist.` : `${name} ajoutée à votre buylist.`);
     } catch (error) {
       MM.toast.error(error.message);
     }

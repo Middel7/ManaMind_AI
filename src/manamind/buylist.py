@@ -1,4 +1,4 @@
-"""Mes achats : les cartes à acheter pour compléter ses decks.
+"""Buylist : les cartes à acheter pour compléter ses decks.
 
 L'analyse parcourt chaque deck de l'utilisateur et retient les cartes les plus
 jouées par son commandant qui manquent à ce deck, terrains exclus. Une carte
