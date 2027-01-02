@@ -2,7 +2,7 @@
 
 > À copier-coller tel quel dans ChatGPT. Le but n'est pas d'obtenir un résumé
 > du projet, mais une contradiction argumentée sur sa qualité technique.
-> État des lieux relevé le 2026-09-19 sur la branche `feat/prod-security-perf`.
+> État des lieux relevé le 2027-01-02 sur la branche `main`.
 
 ---
 
@@ -23,22 +23,26 @@ de la commande qui permettrait de la confirmer ou de l'infirmer.
 ## 1. Ce que fait le produit
 
 Application web de gestion de collection et de decks Magic: The Gathering, format
-Commander/EDH, à usage privé (inscription sur invitation, quelques utilisateurs).
+Commander/EDH, à usage privé (quelques utilisateurs ; inscription sur invitation,
+ou libre et plafonnée si une variable d'environnement l'ouvre).
 
 Fonctions :
 - gérer une collection physique, exemplaire par exemplaire (édition, numéro de
   collecteur, finition, langue, état, rangement) ;
 - importer une collection ou un deck (fichier ou texte, plusieurs formats) ;
 - suivre ses decks, leur taux de possession, leur coût de complétion ;
-- recommander des cartes à ajouter ou à retirer d'un deck, à partir de
-  statistiques d'inclusion calculées sur ~36 000 decklists publiques scrapées,
-  puis d'un moteur d'analyse (embeddings + clustering + modèle appris) ;
-- proposer des commandants alternatifs pour un deck donné, classés par valeur
-  de cartes conservée ;
-- un écran d'administration (scraping, statistiques, comptes).
+- analyser un deck et proposer des cartes à ajouter ou à retirer, avec la raison
+  de chacune, à partir de statistiques d'inclusion calculées sur plus de 800 000
+  decks publics ;
+- repérer les combos à deux cartes et estimer le bracket d'un deck ;
+- trouver un commandant : pour une carte, avec sa collection, ou en remplacement
+  de celui d'un deck ;
+- tenir une liste d'achats (« Buylist »), repérer les cartes inutilisées et celles
+  qui serviraient mieux dans un autre deck ;
+- un écran d'administration (collecte, statistiques, catalogue, comptes, avis).
 
-Équipe : un développeur, assisté d'agents LLM. 164 commits, 3 auteurs dont un
-seul significatif.
+Équipe : un développeur, assisté d'agents LLM. Plus de 600 commits et près de
+200 fusions.
 
 ---
 
@@ -46,32 +50,30 @@ seul significatif.
 
 | Mesure | Valeur |
 |---|---|
-| Fichiers Python | 121 |
-| Lignes Python (`src/` + `scripts/` + `tests/`) | 25 311 |
-| Endpoints HTTP (décorateurs `@router.*`) | 117, répartis sur 12 routers |
-| Pages HTML servies | 22 fichiers, 8 331 lignes |
-| JS applicatif partagé | `static/js/mm.js`, 1 772 lignes |
-| CSS | `app.css` 1 648 lignes + `tokens.css` 117 lignes |
-| Migrations Alembic dans ce dépôt | 26 |
-| Tests | 100, tous verts, 1,86 s d'exécution |
-| Violations `ruff check` | 896 (dont 394 `E501`, 120 `ANN201`, 107 `I001`, 34 `E402`, 23 `F401`) |
-| Intégration continue | aucune (pas de `.github/`) |
+| Fichiers Python | un peu plus de 200, migrations comprises |
+| Lignes Python (`src/` + `scripts/` + `tests/`) | environ 45 000, dont 10 500 de tests |
+| Endpoints HTTP (décorateurs `@router.*`) | près de 180, répartis sur 17 routers |
+| Pages HTML servies | 27 fichiers, environ 14 000 lignes |
+| JS partagé | `static/js/mm.js`, 4 300 lignes, et six fichiers plus petits (1 750 lignes) |
+| CSS | `app.css` 2 800 lignes, `compte.css` 300, `tokens.css` 130 |
+| Migrations Alembic dans ce dépôt | près de 50 |
+| Tests | plus de 1 300, tous verts, moins de 10 s d'exécution |
+| Violations `ruff check .` | près de 3 000 (dont 977 `ANN001`, 873 `ANN201`, 458 `E501`, 101 `I001`, 34 `F401`) |
+| Intégration continue | GitHub Actions : tests puis mise en ligne, à chaque fusion dans `main` |
 | Hook pre-commit | déclaré en dépendance dev, aucun `.pre-commit-config.yaml` |
 | Mesure de couverture | aucune |
-| Poids du `.git` | 42 Mo |
 
-Les plus gros fichiers applicatifs : `scripts/deck_improver.py` (1 526 l.),
-`src/manamind/collection_advisor.py` (1 273 l.),
-`src/manamind/routers/collection.py` (1 170 l.),
-`src/manamind/collection_store.py` (849 l.),
-`src/manamind/routers/collection_v2.py` (801 l.),
-`src/manamind/routers/scrape.py` (754 l.), `admin.html` (1 474 l.).
+Les plus gros fichiers applicatifs : `scripts/deck_improver.py` (1 600 l.),
+`deck_detail.html` (1 500 l.), `admin.html` (1 400 l.),
+`src/manamind/collection_store.py` (1 350 l.), `collection_import.html`
+(1 250 l.), `src/manamind/recommandations.py` (1 150 l.),
+`src/manamind/routers/decks_v2.py` (1 150 l.), `src/manamind/combos.py` (1 100 l.).
 
 ---
 
 ## 3. Stack
 
-- Python 3.12.8 (version exacte imposée par `requires-python = "==3.12.8"`).
+- Python 3.12 (`requires-python = ">=3.12,<3.13"`).
 - FastAPI + Uvicorn, point d'entrée `server.py` à la racine (pas un package).
 - `uv` comme gestionnaire de dépendances, `uv.lock` commité. `pip` proscrit.
 - PostgreSQL, SQLAlchemy 2.0, Alembic.
@@ -84,53 +86,61 @@ Les plus gros fichiers applicatifs : `scripts/deck_improver.py` (1 526 l.),
   `sentry-sdk` optionnel.
 - Groupes de dépendances : le serveur n'embarque que FastAPI + DB + auth ;
   `analyze` (numpy/pandas/scikit-learn/xgboost) est installé en production car
-  le moteur d'analyse en dépend ; `ml` (torch, sentence-transformers, gensim,
+  le moteur IA en dépend ; `ml` (torch, sentence-transformers, gensim,
   shap, umap, hdbscan) et `scrape` (Playwright) restent sur le poste de travail.
 - Front : aucun framework, aucun bundler, aucun `package.json`. HTML statiques +
   un socle maison `MM.boot()` dans `mm.js`. Node.js et Prisma ont été refusés
   explicitement.
 - Lint : `ruff` configuré (line-length 100, règles `E,W,F,I,B,UP,ANN`), mais
-  jamais appliqué de bout en bout (896 violations restantes).
+  jamais appliqué de bout en bout, ni vérifié par l'intégration continue.
 
 ---
 
 ## 4. Architecture serveur
 
-`server.py` (≈430 lignes) assemble : logging, Sentry conditionnel, CORS,
-middleware d'en-têtes de sécurité, 12 routers, la route racine, `/health`,
-`/api/version`, les montages statiques, et une route attrape-tout
-`GET /{filename:path}` déclarée en dernier.
+`server.py` (≈380 lignes) assemble : logging, Sentry conditionnel, CORS,
+middleware d'en-têtes de sécurité, 17 routers, la route racine, `/health`,
+les montages statiques, et une route attrape-tout `GET /{filename:path}`
+déclarée en dernier.
 
-Routers : `admin_users`, `auth`, `collection`, `collection_v2`,
-`commander_swap`, `dashboard`, `decks`, `decks_v2`, `engine`, `import_deck`,
-`pages`, `scrape`.
+Routers : `admin_catalogue`, `admin_users`, `auth`, `collection`,
+`collection_v2`, `commander_swap`, `dashboard`, `decks`, `decks_v2`, `engine`,
+`feedback`, `import_deck`, `pages`, `precons`, `recommendations`, `scrape`,
+`theme_collections`.
 
 Points d'architecture assumés par l'équipe :
 
-- **Deux générations d'API cohabitent.** `collection.py` (20 endpoints,
-  API historique) et `collection_v2.py` (17 endpoints) ; `decks.py` (11) et
-  `decks_v2.py` (10). Aucune date de retrait de la v1 n'est fixée. Un endpoint
+- **Deux générations d'API cohabitent.** `collection.py` (19 endpoints,
+  API historique) et `collection_v2.py` (18) ; `decks.py` (12) et `decks_v2.py`
+  (28). Les pages appellent surtout la v2 ; plusieurs routes de la v1 n'ont plus
+  d'appelant dans le front, et aucune date de retrait n'est fixée. L'endpoint
   `/api/v2/commander-build/{commander}` vit d'ailleurs dans le fichier v1.
 - **Le cycle de vie applique les migrations au démarrage** : `alembic upgrade
-  head` en sous-processus, timeout 120 s, échec = refus de démarrer.
-- **Le moteur d'analyse est un singleton chargé dynamiquement** :
-  `importlib.util.spec_from_file_location` sur `scripts/deck_improver.py`, soit
-  un script de recherche importé comme module de production, protégé par un
-  verrou global, préchargé en tâche de fond au démarrage.
-- **Un seul worker Uvicorn**, justifié par l'empreinte mémoire du moteur
-  (~2 Go). Les endpoints sont majoritairement synchrones, donc exécutés dans le
-  pool de threads de Starlette.
-- **Le scraping Moxfield tourne dans le processus du serveur**, en threads
-  lancés par les routes `/api/admin/scrape/*`, avec un suivi de jobs en mémoire
-  et des métadonnées persistées dans deux fichiers JSON à la racine
-  (`ml_metadata.json`, `scrape_metadata.json`).
-- **SQL : 203 appels à `text()`** contre une poignée de requêtes via l'ORM. Les
-  14 requêtes construites en f-string assemblent des fragments statiques
-  (clauses `WHERE`/`SET` conditionnelles) et lient toujours les valeurs par
-  paramètres nommés.
-- Les pages HTML sont servies **sans contrôle d'authentification côté serveur** :
-  `pages.py` renvoie le fichier, et c'est le JavaScript qui redirige vers
-  `/login` quand une API répond 401.
+  head` en sous-processus, timeout 120 s, échec = refus de démarrer. `env.py`
+  refuse de migrer une base où il reconnaît les tables de l'autre projet.
+- **Deux calculs de recommandation.** `recommandations.py` sert tous les comptes :
+  quatre composantes pondérées (popularité, synergie, spécificité, besoin), lues
+  en base. Le moteur IA, `scripts/deck_improver.py`, est réservé aux
+  administrateurs.
+- **Le moteur IA est un singleton chargé dynamiquement** :
+  `importlib.util.spec_from_file_location`, soit un script de recherche importé
+  comme module de production, protégé par un verrou global, préchargé en tâche de
+  fond au démarrage.
+- **Un seul worker Uvicorn**, justifié par l'empreinte mémoire de ce moteur (plus
+  d'un gigaoctet). Les endpoints sont majoritairement synchrones, donc exécutés
+  dans le pool de threads de Starlette.
+- **Des tâches longues partent du processus du serveur**, en threads ou en
+  sous-processus, avec un suivi en mémoire. La collecte Moxfield et le
+  réentraînement ne tournent que sur le poste de travail : en ligne, leurs routes
+  répondent 503. La copie du catalogue, les préconstruits et les combos se
+  lancent, eux, depuis l'administration en ligne, une tâche à la fois.
+- **Des référentiels vivent en mémoire** (cartes, commandants, extensions), lus au
+  démarrage ou à la première demande, puis relus après une heure ou un jour selon le cas.
+- **SQL : environ 300 appels à `text()`** contre une poignée de requêtes via
+  l'ORM. Une quarantaine sont des f-strings, qui assemblent des fragments
+  statiques et lient les valeurs par paramètres nommés.
+- Les pages HTML sont servies à tous, sans données : c'est l'API qui contrôle le
+  compte et le rôle, et le JavaScript qui renvoie vers `/login` sur une réponse 401.
 
 ---
 
@@ -139,61 +149,73 @@ Points d'architecture assumés par l'équipe :
 Pas de build. Chaque page est un HTML qui charge `tokens.css`, `app.css`,
 `mm.js`, déclare un `<div id="page">` et appelle `MM.boot({...})`. `mm.js`
 expose un client API, la session, la navigation, les composants (modale, toast,
-autocomplétion, vignette de carte, sélecteur de deck) et le formatage.
+autocomplétion, vignette de carte, filtres, sélecteur de deck) et le formatage.
 
 Le reste de la logique de chaque écran vit dans un `<script>` inline en fin de
-page — de 130 à 638 lignes selon l'écran, 1 474 pour `admin.html`.
+page : quelques dizaines de lignes pour les plus simples, 1 050 pour
+`admin.html`, 1 300 pour `deck_detail.html`.
 
 Les statiques sont servies avec `Cache-Control: no-cache` (revalidation forcée)
-pour éviter qu'un `mm.js` périmé casse une page à jour.
+pour éviter qu'un `mm.js` périmé casse une page à jour. Un service worker permet
+l'installation sur téléphone ; il interroge toujours le réseau d'abord.
+
+Des tests relisent les fichiers du front (contraste des jetons, liens morts,
+routes appelées, textes anglais). Aucun n'exécute le JavaScript.
 
 ---
 
 ## 6. Données et base
 
-- La base de production est **partagée avec un autre projet** hébergé sur
-  Render. ManaMind ne possède pas les tables `scryfall_*` ni `cardmarket_*` :
-  elles appartiennent à un autre rôle PostgreSQL. Conséquence directe :
-  **impossible de créer un index** sur ces tables depuis ce projet.
+- Le **catalogue** (cartes, éditions, cotes) vient d'une base partagée avec un
+  autre projet, hébergée sur Render. ManaMind en copie les tables dans sa propre
+  base, sur son serveur : chaque copie les supprime puis les recrée, et les écrans
+  qui les lisent restent vides quelques minutes. **Aucun index ajouté par ce
+  projet n'y survivrait.**
 - Les jointures de noms passent par une fonction SQL maison
   `mm_normalize_name()` (NFD, suppression des accents) qui reproduit
   `scryfall_cards.normalized_name`, avec repli sur la face avant des cartes
   recto-verso. Appeler cette fonction des deux côtés d'une jointure produit une
   boucle imbriquée quadratique ; le contournement retenu est de pré-agréger les
   noms dans une CTE pour retrouver un hash join.
-- Tables propres au projet : `users`, `invitations`, `user_profiles`,
-  `user_collection`, `user_deck_cards`, `user_preferred_printings`,
-  `deck_stat_global`, `deck_stat_commander`, `deck_stat_commander_curve`,
-  tables de clustering et de voisinage de cartes.
-- `deck_stat_commander_curve` est **calculée paresseusement** : un commandant
-  absent est calculé à la première demande (~0,1 s) puis enregistré.
-- Volumes : ~30 000 cartes Scryfall, 25 130 lignes de statistiques globales,
-  120 799 couples (commandant, carte).
+- Tables propres au projet, par famille : comptes (`users`, `invitations`,
+  `password_resets`, `user_profiles`), collection et decks (`user_collection`,
+  `user_moxfield_decks`, `user_deck_cards`, `user_deck_*`, `user_buylist_*`),
+  collections à thème (`theme_collection*`), préconstruits (`precon_*`), combos
+  (`two_card_combos`), statistiques (`deck_stat_global`, `deck_stat_commander`,
+  `deck_stat_commander_curve`) et regroupements de cartes. Ces tables n'ont pas de
+  modèle ORM : leurs migrations s'écrivent à la main.
+- Les statistiques sont calculées sur le poste de travail puis publiées en ligne,
+  où elles remplacent les précédentes dans une seule transaction. Les decks
+  publics dont elles sont tirées (`deck_cards`) restent sur le poste.
+- Volumes : ~40 000 cartes Scryfall, 35 000 lignes de statistiques globales,
+  près de 6 millions de couples (commandant, carte).
 
 ---
 
 ## 7. Chaîne data / ML
 
 Hors ligne, sur le poste de travail :
-1. scraping Moxfield (Playwright) → decklists en base ;
-2. `mox_to_stats.py` → `deck_stat_commander` + courbes de mana ;
+1. collecte Moxfield (Playwright) → decks en base ;
+2. `mox_to_stats.py` → statistiques par commandant et courbes de mana ;
 3. `compute_commander_tfidf.py` → profils TF-IDF par commandant ;
-4. `build_card2vec.py` → Word2Vec skip-gram, 128 dimensions, sur les decklists
-   (un deck = une phrase, une carte = un mot), plus des vecteurs de commandants
-   pondérés TF-IDF ;
-5. `build_ml_dataset.py` + `evaluate_models.py` → XGBoost, comparaison avec et
-   sans similarité cosinus Card2Vec, métriques RMSE/MAE/R², P@K, NDCG@K, SHAP ;
-6. clustering d'archétypes (HDBSCAN/UMAP), annotation des clusters.
+4. `retrain_models.py` → Card2Vec (Word2Vec, un deck = une phrase, une carte = un
+   mot), voisins de chaque carte, vecteurs de commandants pondérés TF-IDF,
+   familles de cartes recalées, puis XGBoost qui prédit le taux d'inclusion ;
+5. `deploy/publier.sh` → envoi des statistiques, et des modèles s'ils ont changé.
 
-En production, seul `deck_improver.py` tourne : il recharge les embeddings, les
-clusters, les profils TF-IDF et un modèle appris pour produire un profil de
-deck, une analyse d'écart au méta du commandant, un top 30 d'ajouts et de
-retraits, des paires de remplacement et des explications.
+L'écran d'administration du poste enchaîne les étapes 2 à 5.
 
-Les artefacts (embeddings `.npy`, modèles, CSV de stats) sont livrés **dans
-l'image Docker** et non montés en volume. Aucun versionnement de modèle, aucun
-registre, aucune procédure de rollback d'un modèle ; la traçabilité tient dans
-un `ml_metadata.json` à la racine.
+En production, `recommandations.py` lit les statistiques et les voisins de cartes
+en base. Ses poids ont été réglés en cachant dix cartes à 1 200 decks publics :
+les 42 premières propositions en retrouvent 44 %, contre 43 % pour la popularité
+seule. Le moteur IA recharge, lui, les embeddings, les familles et le modèle
+appris.
+
+Les modèles sont déposés sur le serveur par `deploy/push_models.sh` et montés en
+volume, hors du dépôt et de l'image. Le réentraînement travaille à part, refuse un
+modèle trop gros ou moins bon, et sauvegarde les fichiers qu'il remplace dans un
+dossier daté. Il n'y a ni registre de modèles, ni procédure écrite de retour à une
+version précédente ; la trace en ligne se limite aux fichiers présents.
 
 ---
 
@@ -203,89 +225,78 @@ Ce qui est en place :
 - JWT signé HS256 dans un cookie `httponly`, `samesite=lax`, `secure`
   conditionné par `HTTPS_ENABLED`, durée 7 jours ;
 - mots de passe hachés bcrypt ;
-- avertissement au démarrage si `JWT_SECRET` n'est pas défini (mais le serveur
-  démarre quand même avec une clé par défaut connue) ;
 - inscription par invitation à usage unique, consommée atomiquement
-  (`UPDATE ... WHERE used_at IS NULL RETURNING id`) ;
-- rôle `admin` exigé sur les 12 routes `/api/admin/*` et les routes de comptes,
-  avec garde-fou « ne jamais supprimer le dernier administrateur actif » ;
+  (`UPDATE ... WHERE used_at IS NULL RETURNING id`), ou libre avec un plafond de
+  comptes ;
+- mot de passe oublié par un lien valable une heure et une seule fois, dont la base
+  ne garde que l'empreinte ;
+- rôle `admin` exigé dans chaque route d'administration, avec garde-fou « ne
+  jamais supprimer le dernier administrateur actif » ;
 - middleware d'en-têtes : `X-Content-Type-Options`, `X-Frame-Options: DENY`,
   `Referrer-Policy`, `X-XSS-Protection`, HSTS si HTTPS ;
 - CORS restreint par variable d'environnement, `allow_credentials=True` ;
+- limite de débit sur la connexion, l'inscription, le mot de passe oublié, le moteur
+  IA et deux autres routes ;
 - route attrape-tout avec liste blanche d'extensions, blocage des noms
-  sensibles (`.env`, `pyproject.toml`, `alembic.ini`, `uv.lock`, tout fichier
-  commençant par un point) et vérification anti-traversée de chemin ;
-- corps de requête illisible traité en 400 plutôt qu'en 500 ;
-- 12 tests de sécurité couvrant ces protections.
+  sensibles et vérification anti-traversée de chemin ;
+- erreurs en français, sans détail technique pour une panne non prévue ;
+- des tests sur l'authentification, l'étanchéité de l'administration et ces
+  protections.
 
-Ce qui ne l'est pas, ou pas clairement :
-- **le rate limiting ne couvre que 6 endpoints sur 117** (login, inscription,
-  `/auth/me`, deux routes du moteur, une route de commandants alternatifs) ;
-  rien sur les routes d'administration, de scraping ni sur les écritures de
-  collection ;
-- **`/data`, `/uploads` et `/outputs` sont montés en `StaticFiles` sans
-  authentification** ; `/data` contient les embeddings, les modèles et les
-  decklists, `/uploads` les fichiers déposés par les utilisateurs ;
-- aucune protection CSRF explicite au-delà de `SameSite=Lax` ;
-- aucune politique de sécurité de contenu (CSP), alors que chaque page exécute
-  du JavaScript inline ;
-- pas de révocation de jeton ni de rotation de secret ;
-- pas d'analyse de dépendances (`pip-audit`, Dependabot) ni de scan de secrets.
+Cette section ne prétend pas être complète : cherche ce qui y manque.
 
 ---
 
 ## 9. Déploiement et exploitation
 
 - Dockerfile multi-étages : build `uv sync --frozen --no-default-groups --group
-  analyze`, runtime `python:3.12-slim` avec `libpq5`, utilisateur non-root,
-  healthcheck sur `/health`, `CMD python server.py`.
+  analyze`, runtime `python:3.12-slim` avec `libpq5` et le client PostgreSQL 18,
+  utilisateur non-root, healthcheck sur `/health`, `CMD python server.py`.
 - `docker-compose.prod.yml` : PostgreSQL 18-alpine, l'application liée à
   `127.0.0.1:8080`, Caddy en frontal (TLS automatique, HTTP/3, HSTS, logs
-  tournants). Volumes `uploads` et `outputs` persistés, `data` volontairement
-  non monté pour ne pas masquer les modèles livrés dans l'image.
-- Scripts de déploiement : `backup.sh`, `pull_catalogue.sh`,
-  `push_manamind_data.sh`, un README Hetzner.
-- `/health` teste la connexion base et l'état du moteur, renvoie 503 en mode
-  dégradé. `/api/version` expose le nombre de commits, le SHA et la date, lus
-  une fois par `git` au démarrage (donc `git` doit être présent dans l'image).
-- Supervision : Sentry si `SENTRY_DSN` est défini, échantillonnage des traces à
-  10 %. Aucune métrique applicative, aucun tableau de bord, aucune alerte autre
-  que Sentry.
-- Le déploiement est manuel : pas de pipeline, pas de tests joués avant mise en
-  ligne, pas de stratégie de retour arrière documentée autre que redéployer
-  l'image précédente.
+  tournants). Volumes `uploads`, `outputs` et `data` (les modèles).
+- **La mise en ligne est automatique** : une fusion dans `main` joue les tests, puis
+  le serveur tire le code, reconstruit l'image sur place, redémarre l'application,
+  migrations comprises, et le workflow attend que `/health` réponde.
+- Scripts : `publier.sh`, `push_manamind_data.sh`, `push_models.sh`,
+  `pull_catalogue.sh`, `backup.sh` (sauvegarde quotidienne gardée sept jours sur
+  le serveur), et un README Hetzner.
+- `/health` teste la connexion base et indique si le moteur est chargé ; il répond
+  503 quand la base est injoignable.
+- Supervision : Sentry, facultatif (`SENTRY_DSN`), échantillonnage des traces à
+  10 %. Aucune métrique applicative, aucun tableau de bord.
+- Retour arrière : redéployer une image précédente, à la main. Le workflow n'en
+  étiquette aucune.
 
 ---
 
 ## 10. État réel de la qualité
 
-**Tests.** 100 tests, 1,86 s, tous verts. Leur portée : `conftest.py` force
-`DATABASE_URL=sqlite:///:memory:`, neutralise le cycle de vie (ni Alembic ni
-moteur IA) et s'appuie sur le fait que « la plupart des routes renvoient 401/403
-avant toute requête SQL ». Répartition : 49 tests sur les parseurs d'import,
-15 sur la normalisation des commandants, 13 sur l'authentification, 12 sur la
-sécurité HTTP, 11 sur le scraper. **Aucun test ne touche `collection_advisor`,
-`collection_store`, `commander_swap`, `deck_improver` ni la moindre requête SQL
-réelle** — c'est-à-dire ni le cœur métier, ni les 203 requêtes `text()`.
+**Tests.** Plus de 1 300 tests, moins de 10 s, tous verts, joués avant chaque mise
+en ligne. `conftest.py` neutralise le cycle de vie (ni Alembic ni moteur IA). Ils
+couvrent l'import, les recommandations, la disponibilité, la buylist, les combos,
+les commandants, l'authentification et le front relu comme du texte. Une douzaine
+de fichiers jouent de vraies requêtes, sur **SQLite en mémoire** ; les migrations
+sont vérifiées hors ligne, sur le SQL qu'elles écrivent. **Seul l'enregistrement du
+scraper est testé sur PostgreSQL**, dans un schéma jetable, et ces tests sont sautés
+avant une mise en ligne, faute de base : ailleurs, les requêtes qui en emploient la
+syntaxe propre ne sont pas jouées telles quelles. `deck_improver.py` et `retrain_models.py` n'ont pas de test
+direct.
 
-**Documentation.** `docs/PROJECT_DOCUMENTATION.md` (882 lignes) se présente comme
-la source unique de vérité, mais est partiellement périmée : elle affirme que
-« les migrations sont gérées exclusivement dans MTG-DB » alors que ce dépôt en
-contient 26 ; elle décrit des pages et des scripts qui n'existent plus
-(`recommendations_view_slide16.html`, `compute_deck_stats.py`,
-`deck_config.html`) ; son en-tête annonce une dernière mise à jour antérieure à
-la moitié des sections qu'elle contient.
+**Documentation.** `docs/PROJECT_DOCUMENTATION.md` est la référence détaillée,
+relue contre le code à la date de ce document. `CLAUDE.md` et `AGENTS.md` portent
+les règles de travail, en deux copies identiques tenues à la main.
 
-**Dette identifiée mais non planifiée.** 14 marqueurs `TODO`/`FIXME`, dont cinq
-« supprimer après migration » qui désignent des chemins de repli sur des
-fichiers locaux (`My decks/*.txt`, `My_commanders.txt`) coexistant avec la base.
-Deux générations d'API en parallèle. Un script de recherche importé comme module
-de production.
+**Dette identifiée mais non planifiée.** Une dizaine de marqueurs `TODO`, presque
+tous « supprimer » un repli sur des fichiers locaux (CSV, `data/My decks/*.txt`)
+qui coexiste avec la base. Deux générations d'API en parallèle. Un script de
+recherche importé comme module de production. Deux moteurs de recommandation.
 
 **Conventions.** Ruff est configuré avec des règles exigeantes (type hints
-obligatoires, imports triés) et n'est manifestement pas exécuté : 896
-violations, dont des imports inutilisés et des variables mortes. Rien
-n'empêche un commit de dégrader l'état : ni hook, ni CI.
+obligatoires, imports triés) et n'est manifestement pas exécuté : près de 3 000
+violations, dont des imports inutilisés et des variables mortes. L'intégration
+continue joue les tests, pas le lint, et il n'y a pas de hook : rien n'empêche un
+commit de dégrader l'état sur ce point.
 
 ---
 
@@ -299,8 +310,8 @@ leurs conséquences.
 2. `uv` uniquement, jamais `pip`.
 3. Pas de framework front, pas de bundler, pas de `package.json`.
 4. Les modèles ORM restent dans le package externe partagé `mtgdb`.
-5. La base de production est partagée et ses tables de catalogue ne sont pas
-   modifiables par ce projet.
+5. Le catalogue vient d'une base partagée avec un autre projet : ManaMind le copie
+   et n'y écrit jamais.
 6. Le projet est à usage privé, quelques utilisateurs, hébergé sur un VPS
    unique. Une réponse du type « il faut du Kubernetes » est hors sujet.
 
@@ -319,16 +330,16 @@ Produis, dans cet ordre :
    sans t'y limiter :
    - l'interaction entre un seul worker, les endpoints synchrones, le pool de
      threads de Starlette et un pool de connexions de 5 (+10) ;
-   - le scraping et le réentraînement lancés dans le processus qui sert les
-     requêtes ;
-   - les migrations appliquées au démarrage sur une base partagée avec un autre
-     projet ;
-   - le calcul paresseux de `deck_stat_commander_curve` sous requêtes
-     concurrentes ;
-   - l'exposition de `/data`, `/uploads` et `/outputs` sans authentification ;
-   - les pages protégées uniquement par le JavaScript ;
-   - la cohabitation durable des API v1 et v2 ;
-   - la valeur réelle d'une suite de 100 tests qui n'exécute aucun SQL.
+   - la copie du catalogue lancée depuis le processus qui sert les requêtes, et
+     l'état des écrans pendant qu'elle recrée les tables ;
+   - les migrations appliquées au démarrage, par une mise en ligne automatique,
+     sans image précédente étiquetée ;
+   - les référentiels gardés en mémoire quand les statistiques ou le catalogue
+     changent sous eux ;
+   - la cohabitation durable des API v1 et v2, et celle des deux moteurs de
+     recommandation ;
+   - la valeur réelle d'une suite de 1 300 tests dont le SQL tourne presque toujours
+     sur SQLite, et non sur PostgreSQL.
 3. **Le plan de remédiation minimal** : ce que tu ferais dans les deux premiers
    jours, en visant le meilleur rapport risque évité / effort, pour un
    développeur seul. Dis explicitement ce que tu ne ferais **pas**, et pourquoi.

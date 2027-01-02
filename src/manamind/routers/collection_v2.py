@@ -64,23 +64,29 @@ def api_list(
     limit: int = Query(60, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ) -> Response:
+    """Une page de la collection.
+
+    Filtrée sur les Game Changers, sa première page dit aussi ceux que l'on n'a pas
+    (`missing`) : la page les montre grisés, sous la liste.
+    """
     user = _user(request)
     saisie = _saisie(search)
-    result = store.list_items(
-        user["id"],
-        nom=fold(saisie), motif=_motif(saisie),
-        colors=_csv(colors),
-        types=_csv(types),
-        rarities=_csv(rarities),
-        sets=_csv(sets),
-        finishes=_csv(finishes),
-        in_deck=in_deck,
-        edition=edition,
-        game_changer=game_changer == "yes",
-        sort=sort,
-        limit=limit,
-        offset=offset,
-    )
+    filtres = {
+        "nom": fold(saisie), "motif": _motif(saisie),
+        "colors": _csv(colors),
+        "types": _csv(types),
+        "rarities": _csv(rarities),
+        "sets": _csv(sets),
+        "finishes": _csv(finishes),
+        "in_deck": in_deck,
+        "edition": edition,
+        "sort": sort,
+    }
+    changers = game_changer == "yes"
+    result = store.list_items(user["id"], **filtres, game_changer=changers,
+                              limit=limit, offset=offset)
+    if changers and not offset:
+        result["missing"] = store.missing_game_changers(user["id"], **filtres)
     return _json_response(result)
 
 

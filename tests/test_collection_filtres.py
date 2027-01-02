@@ -95,15 +95,141 @@ def test_le_nombre_annonce_est_celui_de_la_liste(collection, compte, lignes):
     assert collection_store.list_items(compte, game_changer=True)["total"] == lignes
 
 
+@pytest.fixture
+def lues(monkeypatch):
+    """Ce que la route demande à chaque lecture : la liste, puis ce que l'on n'a pas."""
+    recus = {"list_items": [], "missing_game_changers": []}
+    monkeypatch.setattr(collection_v2, "_user", lambda _: {"id": MOI})
+    monkeypatch.setattr(collection_v2.store, "list_items", lambda _compte, **filtres:
+                        recus["list_items"].append(filtres) or {"items": []})
+    monkeypatch.setattr(collection_v2.store, "missing_game_changers", lambda _compte, **filtres:
+                        recus["missing_game_changers"].append(filtres) or [{"card_name": "Mox"}])
+    return recus
+
+
+# Tout ce que la liste sait lire, relevé avant que `lues` ne la remplace.
+LECTURE = set(inspect.signature(collection_store.list_items).parameters) - {"user_id"}
+# Le nom sous lequel la page lit les cartes que l'on n'a pas.
+ABSENTES = re.search(r"missing = data\.(\w+)", PAGE).group(1)
+
+
 @pytest.mark.parametrize("valeur, demande", [
     (dict(PASTILLES).get("game_changer"), True), ("", False), ("x", False)])
-def test_la_route_comprend_la_pastille(client, monkeypatch, valeur, demande):
-    recus = []
-    monkeypatch.setattr(collection_v2, "_user", lambda _: {"id": MOI})
-    monkeypatch.setattr(collection_v2.store, "list_items",
-                        lambda _compte, **filtres: recus.append(filtres) or {"items": []})
-    assert client.get(f"/api/v2/collection?game_changer={valeur}").status_code == 200
-    assert [filtres["game_changer"] for filtres in recus] == [demande]
+def test_la_route_comprend_la_pastille(client, lues, valeur, demande):
+    reponse = client.get(f"/api/v2/collection?game_changer={valeur}")
+    assert reponse.status_code == 200
+    assert [filtres["game_changer"] for filtres in lues["list_items"]] == [demande]
+    # Sans la pastille, la page reste ce qu'elle était : rien de plus à lire.
+    assert reponse.json().get(ABSENTES) == ([{"card_name": "Mox"}] if demande else None)
+    assert len(lues["missing_game_changers"]) == demande
+
+
+def test_ce_que_l_on_n_a_pas_suit_les_filtres_de_la_liste(client, lues):
+    client.get("/api/v2/collection?game_changer=yes&search=tutor&colors=U,B&types=Instant"
+               "&rarities=rare&sets=DMR&finishes=foil&in_deck=no&edition=unknown&sort=mana")
+    liste, absentes = lues["list_items"][0], lues["missing_game_changers"][0]
+    assert set(liste) == LECTURE
+    assert absentes == {cle: valeur for cle, valeur in liste.items()
+                        if cle not in ("game_changer", "limit", "offset")}
+    assert all(absentes.values())
+
+
+def test_seule_la_premiere_page_dit_ce_que_l_on_n_a_pas(client, lues):
+    suite = client.get("/api/v2/collection?game_changer=yes&offset=60").json()
+    assert ABSENTES not in suite and lues["missing_game_changers"] == []
+
+
+# ── Les Game Changers que l'on n'a pas ───────────────────────────────────────
+
+@pytest.fixture
+def absentes(monkeypatch):
+    """Cinq Game Changers au catalogue : deux possédés, dont un enregistré sous sa seule
+    face avant, un que l'on suppose avoir, un qu'un deck cite, et un dernier.
+
+    La requête est propre à PostgreSQL : le test la lit, sans la jouer."""
+    catalogue = ["Ancient Tomb", "Mana Vault", "Rhystic Study",
+                 "Tergrid, God of Fright // Tergrid's Lantern", "The One Ring"]
+    inventaire = Inventaire(
+        {"rhystic study": 1, "tergrid, god of fright": 1},
+        {"rhystic study": {"atraxa": 1}, "ancient tomb": {"atraxa": 1}},
+        supposees={"mana vault": "Mana Vault"})
+    requetes = []
+
+    def execute(requete, parametres):
+        requetes.append((str(requete), parametres))
+        noms = catalogue if "FROM scryfall_cards sc" in str(requete) else []
+        return SimpleNamespace(fetchall=lambda: [SimpleNamespace(
+            card_name=nom, scryfall_id=f"id-{nom}", set_code="C21", image_small=None,
+            image_normal=None, unit_price=None) for nom in noms])
+
+    @contextmanager
+    def session():
+        yield SimpleNamespace(execute=execute)
+
+    monkeypatch.setattr(collection_store, "SessionLocal", session)
+    monkeypatch.setattr(Inventaire, "charger", classmethod(lambda *_: inventaire))
+
+    def lire(**filtres):
+        requetes.clear()
+        return collection_store.missing_game_changers(MOI, **filtres), requetes
+    return lire
+
+
+def test_une_carte_que_l_on_a_n_est_pas_grisee(absentes):
+    """Une carte seulement supposée l'est : rien ne dit qu'on l'ait."""
+    cartes, _ = absentes()
+    assert [carte["card_name"] for carte in cartes] == [
+        "Ancient Tomb", "Mana Vault", "The One Ring"]
+    assert all(carte["game_changer"] and carte["owned"] == 0 for carte in cartes)
+    assert [carte["status"] for carte in cartes] == ["missing", "assumed", "missing"]
+
+
+@pytest.mark.parametrize("valeur, noms", [
+    ("yes", ["Ancient Tomb"]), ("no", ["Mana Vault", "The One Ring"])])
+def test_un_deck_peut_citer_une_carte_que_l_on_n_a_pas(absentes, valeur, noms):
+    assert [carte["card_name"] for carte in absentes(in_deck=valeur)[0]] == noms
+
+
+@pytest.mark.parametrize("filtre", [
+    {"finishes": ["foil"]}, {"edition": "unknown"}, {"in_deck": "free"}, {"in_deck": "taken"}])
+def test_un_filtre_sur_ses_exemplaires_ne_montre_rien_d_autre(absentes, filtre):
+    """« Foil » ou « Disponible » décrivent ce que l'on a : une carte absente n'y répond pas."""
+    assert absentes(**filtre) == ([], [])
+
+
+def test_l_edition_montree_repond_aux_filtres(absentes):
+    """Sous « Dominaria Remastered », une carte se voit dans cette extension, et une rareté
+    est celle de l'édition que l'on regarde."""
+    requete, parametres = absentes(sets=["dmr"], rarities=["Mythic"], colors=["u"],
+                                   types=["Instant"], nom="tutor", motif="tutor")[1][0]
+    edition = re.search(r"JOIN LATERAL \((.*?)LIMIT 1", requete, re.DOTALL).group(1)
+    assert "= ANY(:sets)" in edition and "= ANY(:rarities)" in edition
+    assert {cle: parametres[cle] for cle in ("sets", "rarities", "colors", "type0", "nom")} == {
+        "sets": ["DMR"], "rarities": ["mythic"], "colors": ["U"], "type0": "%Instant%",
+        "nom": "tutor"}
+    # Tout ce que la requête attend lui est donné, et rien de plus.
+    assert set(re.findall(r"(?<!:):([a-z]\w*)", requete)) == set(parametres)
+
+
+def test_couleurs_et_types_se_lisent_pareil_des_deux_cotes(absentes):
+    """Sous « Bleu », une carte bleue ne doit pas manquer d'un côté et paraître de l'autre."""
+    filtres = {"colors": ["u", "C"], "types": ["Instant", "Sorcery"]}
+    conditions = collection_store._filtres_de_carte(**filtres, params={})
+    _, requetes = absentes(**filtres)
+    collection_store.list_items(MOI, **filtres)
+    assert len(conditions) == 2
+    for requete, parametres in requetes[:2]:
+        assert all(condition in requete for condition in conditions)
+        assert (parametres["colors"], parametres["type1"]) == (["U"], "%Sorcery%")
+
+
+@pytest.mark.parametrize("tri", [*collection_store.SORTS, "inconnu"])
+def test_chaque_tri_de_la_liste_vaut_pour_ce_que_l_on_n_a_pas(absentes, tri):
+    """Ni date d'ajout, ni quantité : un tri qui les lirait ferait échouer la page entière."""
+    requete = absentes(sort=tri)[1][0][0]
+    lues, tri_lu = requete.split("JOIN LATERAL")[0], requete.rsplit("ORDER BY", 1)[1]
+    colonnes = set(re.findall(r"\b[a-z_]+\b", tri_lu))
+    assert colonnes and all(re.search(rf"\b{colonne}\b", lues) for colonne in colonnes)
 
 
 # ── La page ──────────────────────────────────────────────────────────────────
@@ -121,7 +247,7 @@ def _filtres() -> set[str]:
 def test_chaque_filtre_s_envoie_se_rappelle_et_se_leve():
     """Oublié dans l'un des trois, un filtre restait posé sans que rien ne le dise."""
     filtres = _filtres()
-    envoi = _bloc("const query = MM.api.qs({", "});")
+    envoi = _bloc("const listUrl = (page) => '/api/v2/collection' + MM.api.qs({", "});")
     assert {cle for cle in filtres if f"state.{cle}" not in envoi} == set()
     # La route ignore sans rien dire un nom qu'elle ne connaît pas.
     connus = set(inspect.signature(collection_v2.api_list).parameters)

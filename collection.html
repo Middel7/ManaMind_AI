@@ -73,6 +73,9 @@
   .list-view .mtg-card__frame > .badge--gc { display: none; }
   .list-view .mtg-card__name { display: flex; align-items: center; gap: var(--sp-2); }
   .list-view .mtg-card__name > .badge--gc { display: inline-flex; }
+  /* Sur cette miniature, le gris d'une carte que l'on n'a pas se voit a peine : son
+     nom s'efface aussi. */
+  .list-view .mtg-card--muted .mtg-card__name { color: var(--text-3); }
   .list-view .mtg-card__more { margin: 0; }
   .list-view .mtg-card__meta { flex: 0 0 200px; }
   .list-view .mtg-card__control { flex: 0 0 210px; margin: 0; padding: 0; }
@@ -396,45 +399,78 @@
 
   /* ── Cartes hors collection ───────────────────────────────────────────── */
 
-  /** Une recherche ne doit pas s'arreter a ce que l'on possede : les cartes du
-   *  catalogue qui correspondent sont proposees en dessous, et le « + » de
-   *  leur vignette les ajoute. */
-  async function renderCatalog() {
-    const host = MM.el('#catalog');
-    const term = state.search;
-    if (term.length < 2) { host.innerHTML = ''; return; }
+  // Les cartes que l'on n'a pas, dans l'ordre ou elles se montrent sous la liste.
+  let outside = [];
 
-    host.innerHTML = `<div class="stack-2" style="margin-top:var(--sp-8)">
+  /** Sous la liste, des cartes que l'on n'a pas : grisees, le « + » de leur vignette
+   *  les ajoute. */
+  function renderOutside(cards, text = '') {
+    outside = cards;
+    MM.el('#catalog').innerHTML = !cards.length ? '' : `
+      <div class="stack-2" style="margin-top:var(--sp-8)">
+        <div class="between">
+          <h2 class="h3">Pas encore dans votre collection</h2>
+          <span class="badge" id="outsideCount"></span>
+        </div>
+        ${text ? `<p class="muted small">${text}</p>` : ''}
+        <div class="card-grid">
+          ${cards.map((card) => MM.cardTile(card, {
+            variant: 'collection',
+            without: ['sell'],
+            note: card.printed_name && card.printed_name !== card.card_name
+              ? MM.esc(card.printed_name) : '',
+          })).join('')}
+        </div>
+      </div>`;
+    syncOutside();
+  }
+
+  /** Ajoutee, une carte reprend ses couleurs la ou elle est : passee dans la liste, elle
+   *  en laissait une autre sous le doigt. Retiree, elle se regrise. */
+  function syncOutside() {
+    MM.els('#catalog [data-tile]').forEach((tile, index) =>
+      MM.updateTile(tile, { options: { muted: !outside[index].owned } }));
+    const count = MM.el('#outsideCount');
+    if (count) count.textContent = MM.fmt.int(outside.filter((card) => !card.owned).length);
+  }
+
+  /** Une recherche ne doit pas s'arreter a ce que l'on possede : les cartes du
+   *  catalogue qui correspondent sont proposees en dessous. */
+  async function renderCatalog() {
+    const term = state.search;
+    if (term.length < 2) { renderOutside([]); return; }
+
+    MM.el('#catalog').innerHTML = `<div class="stack-2" style="margin-top:var(--sp-8)">
       <h2 class="h3">Pas encore dans votre collection</h2>
       <div class="card-grid">${MM.cardSkeletons(6)}</div></div>`;
 
+    let cards = [];
     try {
       const data = await MM.api.get(
         `/api/v2/cards/suggest?q=${encodeURIComponent(term)}&limit=20`);
       // Celles que l'on possede deja figurent au-dessus, dans la collection.
-      const cards = (data.cards || []).filter((card) => !card.owned);
-      if (!cards.length) { host.innerHTML = ''; return; }
+      cards = (data.cards || []).filter((card) => !card.owned);
+    } catch { /* la recherche se contente alors de la collection */ }
+    // Une autre recherche, ou les Game Changers, ont pris la place entre-temps.
+    if (state.search !== term || state.game_changer) return;
+    renderOutside(cards, `Ces cartes correspondent à « ${MM.esc(term)} » mais ne sont
+      pas dans votre collection. Le bouton + les y ajoute.`);
+  }
 
-      host.innerHTML = `
-        <div class="stack-2" style="margin-top:var(--sp-8)">
-          <div class="between">
-            <h2 class="h3">Pas encore dans votre collection</h2>
-            <span class="badge">${MM.fmt.int(cards.length)}</span>
-          </div>
-          <p class="muted small">Ces cartes correspondent à « ${MM.esc(term)} » mais ne sont
-            pas dans votre collection. Le bouton + les y ajoute.</p>
-          <div class="card-grid">
-            ${cards.map((card) => MM.cardTile(card, {
-              variant: 'collection',
-              muted: true,
-              without: ['sell'],
-              note: card.printed_name && card.printed_name !== card.name
-                ? MM.esc(card.printed_name) : '',
-            })).join('')}
-          </div>
-        </div>`;
-
-    } catch { host.innerHTML = ''; }
+  /** Un Game Changer retire de la liste rejoint ceux que l'on n'a pas. Ceux que l'on
+   *  vient d'ajouter gardent leur place jusqu'au chargement suivant. */
+  async function refreshOutside() {
+    if (!state.game_changer || !state.done) return;
+    const mine = ticket;
+    try {
+      const data = await MM.api.get(listUrl({ limit: 1 }));
+      if (mine !== ticket) return;
+      const shown = outside.map((card) => card.card_name);
+      const back = data.missing.filter((card) => !shown.includes(card.card_name));
+      if (back.length) MM.keepFocus(() => renderOutside([...back, ...outside]));
+      state.total = data.total;
+      updateSummary();
+    } catch { /* la page garde ce qu'elle montre */ }
   }
 
   MM.el('#search').addEventListener('input', MM.debounce((event) => {
@@ -450,7 +486,8 @@
   /* ── Affichage grille / liste ─────────────────────────────────────────── */
 
   function applyView() {
-    results.classList.toggle('list-view', state.view === 'list');
+    [results, MM.el('#catalog')].forEach((host) =>
+      host.classList.toggle('list-view', state.view === 'list'));
     MM.el('#viewGrid').setAttribute('aria-pressed', String(state.view === 'grid'));
     MM.el('#viewList').setAttribute('aria-pressed', String(state.view === 'list'));
     localStorage.setItem('mm_collection_view', state.view);
@@ -466,6 +503,17 @@
   let ticket = 0;
   // Avant la premiere reponse, le total affiche serait un faux zero.
   let counted = false;
+  // Les Game Changers que l'on n'a pas : la premiere page les donne, et ils se
+  // montrent sous la derniere.
+  let missing = [];
+
+  const listUrl = (page) => '/api/v2/collection' + MM.api.qs({
+    search: state.search, sort: state.sort,
+    colors: state.colors, types: state.types, rarities: state.rarities,
+    finishes: state.finishes, sets: state.set, in_deck: state.in_deck,
+    edition: state.edition, game_changer: state.game_changer,
+    ...page,
+  });
 
   async function load({ reset = false } = {}) {
     if (!reset && (state.loading || state.done)) return;
@@ -482,16 +530,8 @@
     const limit = reset && place.saved
       ? Math.min(500, Math.max(PAGE_SIZE, place.saved.count || 0)) : PAGE_SIZE;
 
-    const query = MM.api.qs({
-      search: state.search, sort: state.sort,
-      colors: state.colors, types: state.types, rarities: state.rarities,
-      finishes: state.finishes, sets: state.set, in_deck: state.in_deck,
-      edition: state.edition, game_changer: state.game_changer,
-      limit, offset: state.offset,
-    });
-
     try {
-      const data = await MM.api.get('/api/v2/collection' + query);
+      const data = await MM.api.get(listUrl({ limit, offset: state.offset }));
       // Le rappel se pose au-dessus de la liste : dessinee avant lui, elle descendait
       // sous le doigt. Une demi-seconde d'attente, pas davantage.
       if (!counted) await Promise.race([figures, new Promise((go) => setTimeout(go, 500))]);
@@ -519,12 +559,15 @@
       }
 
       state.offset += data.items.length;
-      if (data.items.length < limit) state.done = true;
+      if (data.items.length < limit || state.offset >= state.total) state.done = true;
       counted = true;
       updateSummary();
+      if (reset) missing = data.missing || [];
+      if (state.game_changer) renderOutside(state.done ? missing : []);
+      else if (reset) renderCatalog();
       if (reset) {
-        MM.announce(`${MM.fmt.plural(state.total, 'résultat')}.`);
-        renderCatalog();
+        MM.announce(`${MM.fmt.plural(state.total, 'résultat')}.${!missing.length ? ''
+          : ` ${MM.fmt.plural(missing.length, 'carte')} pas encore dans votre collection.`}`);
         // Les chiffres du haut ont leur place reservee, pas les filtres d'un
         // panneau reste ouvert : la position ne vaut qu'une fois tout pose.
         if (place.saved) {
@@ -536,6 +579,7 @@
       if (mine !== ticket) return;
       if (reset) {
         results.innerHTML = MM.failure(err.message);
+        renderOutside([]);
         MM.el('#summary').innerHTML = '';
         counted = false;
       } else MM.toast.error(err.message);
@@ -705,7 +749,7 @@
    *  rappel s'efface sans rendre sa place : la liste remontait sous le doigt, et le
    *  second appui touchait une autre carte. */
   let touched = false;
-  const reread = MM.debounce(loadStats, 600);
+  const reread = MM.debounce(() => { loadStats(); refreshOutside(); }, 600);
   function recount() {
     touched = true;
     MM.el('#stale').style.visibility = 'hidden';
@@ -726,6 +770,7 @@
   // Le reglage commun a modifie une ligne : le resume et la liste suivent.
   document.addEventListener('mm:card-change', (event) => {
     recount();
+    syncOutside();
     // Une edition vient d'etre choisie : la vignette doit reprendre son
     // illustration et son code d'extension.
     if (event.detail.scope === 'printing') return refreshCard(event.detail.card_name);
